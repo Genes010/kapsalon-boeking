@@ -48,7 +48,8 @@ export const DEFAULT_SETTINGS = {
   mailing_template: 'Hoi {voornaam},\n\nHet is alweer even geleden dat je bij ons was. Zin om je haar weer te laten doen? Je maakt makkelijk een afspraak via {boeken}.\n\nGroet,\n{salon}',
   cash_float_cents: 10000,  // standaard wisselgeld in de kassa: € 100
   slot_step_min: 15,
-  slot_mode: 'strak',       // online tijden: 'strak' (aansluitend, geen dode gaten) of 'uit' (alle vrije tijden)
+  slot_mode: 'strak',       // online tijden: 'strak' (aansluitend, geen dode gaten), 'slim' (strak, bij weinig keus aangevuld) of 'uit' (alle vrije tijden)
+  slot_slim_min: 3,         // slim: aanvullen als er minder dan zoveel aansluitende tijden zijn
   slot_min_gap: 30,         // kleinste rest die nog mag overblijven (minuten); 0 = kortste behandeling
   slot_empty_day: true,     // lege dag: alleen begin van de ochtend en van de middag tonen
   slot_afternoon: '13:00',  // begin van de middag (als er geen pauze is)

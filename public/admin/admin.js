@@ -1089,6 +1089,9 @@ function renderSettings() {
   f.slot_step_min.value = String(s.slot_step_min);
   f.slot_mode.value = s.slot_mode || 'uit';
   f.slot_min_gap.value = s.slot_min_gap ?? 30;
+  f.slot_slim_min.value = s.slot_slim_min ?? 3;
+  $('#slim-row').hidden = f.slot_mode.value !== 'slim';
+  f.slot_mode.onchange = () => { $('#slim-row').hidden = f.slot_mode.value !== 'slim'; };
   f.slot_afternoon.value = s.slot_afternoon || '13:00';
   f.slot_empty_day.checked = !!s.slot_empty_day;
   f.agenda_color.value = s.agenda_color || 'service';
@@ -1128,7 +1131,7 @@ async function saveSettings(e) {
         salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value,
         slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value), agenda_color: f.agenda_color.value,
         max_days_ahead: Number(f.max_days_ahead.value), cancel_hours: Number(f.cancel_hours.value), opening_hours,
-        slot_mode: f.slot_mode.value, slot_min_gap: Number(f.slot_min_gap.value || 0), slot_afternoon: f.slot_afternoon.value || '13:00', slot_empty_day: f.slot_empty_day.checked,
+        slot_mode: f.slot_mode.value, slot_slim_min: Number(f.slot_slim_min.value || 3), slot_min_gap: Number(f.slot_min_gap.value || 0), slot_afternoon: f.slot_afternoon.value || '13:00', slot_empty_day: f.slot_empty_day.checked,
         kvk_number: f.kvk_number.value, vat_number: f.vat_number.value, receipt_footer: f.receipt_footer.value,
         ...Object.fromEntries(MSG_TEXT_KEYS.map((k) => [k, /_days$/.test(k) ? Number(f[k].value) : f[k].value])),
         ...Object.fromEntries(MSG_BOOL_KEYS.map((k) => [k, f[k].checked])),

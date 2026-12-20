@@ -175,8 +175,9 @@ export function fitInfo(t, duration, gap, free, minGap) {
  * de werkdag, een pauze of een afspraak, zonder dood gat. Is die er op die dag niet, dan tijden
  * zonder dood gat; en anders aansluitende tijden (liever een klein gat dan geen afspraak).
  * Op een lege dag (zonder afspraken) alleen het begin van de ochtend en van de middag.
+ * Slim (minCount > 0): zijn er minder dan minCount aansluitende tijden, dan ook alle tijden zonder dood gat.
  */
-export function tightSlots({ hours, ranges, duration, step, busy, earliest = 0, gap = null, minGap = 30, emptyDay = false, afternoon = null }) {
+export function tightSlots({ hours, ranges, duration, step, busy, earliest = 0, gap = null, minGap = 30, emptyDay = false, afternoon = null, minCount = 0 }) {
   const blocks = ranges || (hours ? [{ start_min: toMin(hours.open), end_min: toMin(hours.close) }] : []);
   const free = freeIntervals(blocks, busy, earliest);
   if (!free.length) return [];
@@ -192,6 +193,11 @@ export function tightSlots({ hours, ranges, duration, step, busy, earliest = 0, 
     const starts = new Set(free.map((f) => f.start_min));
     if (afternoon != null && ![...starts].some((x) => x >= afternoon - 90)) starts.add(afternoon);
     const out = pick((i) => !i.dead).filter((t) => starts.has(t));
+    if (out.length) return out;
+  }
+  // Slim: minder dan minCount aansluitende tijden? Dan ook de tijden zonder dood gat tonen.
+  if (minCount > 0 && pick((i) => i.adjacent && !i.dead).length < minCount) {
+    const out = pick((i) => !i.dead);
     if (out.length) return out;
   }
   for (const fn of [(i) => i.adjacent && !i.dead, (i) => !i.dead, (i) => i.adjacent]) {
@@ -235,8 +241,9 @@ export function onlineSlots(getBusy, settings, { date, service, staffList, now =
       busy: getBusy(s.id, date),
       earliest: Math.ceil(earliest / step) * step,
     };
-    const slots = settings.slot_mode === 'strak'
+    const slots = settings.slot_mode === 'strak' || settings.slot_mode === 'slim'
       ? tightSlots({ ...opts, minGap: settings.slot_min_gap || settings._shortest || 30,
+        minCount: settings.slot_mode === 'slim' ? (settings.slot_slim_min || 3) : 0,
         emptyDay: !!settings.slot_empty_day, afternoon: settings.slot_afternoon ? toMin(settings.slot_afternoon) : null })
       : freeSlots(opts);
     for (const t of slots) {

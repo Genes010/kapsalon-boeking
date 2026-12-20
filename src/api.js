@@ -1841,8 +1841,13 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       patch[k] = n;
     }
     if ('slot_mode' in b) {
-      if (!['strak', 'uit'].includes(b.slot_mode)) throw bad('Kies strak of uit voor de online tijden');
+      if (!['strak', 'slim', 'uit'].includes(b.slot_mode)) throw bad('Kies strak, slim of uit voor de online tijden');
       patch.slot_mode = b.slot_mode;
+    }
+    if ('slot_slim_min' in b) {
+      const n = Number(b.slot_slim_min);
+      if (!Number.isInteger(n) || n < 1 || n > 20) throw bad('Slim: aanvullen onder 1 tot 20 tijden');
+      patch.slot_slim_min = n;
     }
     if ('slot_empty_day' in b) patch.slot_empty_day = !!b.slot_empty_day;
     if ('slot_afternoon' in b) {

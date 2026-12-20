@@ -694,3 +694,5 @@ body.moving .cal-col .appt { opacity: .55; }
 .rp-heat th { color: var(--muted); font-weight: 500; padding: 0 .3rem; }
 .rp-heat td { width: 2.2rem; height: 1.8rem; text-align: center; border-radius: 4px; background: color-mix(in srgb, var(--accent) calc(var(--v) * 100%), var(--hover)); color: var(--ink); }
 .rp-heat td.num { background: none; font-weight: 600; text-align: right; padding-left: .5rem; }
+
+#slim-row[hidden] { display: none; }

@@ -34,6 +34,15 @@ test('lege dag: alleen begin van de ochtend en van de middag', () => {
   assert.deepEqual(times({ emptyDay: false }), ['09:00', '16:15']);
 });
 
+test('slim: bij weinig aansluitende tijden ook de tijden zonder dood gat', () => {
+  const busy = [{ id: 1, start_min: 630, end_min: 720 }];
+  // 4 aansluitende tijden: met minimum 3 blijft het strak
+  assert.deepEqual(times({ busy, minCount: 3 }), ['09:00', '09:45', '12:00', '16:15']);
+  // met minimum 5 komen de tijden zonder dood gat erbij (09:15/09:30 laten een te klein gat over)
+  const t = times({ busy, minCount: 5, minGap: 30 });
+  assert.ok(t.includes('13:00') && t.includes('09:00') && !t.includes('09:15'));
+});
+
 test('inwerktijd van een andere afspraak vullen', () => {
   // kleuring 09:00-11:00 met inwerktijd 09:30-10:15
   const busy = [{ id: 1, start_min: 540, end_min: 570 }, { id: 1, start_min: 615, end_min: 660 }];
@@ -58,6 +67,8 @@ test('online: strak is standaard, uit geeft alle tijden, instellingen controlere
   assert.equal(h('PUT', 'admin/settings', { slot_mode: 'uit' }, true).status, 200);
   assert.ok(slots().length > 10);
   assert.equal(h('PUT', 'admin/settings', { slot_mode: 'soms' }, true).status, 400);
+  assert.equal(h('PUT', 'admin/settings', { slot_mode: 'slim', slot_slim_min: 4 }, true).status, 200);
+  assert.equal(h('PUT', 'admin/settings', { slot_slim_min: 0 }, true).status, 400);
   assert.equal(h('PUT', 'admin/settings', { slot_afternoon: '25:00' }, true).status, 400);
   assert.equal(h('PUT', 'admin/settings', { slot_min_gap: 300 }, true).status, 400);
   setSettings(db, { slot_mode: 'strak', slot_empty_day: false });
