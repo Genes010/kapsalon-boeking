@@ -54,7 +54,7 @@ async function renderWlList(box) {
           </div>
         </div>
         <div class="wl-prefs"><strong>${esc(w.service_name)}</strong> · ${w.staff_name ? `bij ${esc(w.staff_name)}` : 'geen voorkeur medewerker'}
-          · ${dmyDate(w.date_from)} t/m ${dmyDate(w.date_to)} · ${fmtDays(w.days)} · ${fmtParts(w.parts)} · bericht via ${CHANNEL_LABEL[w.channel].toLowerCase()}</div>
+          · ${w.date_from === w.date_to ? `alleen ${dmyDate(w.date_from)}` : `${dmyDate(w.date_from)} t/m ${dmyDate(w.date_to)} · ${fmtDays(w.days)}`} · ${fmtParts(w.parts)} · bericht via ${CHANNEL_LABEL[w.channel].toLowerCase()}</div>
         ${w.notes ? `<div class="wl-notes">“${esc(w.notes)}”</div>` : ''}
         <div class="wl-matches">${w.matches.length
           ? `<span class="meta-line">Nu vrij en passend (klik om in te plannen):</span><div class="chips">${w.matches.map((m) => m.times.slice(0, 8).map((t) =>

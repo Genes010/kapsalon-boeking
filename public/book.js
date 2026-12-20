@@ -289,6 +289,8 @@ function openWaitlistForm() {
     markLen();
   };
   const markLen = () => {
+    // Eén dag gekozen: de vraag welke dagen is dan niet nodig
+    $('#wl-days-box').classList.toggle('hidden', !f.date_to.value || f.date_from.value === f.date_to.value);
     $$('#wl-len [data-len]').forEach((b) => b.classList.toggle('on', addDaysISO(f.date_from.value, Number(b.dataset.len)) === f.date_to.value
       || (Number(b.dataset.len) > 0 && addDaysISO(f.date_from.value, Number(b.dataset.len)) > max && f.date_to.value === max)));
   };
@@ -326,7 +328,7 @@ async function submitWaitlist(e) {
   try {
     const r = await api('/api/waitlist', { method: 'POST', body: {
       service_id: state.service.id, staff_id: state.staffId,
-      date_from: fd.get('date_from'), date_to: fd.get('date_to'), days: fd.getAll('days').map(Number), parts: fd.getAll('parts'),
+      date_from: fd.get('date_from'), date_to: fd.get('date_to'), days: fd.get('date_from') === fd.get('date_to') ? [new Date(fd.get('date_from') + 'T12:00:00Z').getUTCDay()] : fd.getAll('days').map(Number), parts: fd.getAll('parts'),
       first_name: fd.get('first_name'), last_name: fd.get('last_name'), email: fd.get('email'), phone: fd.get('phone'),
       channel: fd.get('channel'), notes: fd.get('notes'),
     } });

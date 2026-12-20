@@ -48,7 +48,7 @@ test('wachtlijst: aanmelden, plek vrij, bericht, boeken via de link', async () =
   const list = await call('GET', 'admin/waitlist');
   assert.equal(list.body.length, 1);
   assert.equal(list.body[0].customer_name, 'Noor Jansen');
-  assert.match(list.body[0].prefs, /29-12-2026 t\/m 29-12-2026, di, ochtend/);
+  assert.match(list.body[0].prefs, /dinsdag 29-12-2026, ochtend/);
   assert.equal((await call('GET', `admin/calendar?from=${DAY}&days=1`)).body.waitlist.waiting, 1);
 
   // Eva annuleert: plek vrij in de ochtend -> berichten klaar

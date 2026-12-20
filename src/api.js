@@ -1373,6 +1373,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const dayTxt = days.length === 7 ? 'elke dag' : [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d)).map((d) => DAG[d].slice(0, 2)).join(', ');
     const parts = w.parts.split(',');
     const partTxt = parts.length === 3 ? 'hele dag' : parts.map((p) => PART_NL[p]).join(', ');
+    if (w.date_from === w.date_to) return `${DAG[weekdayOf(w.date_from)]} ${dmy(w.date_from)}, ${partTxt}`;
     return `${dmy(w.date_from)} t/m ${dmy(w.date_to)}, ${dayTxt}, ${partTxt}`;
   };
 
