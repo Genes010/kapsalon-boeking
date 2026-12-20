@@ -88,14 +88,28 @@ function renderPOS() {
 
 function renderCatalog() {
   const box = $('#pos-catalog');
-  const q = ($('#pos-q')?.value || '').toLowerCase();
-  const head = `
-    <input id="pos-q" class="search" placeholder="Zoeken of barcode scannen" value="${esc(q)}" autocomplete="off">
+  // Zoekveld en knoppen één keer opbouwen en laten staan: alleen de lijst eronder wordt ververst.
+  // (Het zoekveld opnieuw opbouwen haalt de cursor eruit, op tablets ook het toetsenbord.)
+  if (!$('#pos-q', box)) {
+    box.innerHTML = `
+    <input id="pos-q" class="search" placeholder="Zoeken of barcode scannen" autocomplete="off">
     <div class="seg" style="margin:.6rem 0">
       <button data-cat="service" class="${K.cat === 'service' ? 'on' : ''}">Behandelingen</button>
       <button data-cat="product" class="${K.cat === 'product' ? 'on' : ''}">Producten</button>
       <button data-cat="other" class="${K.cat === 'other' ? 'on' : ''}">Cadeaubon / overig</button>
-    </div>`;
+    </div><div class="pos-scroll"></div>`;
+    const qi = $('#pos-q', box);
+    qi.oninput = debounce(renderCatalog, 150);
+    qi.onkeydown = (e) => {
+      if (e.key !== 'Enter') return;
+      // Barcodescanner: exacte barcode toevoegen
+      const p = S.boot.products.find((x) => x.barcode && x.barcode === qi.value.trim());
+      if (p) { addLine(lineFrom('product', p)); qi.value = ''; qi.dispatchEvent(new Event('input')); renderCatalog(); }
+    };
+    $$('[data-cat]', box).forEach((b) => (b.onclick = () => { K.cat = b.dataset.cat; renderCatalog(); }));
+  }
+  $$('[data-cat]', box).forEach((b) => b.classList.toggle('on', b.dataset.cat === K.cat));
+  const q = ($('#pos-q', box).value || '').trim().toLowerCase();
   let body = '';
   if (K.cat === 'other') {
     body = `<div class="pos-other">
@@ -122,17 +136,7 @@ function renderCatalog() {
         ${K.cat === 'product' ? `<span class="tile-sub ${x.stock <= 2 ? 'low' : ''}">voorraad ${x.stock}</span>` : `<span class="tile-sub">${duration(x.duration_min)}</span>`}
       </button>`).join('')}</div>`).join('') || '<div class="empty">Niets gevonden.</div>';
   }
-  box.innerHTML = head + `<div class="pos-scroll">${body}</div>`;
-
-  const qi = $('#pos-q');
-  qi.oninput = debounce(() => { renderCatalog(); const n = $('#pos-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 150);
-  qi.onkeydown = (e) => {
-    if (e.key !== 'Enter') return;
-    // Barcodescanner: exacte barcode toevoegen
-    const p = S.boot.products.find((x) => x.barcode && x.barcode === qi.value.trim());
-    if (p) { addLine(lineFrom('product', p)); qi.value = ''; renderCatalog(); $('#pos-q').focus(); }
-  };
-  $$('[data-cat]', box).forEach((b) => (b.onclick = () => { K.cat = b.dataset.cat; renderCatalog(); }));
+  $('.pos-scroll', box).innerHTML = body;
   $$('[data-add]', box).forEach((b) => (b.onclick = () => {
     const id = Number(b.dataset.add);
     if (K.cat === 'service') {
