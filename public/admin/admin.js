@@ -15,6 +15,7 @@ async function start() {
   if (saved.staffFilter !== undefined) S.staffFilter = saved.staffFilter;
   bindApp();
   renderStaffFilter();
+  renderActor();
   syncToolbar();
   loadCalendar();
   setInterval(() => S.tab === 'agenda' && loadCalendar(true), 60_000); // nieuwe online boekingen ophalen
@@ -65,7 +66,6 @@ function bindApp() {
     if (e.key === 'ArrowRight') step(1);
     if (e.key === 't') $('#today').click();
   });
-  $('#cust-q').addEventListener('input', debounce(loadCustomers, 200));
   $('#add-service').onclick = () => openService({});
   $('#add-staff').onclick = () => openStaff({});
   $('#settings-form').onsubmit = saveSettings;
@@ -104,6 +104,16 @@ function syncToolbar() {
     const f = parseDate(from), t = parseDate(to);
     $('#range-label').textContent = `${f.getDate()} ${f.getMonth() !== t.getMonth() ? MONTHS[f.getMonth()] + ' ' : ''}– ${t.getDate()} ${MONTHS[t.getMonth()]} ${t.getFullYear()}`;
   }
+}
+
+/** Wie werkt er: komt in de klantgeschiedenis (wie een afspraak maakte, verplaatste, ...) */
+function renderActor() {
+  const sel = $('#actor');
+  const names = S.boot.staff.filter((s) => s.active).map((s) => s.name);
+  const cur = localStorage.getItem('actor') || '';
+  sel.innerHTML = `<option value="">Wie werkt er?</option>${[...new Set([...names, cur].filter(Boolean))].map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}`;
+  sel.classList.toggle('unset', !cur);
+  sel.onchange = () => { localStorage.setItem('actor', sel.value); sel.classList.toggle('unset', !sel.value); };
 }
 
 function renderStaffFilter() {
@@ -275,11 +285,12 @@ function renderCalendar(from, days) {
       const w = 100 / lanes;
       const short = a.end_min - a.start_min <= 20;
       const block = !a.customer_id;
-      html += `<div class="appt ${block ? 'block' : ''}" data-id="${a.id}"
+      const ns = a.status === 'no_show';
+      html += `<div class="appt ${block ? 'block' : ''} ${ns ? 'no-show' : ''}" data-id="${a.id}"
         style="top:${top}px;height:${height}px;left:calc(${lane * w}% + 2px);width:calc(${w}% - 4px);background:${color}22;border-left-color:${color}">
         ${short
-          ? `<div class="n"><span class="t">${a.start}</span> ${esc(a.customer_name || a.notes || 'Geblokkeerd')}</div>`
-          : `<div class="t">${a.start}–${a.end}${a.source === 'online' ? '<span class="badge">online</span>' : ''}${a.sale_id ? '<span class="badge paid">✓ betaald</span>' : ''}</div>
+          ? `<div class="n"><span class="t">${a.start}</span> ${ns ? '<span class="badge ns">no-show</span> ' : ''}${esc(a.customer_name || a.notes || 'Geblokkeerd')}</div>`
+          : `<div class="t">${a.start}–${a.end}${ns ? '<span class="badge ns">no-show</span>' : ''}${a.source === 'online' ? '<span class="badge">online</span>' : ''}${a.sale_id ? '<span class="badge paid">✓ betaald</span>' : ''}</div>
              <div class="n">${esc(a.customer_name || 'Geblokkeerd')}</div>
              <div class="s">${esc(a.service_name || a.notes || '')}${S.mode === 'week' && !S.staffFilter ? ` · ${esc(a.staff_name)}` : ''}</div>`}
       </div>`;
@@ -428,9 +439,16 @@ function openAppt(a) {
         ${isNew || a.sale_id ? '<span></span>' : '<button type="button" class="btn ghost" id="appt-cancel" style="color:var(--err);border-color:var(--err)">Afspraak annuleren</button>'}
         <button class="btn">Opslaan</button>
       </div>
-      ${!isNew && !a.sale_id ? '<button type="button" class="btn" id="appt-checkout" style="width:100%;margin-top:.75rem">Afrekenen</button>' : ''}
+      ${!isNew && !a.sale_id && a.status !== 'no_show' ? '<button type="button" class="btn" id="appt-checkout" style="width:100%;margin-top:.75rem">Afrekenen</button>' : ''}
+      ${!isNew && a.customer_id ? `<div class="appt-extra">
+        ${a.status === 'no_show'
+          ? '<div class="msg err" style="flex:1;margin:0">No-show: de klant is niet gekomen. <button type="button" class="linkish" id="appt-ns-undo">Ongedaan maken</button></div>'
+          : !a.sale_id && apptStarted(a) ? '<button type="button" class="btn ghost small" id="appt-ns">🚫 No-show</button>' : ''}
+        ${waNumber(a.phone) ? '<button type="button" class="btn ghost small wa-btn" id="appt-wa">💬 WhatsApp</button>' : ''}
+        <button type="button" class="btn ghost small" id="appt-cust">👤 Klantpagina</button>
+      </div>` : ''}
       ${a.sale_id ? `<div class="msg ok" style="margin-top:.75rem">Afgerekend · <button type="button" class="linkish" id="appt-sale">bon ${esc(a.sale_number)}</button></div>` : ''}
-      ${!isNew ? `<div class="meta-line">${a.source === 'online' ? 'Online geboekt' : 'Ingepland door salon'} op ${esc(a.created_at)}</div>` : ''}
+      ${!isNew ? `<div class="meta-line">${a.source === 'online' ? 'Online geboekt door de klant' : `Ingepland door ${a.created_by ? esc(a.created_by) : 'de salon'}`} op ${esc(dmyTime(a.created_at))}</div>` : ''}
     </form>`);
 
   const f = $('#appt-form');
@@ -523,6 +541,19 @@ function openAppt(a) {
   };
 
   $('#appt-checkout')?.addEventListener('click', () => checkoutAppointment(a));
+  const afterApptChange = () => { if (S.tab === 'agenda') loadCalendar(); else if (S.tab === 'klanten' && a.customer_id) showCustomer(a.customer_id); };
+  const setNoShow = async (on) => {
+    try {
+      await api(`/api/admin/appointments/${a.id}/no_show`, { method: 'POST', body: { no_show: on } });
+      closeModal();
+      toast(on ? 'Als no-show vastgelegd' : 'No-show ongedaan gemaakt');
+      afterApptChange();
+    } catch (err) { $('#appt-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  };
+  $('#appt-ns')?.addEventListener('click', () => confirm(`${a.customer_name} is niet gekomen? De afspraak blijft in de agenda staan als no-show.`) && setNoShow(true));
+  $('#appt-ns-undo')?.addEventListener('click', () => setNoShow(false));
+  $('#appt-wa')?.addEventListener('click', () => openWhatsApp(a.customer_id, a.phone, reminderText(a, (a.customer_name || '').split(' ')[0]), `afspraakherinnering ${dmyDate(a.date)} ${a.start}`, a.id));
+  $('#appt-cust')?.addEventListener('click', () => { closeModal(); showCustomer(a.customer_id); });
   $('#appt-sale')?.addEventListener('click', () => openSale(a.sale_id));
 
   $('#appt-cancel')?.addEventListener('click', async () => {
@@ -534,64 +565,18 @@ function openAppt(a) {
   });
 }
 
+/** Is de afspraak begonnen (alleen dan kan het een no-show zijn)? */
+function apptStarted(a) {
+  const now = new Date();
+  const today = fmtISO(now);
+  return a.date < today || (a.date === today && a.start_min <= now.getHours() * 60 + now.getMinutes());
+}
+
 function groupedServiceOptions(services, selectedId) {
   const groups = {};
   for (const s of services) (groups[s.category] ||= []).push(s);
   return Object.entries(groups).map(([cat, list]) => `<optgroup label="${esc(cat)}">${list.map((s) =>
     `<option value="${s.id}" ${s.id === selectedId ? 'selected' : ''}>${esc(s.name)} (${duration(s.duration_min)}, ${euro(s.price_cents)})</option>`).join('')}</optgroup>`).join('');
-}
-
-// ---------- Klanten ----------
-async function loadCustomers() {
-  const rows = await api(`/api/admin/customers?q=${encodeURIComponent($('#cust-q').value.trim())}`);
-  $('#cust-list').innerHTML = rows.length
-    ? rows.map((c) => `<button data-id="${c.id}"><strong>${esc(c.first_name)} ${esc(c.last_name)}</strong>
-        <div class="sub">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</div>
-        <div class="sub">${c.visits} afspraken${c.last_visit ? ` · laatst ${c.last_visit}` : ''}</div></button>`).join('')
-    : '<div class="empty" style="padding:.75rem">Geen klanten gevonden.</div>';
-  $$('#cust-list [data-id]').forEach((b) => (b.onclick = () => showCustomer(Number(b.dataset.id))));
-}
-
-async function showCustomer(id) {
-  $$('#cust-list [data-id]').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === id));
-  const c = await api(`/api/admin/customers/${id}`);
-  $('#cust-detail').innerHTML = `
-    <form id="cust-form">
-      <div class="row2">
-        <label><span>Voornaam</span><input name="first_name" value="${esc(c.first_name)}"></label>
-        <label><span>Achternaam</span><input name="last_name" value="${esc(c.last_name)}"></label>
-      </div>
-      <div class="row2">
-        <label><span>Telefoon</span><input name="phone" value="${esc(c.phone)}"></label>
-        <label><span>E-mail</span><input name="email" value="${esc(c.email)}"></label>
-      </div>
-      <label><span>Notities (bv. kleurrecept, voorkeuren)</span><textarea name="notes" rows="3">${esc(c.notes)}</textarea></label>
-      <div id="cust-msg"></div>
-      <div class="actions"><button type="button" class="btn ghost" id="cust-book">+ Afspraak voor deze klant</button><button class="btn">Opslaan</button></div>
-    </form>
-    ${c.sales.length ? `<h3 style="margin:1.5rem 0 .5rem">Bonnen · totaal ${euro(c.spent_cents)}</h3>
-    <ul class="hist">${c.sales.map((s) => `<li data-sale="${s.id}" style="cursor:pointer"><span style="width:7.5rem">${s.date}</span><span class="grow">Bon ${esc(s.number)}${s.credit_of ? ' (credit)' : ''}</span><strong>${euro(s.total_cents)}</strong></li>`).join('')}</ul>` : ''}
-    <h3 style="margin:1.5rem 0 .5rem">Afspraken</h3>
-    <ul class="hist">${c.history.map((a) => `<li class="${a.status}" data-id="${a.id}">
-      <span style="width:7.5rem">${a.date} ${a.start}</span><span class="grow">${esc(a.service_name || '-')}</span><span>${esc(a.staff_name)}</span></li>`).join('') || '<li class="empty">Nog geen afspraken.</li>'}</ul>`;
-  $('#cust-form').onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await api(`/api/admin/customers/${id}`, { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) });
-      toast('Klant opgeslagen');
-      loadCustomers();
-    } catch (err) { $('#cust-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
-  };
-  $('#cust-book').onclick = () => {
-    const today = S.boot.today;
-    const sid = workingStaff(today)[0]?.id || S.boot.staff[0]?.id;
-    openAppt({ date: today, start: hoursFor(today)?.open || '09:00', staff_id: sid, customer_id: c.id, customer_name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone, email: c.email, _new: true });
-  };
-  $$('.hist [data-sale]').forEach((li) => (li.onclick = () => openSale(Number(li.dataset.sale))));
-  $$('.hist [data-id]').forEach((li) => (li.onclick = () => {
-    const a = c.history.find((x) => x.id === Number(li.dataset.id));
-    if (a.status === 'booked') openAppt(a);
-  }));
 }
 
 // ---------- Behandelingen ----------
@@ -692,6 +677,7 @@ function openStaff(s) {
       closeModal();
       renderStaffTable();
       renderStaffFilter();
+      renderActor();
       toast(r.deleted ? `${s.name} is verwijderd` : `${s.name} is op inactief gezet (er is historie) en uit het rooster gehaald`);
     } catch (err) { $('#staff-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
@@ -708,6 +694,7 @@ function openStaff(s) {
       closeModal();
       renderStaffTable();
       renderStaffFilter();
+      renderActor();
     } catch (err) { $('#staff-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
 }
@@ -716,7 +703,7 @@ function openStaff(s) {
 function renderSettings() {
   const s = S.boot.settings;
   const f = $('#settings-form');
-  for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead', 'kvk_number', 'vat_number', 'receipt_footer']) f[k].value = s[k] ?? '';
+  for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead', 'kvk_number', 'vat_number', 'receipt_footer', 'whatsapp_template']) f[k].value = s[k] ?? '';
   f.cash_float.value = ((s.cash_float_cents || 0) / 100).toFixed(2).replace('.', ',');
   f.slot_step_min.value = String(s.slot_step_min);
   $('#hours').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => {
@@ -749,7 +736,7 @@ async function saveSettings(e) {
         salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value,
         slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value),
         max_days_ahead: Number(f.max_days_ahead.value), opening_hours,
-        kvk_number: f.kvk_number.value, vat_number: f.vat_number.value, receipt_footer: f.receipt_footer.value,
+        kvk_number: f.kvk_number.value, vat_number: f.vat_number.value, receipt_footer: f.receipt_footer.value, whatsapp_template: f.whatsapp_template.value,
         cash_float_cents: parseEuro(f.cash_float.value) || 0,
       },
     });

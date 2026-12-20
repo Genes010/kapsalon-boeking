@@ -75,10 +75,20 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       service_id: a.service_id, service_name: a.service_name, price_cents: a.price_cents,
       customer_id: a.customer_id, customer_name: [a.first_name, a.last_name].filter(Boolean).join(' '),
       email: a.email, phone: a.phone, notes: a.notes, source: a.source, status: a.status,
-      created_at: a.created_at, sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
+      created_at: a.created_at, created_by: a.created_by ?? '', sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
     };
 
   const getAppt = (id) => presentAppt(db.prepare(`${APPT_SELECT} WHERE a.id = ?`).get(Number(id)));
+
+  // ---------- Klantgeschiedenis ----------
+  const dmy = (d) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
+  const euroTxt = (c) => `€ ${(c / 100).toFixed(2).replace('.', ',')}`;
+  const apptWhen = (a) => `${dmy(a.date)} om ${toHHMM(a.start_min)}`;
+  function logEvent({ customer_id, appointment_id = null, sale_id = null, kind, text, actor = '', source = 'salon' }) {
+    if (!customer_id) return;
+    db.prepare('INSERT INTO events (customer_id, appointment_id, sale_id, kind, text, actor, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(customer_id, appointment_id, sale_id, kind, text, actor, source, stamp());
+  }
 
   function findOrCreateCustomer({ first_name, last_name, email, phone }) {
     let c = null;
@@ -91,12 +101,17 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
            phone = CASE WHEN ? <> '' THEN ? ELSE phone END
          WHERE id = ?`
       ).run(first_name, last_name, email, email, phone, phone, c.id);
+      const after = db.prepare('SELECT * FROM customers WHERE id = ?').get(c.id);
+      const changed = ['first_name', 'last_name', 'email', 'phone'].some((k) => after[k] !== c[k]);
+      findOrCreateCustomer.last = { id: c.id, created: false, changed };
       return c.id;
     }
-    return Number(
+    const id = Number(
       db.prepare('INSERT INTO customers (first_name, last_name, email, phone, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(first_name, last_name, email, phone, stamp()).lastInsertRowid
     );
+    findOrCreateCustomer.last = { id, created: true, changed: false };
+    return id;
   }
 
   // =====================================================================
@@ -190,6 +205,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?, ?)`
       ).run(customerId, staffId, svc.id, b.date, slot.minutes, slot.minutes + svc.duration_min, notes, token, stamp()).lastInsertRowid;
+      const fc = findOrCreateCustomer.last;
+      if (fc.created) logEvent({ customer_id: customerId, kind: 'customer_created', text: 'Klant aangemaakt bij het maken van een online afspraak', actor: 'klant', source: 'online' });
+      else if (fc.changed) logEvent({ customer_id: customerId, kind: 'customer_updated', text: 'Klantgegevens gewijzigd bij het maken van een online afspraak', actor: 'klant', source: 'online' });
+      const st = db.prepare('SELECT name FROM staff WHERE id = ?').get(staffId);
+      logEvent({ customer_id: customerId, appointment_id: Number(id), kind: 'appt_online', text: `Online afspraak gemaakt voor ${dmy(b.date)} om ${b.time} (${svc.name}, bij ${st.name})`, actor: 'klant', source: 'online' });
       return { id: Number(id), token };
     });
     return created({ token: result.token, appointment: publicAppt(getAppt(result.id)) });
@@ -217,6 +237,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const a = byToken(decodeURIComponent(m[1]));
     if (!canCancel(a)) throw bad('Deze afspraak kan niet meer online worden geannuleerd. Bel de salon.');
     db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(a.id);
+    logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'appt_cancelled', text: `Afspraak op ${apptWhen(a)} online geannuleerd door de klant`, actor: 'klant', source: 'online' });
     return { ok: true };
   });
 
@@ -238,7 +259,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const days = Math.min(Math.max(Number(q.get('days')) || 1, 1), 31);
     if (!isValidDate(from)) throw bad('Ongeldige datum');
     const to = addDays(from, days - 1);
-    const rows = db.prepare(`${APPT_SELECT} WHERE a.date BETWEEN ? AND ? AND a.status = 'booked' ORDER BY a.date, a.start_min`).all(from, to);
+    const rows = db.prepare(`${APPT_SELECT} WHERE a.date BETWEEN ? AND ? AND a.status IN ('booked', 'no_show') ORDER BY a.date, a.start_min`).all(from, to);
     // Rooster per dag per medewerker: werktijden (rooster min afwezigheid) en afwezigheden
     const { shifts, absences } = loadRoster(db, from, to);
     const roster = {};
@@ -287,7 +308,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     }
   }
 
-  function customerFromBody(b) {
+  function customerFromBody(b, actor = '') {
     if (b.customer_id) {
       const c = db.prepare('SELECT id FROM customers WHERE id = ?').get(Number(b.customer_id));
       if (!c) throw notFound('Klant');
@@ -298,31 +319,48 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (!first_name) throw bad('Vul de voornaam van de klant in');
       const email = str(b.customer.email, 160).toLowerCase();
       if (email && !isEmail(email)) throw bad('Ongeldig e-mailadres');
-      return findOrCreateCustomer({ first_name, last_name: str(b.customer.last_name, 80), email, phone: str(b.customer.phone, 40) });
+      const id = findOrCreateCustomer({ first_name, last_name: str(b.customer.last_name, 80), email, phone: str(b.customer.phone, 40) });
+      const fc = findOrCreateCustomer.last;
+      if (fc.created) logEvent({ customer_id: id, kind: 'customer_created', text: 'Klant aangemaakt bij het maken van een afspraak', actor });
+      else if (fc.changed) logEvent({ customer_id: id, kind: 'customer_updated', text: 'Klantgegevens gewijzigd bij het maken van een afspraak', actor });
+      return id;
     }
     return null; // afspraak zonder klant (bv. blokkade / pauze)
   }
 
-  admin('POST', 'appointments', ({ b }) => {
+  admin('POST', 'appointments', ({ b, actor }) => {
     const id = tx(db, () => {
       const v = readApptInput(b);
       checkConflict(v.staff.id, v.date, v.start_min, v.end_min, null, b.allow_overlap);
-      const customerId = customerFromBody(b);
-      return db.prepare(
-        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?)`
-      ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, randomToken(), stamp()).lastInsertRowid;
+      const customerId = customerFromBody(b, actor);
+      const id = Number(db.prepare(
+        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?, ?)`
+      ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, randomToken(), stamp(), actor).lastInsertRowid);
+      logEvent({ customer_id: customerId, appointment_id: id, kind: 'appt_created', text: `Afspraak gemaakt voor ${dmy(v.date)} om ${toHHMM(v.start_min)}${v.svc ? ` (${v.svc.name}, bij ${v.staff.name})` : ` (bij ${v.staff.name})`}`, actor });
+      return id;
     });
     return created(getAppt(id));
   });
 
-  admin('PUT', 'appointments/(\\d+)', ({ b, m }) => {
+  admin('PUT', 'appointments/(\\d+)', ({ b, m, actor }) => {
     tx(db, () => {
       const existing = getAppt(m[1]);
       if (!existing) throw notFound('Afspraak');
       const v = readApptInput(b, existing);
       checkConflict(v.staff.id, v.date, v.start_min, v.end_min, existing.id, b.allow_overlap);
-      const customerId = b.customer_id !== undefined || b.customer ? customerFromBody(b) : existing.customer_id;
+      const customerId = b.customer_id !== undefined || b.customer ? customerFromBody(b, actor) : existing.customer_id;
+      const parts = [];
+      if (v.date !== existing.date || v.start_min !== existing.start_min) parts.push(`verplaatst naar ${dmy(v.date)} om ${toHHMM(v.start_min)}`);
+      if (v.staff.id !== existing.staff_id) parts.push(`nu bij ${v.staff.name}`);
+      if ((v.svc?.id ?? null) !== (existing.service_id ?? null)) parts.push(`behandeling: ${v.svc ? v.svc.name : 'geen'}`);
+      else if (v.end_min - v.start_min !== existing.end_min - existing.start_min) parts.push(`duur ${v.end_min - v.start_min} min`);
+      if (customerId && customerId !== existing.customer_id) {
+        logEvent({ customer_id: customerId, appointment_id: existing.id, kind: 'appt_created', text: `Afspraak op ${dmy(v.date)} om ${toHHMM(v.start_min)} op naam van deze klant gezet`, actor });
+      } else if (parts.length) {
+        const moved = parts[0].startsWith('verplaatst');
+        logEvent({ customer_id: customerId, appointment_id: existing.id, kind: moved ? 'appt_moved' : 'appt_changed', text: `Afspraak ${moved ? '' : `op ${apptWhen(existing)} gewijzigd: `}${parts.join(', ')}`, actor });
+      }
       db.prepare(
         `UPDATE appointments SET customer_id = ?, staff_id = ?, service_id = ?, date = ?, start_min = ?, end_min = ?, notes = ?
          WHERE id = ?`
@@ -331,12 +369,30 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return getAppt(m[1]);
   });
 
-  admin('DELETE', 'appointments/(\\d+)', ({ m }) => {
+  admin('DELETE', 'appointments/(\\d+)', ({ m, actor }) => {
     const a = getAppt(m[1]);
     if (!a) throw notFound('Afspraak');
     if (a.sale_id) throw bad('Deze afspraak is al afgerekend en kan niet geannuleerd worden');
     db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(a.id);
+    logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'appt_cancelled', text: `Afspraak op ${apptWhen(a)} geannuleerd`, actor });
     return { ok: true };
+  });
+
+  /** No-show: klant is niet gekomen. Blijft in de agenda staan (doorgestreept) voor de administratie. */
+  admin('POST', 'appointments/(\\d+)/no_show', ({ b, m, actor }) => {
+    const a = getAppt(m[1]);
+    if (!a) throw notFound('Afspraak');
+    if (!a.customer_id) throw bad('Een blokkade kan geen no-show zijn');
+    if (a.sale_id) throw bad('Deze afspraak is al afgerekend');
+    const on = b.no_show !== false;
+    if (on) {
+      if (a.status !== 'booked') throw bad('Alleen een geplande afspraak kan een no-show worden');
+      const n = now();
+      if (a.date > n.date || (a.date === n.date && a.start_min > n.minutes)) throw bad('Een afspraak kan pas een no-show zijn als hij begonnen is');
+    } else if (a.status !== 'no_show') throw bad('Deze afspraak is geen no-show');
+    db.prepare('UPDATE appointments SET status = ? WHERE id = ?').run(on ? 'no_show' : 'booked', a.id);
+    logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: on ? 'no_show' : 'no_show_undo', text: on ? `No-show: niet gekomen op ${apptWhen(a)}` : `No-show van ${apptWhen(a)} ongedaan gemaakt`, actor });
+    return getAppt(a.id);
   });
 
   // Klanten
@@ -345,31 +401,236 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return db.prepare(
       `SELECT c.*,
          (SELECT COUNT(*) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked') AS visits,
-         (SELECT MAX(date) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked') AS last_visit
+         (SELECT MAX(date) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked') AS last_visit,
+         (SELECT COUNT(*) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'no_show') AS no_shows
        FROM customers c
        WHERE (first_name || ' ' || last_name) LIKE ? OR email LIKE ? OR phone LIKE ?
        ORDER BY first_name, last_name LIMIT 50`
     ).all(term, term, term);
   });
 
-  admin('GET', 'customers/(\\d+)', ({ m }) => {
-    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(Number(m[1]));
-    if (!c) throw notFound('Klant');
-    const history = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? ORDER BY a.date DESC, a.start_min DESC LIMIT 100`).all(c.id).map(presentAppt);
-    const sales = db.prepare('SELECT id, number, date, total_cents, credit_of FROM sales WHERE customer_id = ? ORDER BY id DESC LIMIT 100').all(c.id);
-    const spent = sales.reduce((s, x) => s + x.total_cents, 0);
-    return { ...c, history, sales, spent_cents: spent };
+  const CUSTOMER_FIELDS = ['first_name', 'last_name', 'email', 'phone', 'address', 'postcode', 'city', 'birthday'];
+  const FIELD_LABELS = { first_name: 'voornaam', last_name: 'achternaam', email: 'e-mail', phone: 'telefoon', address: 'adres', postcode: 'postcode', city: 'plaats', birthday: 'geboortedatum', photo: 'foto' };
+  function readCustomer(b) {
+    const v = {
+      first_name: str(b.first_name, 80), last_name: str(b.last_name, 80), email: str(b.email, 160).toLowerCase(), phone: str(b.phone, 40),
+      address: str(b.address, 160), postcode: str(b.postcode, 12).toUpperCase(), city: str(b.city, 80), birthday: str(b.birthday, 10),
+    };
+    if (!v.first_name) throw bad('Voornaam is verplicht');
+    if (v.email && !isEmail(v.email)) throw bad('Ongeldig e-mailadres');
+    if (v.birthday && !isValidDate(v.birthday)) throw bad('Ongeldige geboortedatum');
+    return v;
+  }
+  const readPhoto = (p) => {
+    if (p === undefined) return undefined;
+    if (!p) return '';
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p) || p.length > 400000) throw bad('Ongeldige foto');
+    return p;
+  };
+  const customerRow = (id) => db.prepare('SELECT * FROM customers WHERE id = ?').get(Number(id));
+
+  admin('POST', 'customers', ({ b, actor }) => {
+    const v = readCustomer(b);
+    const photo = readPhoto(b.photo) || '';
+    const id = tx(db, () => {
+      const id = Number(db.prepare(`INSERT INTO customers (${CUSTOMER_FIELDS.join(', ')}, photo, created_at) VALUES (${CUSTOMER_FIELDS.map(() => '?').join(', ')}, ?, ?)`)
+        .run(...CUSTOMER_FIELDS.map((k) => v[k]), photo, stamp()).lastInsertRowid);
+      logEvent({ customer_id: id, kind: 'customer_created', text: 'Klant aangemaakt', actor });
+      return id;
+    });
+    return created(customerRow(id));
   });
 
-  admin('PUT', 'customers/(\\d+)', ({ b, m }) => {
-    const first_name = str(b.first_name, 80);
-    if (!first_name) throw bad('Voornaam is verplicht');
-    const email = str(b.email, 160).toLowerCase();
-    if (email && !isEmail(email)) throw bad('Ongeldig e-mailadres');
-    const r = db.prepare('UPDATE customers SET first_name = ?, last_name = ?, email = ?, phone = ?, notes = ? WHERE id = ?')
-      .run(first_name, str(b.last_name, 80), email, str(b.phone, 40), str(b.notes, 2000), Number(m[1]));
-    if (!r.changes) throw notFound('Klant');
+  admin('GET', 'customers/(\\d+)', ({ m }) => {
+    const c = customerRow(m[1]);
+    if (!c) throw notFound('Klant');
+    const appts = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? ORDER BY a.date DESC, a.start_min DESC LIMIT 300`).all(c.id)
+      .map(presentAppt);
+    const sales = db.prepare('SELECT id, number, date, created_at, total_cents, credit_of FROM sales WHERE customer_id = ? ORDER BY id DESC LIMIT 300').all(c.id);
+    const lines = db.prepare(`SELECT l.*, s.number, s.date, st.name AS staff_name FROM sale_lines l JOIN sales s ON s.id = l.sale_id
+      LEFT JOIN staff st ON st.id = l.staff_id WHERE s.customer_id = ? ORDER BY s.id DESC, l.id LIMIT 500`).all(c.id);
+    const notes = db.prepare('SELECT * FROM customer_notes WHERE customer_id = ? ORDER BY id DESC').all(c.id);
+    const recipes = db.prepare('SELECT r.*, st.name AS staff_name FROM color_recipes r LEFT JOIN staff st ON st.id = r.staff_id WHERE r.customer_id = ? ORDER BY r.date DESC, r.id DESC').all(c.id);
+    const events = db.prepare('SELECT * FROM events WHERE customer_id = ? ORDER BY created_at DESC, id DESC LIMIT 300').all(c.id);
+    const count = (st) => appts.filter((a) => a.status === st).length;
+    const stats = {
+      appointments: appts.filter((a) => a.status !== 'cancelled').length,
+      sales: sales.filter((x) => !x.credit_of).length,
+      cancelled: count('cancelled'),
+      no_shows: count('no_show'),
+      revenue_cents: sales.reduce((n, x) => n + x.total_cents, 0),
+    };
+    return {
+      ...c, stats, appointments: appts, sales, notes, recipes, events,
+      products: lines.filter((l) => l.kind === 'product'),
+      services: lines.filter((l) => l.kind === 'service'),
+      // oud formaat (afspraakvenster)
+      history: appts, spent_cents: stats.revenue_cents,
+    };
+  });
+
+  admin('PUT', 'customers/(\\d+)', ({ b, m, actor }) => {
+    const c = customerRow(m[1]);
+    if (!c) throw notFound('Klant');
+    // Alleen meegestuurde velden wijzigen (het afspraakvenster stuurt bv. geen adres mee)
+    const v = { ...c, ...Object.fromEntries(Object.entries(readCustomer({ ...c, ...b })).filter(([k]) => k in b || k === 'first_name')) };
+    const photo = readPhoto(b.photo);
+    if (photo !== undefined) v.photo = photo;
+    const changed = [...CUSTOMER_FIELDS, 'photo'].filter((k) => (v[k] ?? '') !== (c[k] ?? ''));
+    tx(db, () => {
+      db.prepare(`UPDATE customers SET ${CUSTOMER_FIELDS.map((k) => `${k} = ?`).join(', ')}, photo = ? WHERE id = ?`)
+        .run(...CUSTOMER_FIELDS.map((k) => v[k]), v.photo, c.id);
+      // Oud notitieveld (afspraakvenster): als notitie bewaren
+      if (b.notes !== undefined && str(b.notes, 2000) && str(b.notes, 2000) !== c.notes) {
+        db.prepare('UPDATE customers SET notes = ? WHERE id = ?').run(str(b.notes, 2000), c.id);
+        db.prepare('INSERT INTO customer_notes (customer_id, text, author, created_at) VALUES (?, ?, ?, ?)').run(c.id, str(b.notes, 2000), actor, stamp());
+      }
+      if (changed.length) logEvent({ customer_id: c.id, kind: 'customer_updated', text: `Klantgegevens gewijzigd: ${changed.map((k) => FIELD_LABELS[k]).join(', ')}`, actor });
+    });
     return { ok: true };
+  });
+
+  admin('DELETE', 'customers/(\\d+)', ({ m }) => {
+    const c = customerRow(m[1]);
+    if (!c) throw notFound('Klant');
+    const n = db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE customer_id = ? AND status = 'booked' AND date >= ?").get(c.id, now().date).n;
+    if (n) throw bad(`Deze klant heeft nog ${n} geplande afspra${n === 1 ? 'ak' : 'ken'}. Annuleer die eerst.`);
+    tx(db, () => {
+      for (const t of ['events', 'customer_notes', 'color_recipes']) db.prepare(`DELETE FROM ${t} WHERE customer_id = ?`).run(c.id);
+      db.prepare('DELETE FROM customers WHERE id = ?').run(c.id); // afspraken en bonnen blijven, zonder naam
+    });
+    return { ok: true };
+  });
+
+  // Notities
+  admin('POST', 'customers/(\\d+)/notes', ({ b, m, actor }) => {
+    const c = customerRow(m[1]);
+    if (!c) throw notFound('Klant');
+    const text = str(b.text, 4000);
+    if (!text) throw bad('Schrijf eerst een notitie');
+    const id = db.prepare('INSERT INTO customer_notes (customer_id, text, author, created_at) VALUES (?, ?, ?, ?)').run(c.id, text, actor, stamp()).lastInsertRowid;
+    return created(db.prepare('SELECT * FROM customer_notes WHERE id = ?').get(id));
+  });
+  admin('PUT', 'notes/(\\d+)', ({ b, m }) => {
+    const text = str(b.text, 4000);
+    if (!text) throw bad('Schrijf eerst een notitie');
+    if (!db.prepare('UPDATE customer_notes SET text = ? WHERE id = ?').run(text, Number(m[1])).changes) throw notFound('Notitie');
+    return { ok: true };
+  });
+  admin('DELETE', 'notes/(\\d+)', ({ m }) => {
+    if (!db.prepare('DELETE FROM customer_notes WHERE id = ?').run(Number(m[1])).changes) throw notFound('Notitie');
+    return { ok: true };
+  });
+
+  // Kleurrecepten
+  function readRecipe(b) {
+    const v = { date: b.date || now().date, staff_id: b.staff_id ? Number(b.staff_id) : null, title: str(b.title, 120), formula: str(b.formula, 4000), notes: str(b.notes, 2000) };
+    if (!isValidDate(v.date)) throw bad('Ongeldige datum');
+    if (!v.formula && !v.title) throw bad('Vul het recept in');
+    if (v.staff_id && !staffMember(v.staff_id)) throw bad('Onbekende medewerker');
+    return v;
+  }
+  admin('POST', 'customers/(\\d+)/recipes', ({ b, m, actor }) => {
+    const c = customerRow(m[1]);
+    if (!c) throw notFound('Klant');
+    const v = readRecipe(b);
+    const id = tx(db, () => {
+      const id = db.prepare('INSERT INTO color_recipes (customer_id, date, staff_id, title, formula, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(c.id, v.date, v.staff_id, v.title, v.formula, v.notes, stamp()).lastInsertRowid;
+      logEvent({ customer_id: c.id, kind: 'recipe', text: `Kleurrecept toegevoegd${v.title ? `: ${v.title}` : ''} (${dmy(v.date)})`, actor });
+      return id;
+    });
+    return created(db.prepare('SELECT * FROM color_recipes WHERE id = ?').get(id));
+  });
+  admin('PUT', 'recipes/(\\d+)', ({ b, m }) => {
+    const v = readRecipe(b);
+    if (!db.prepare('UPDATE color_recipes SET date = ?, staff_id = ?, title = ?, formula = ?, notes = ? WHERE id = ?')
+      .run(v.date, v.staff_id, v.title, v.formula, v.notes, Number(m[1])).changes) throw notFound('Kleurrecept');
+    return { ok: true };
+  });
+  admin('DELETE', 'recipes/(\\d+)', ({ m }) => {
+    if (!db.prepare('DELETE FROM color_recipes WHERE id = ?').run(Number(m[1])).changes) throw notFound('Kleurrecept');
+    return { ok: true };
+  });
+
+  // WhatsApp: het bericht wordt in WhatsApp zelf verstuurd; hier alleen vastleggen dat het is klaargezet
+  admin('POST', 'customers/(\\d+)/whatsapp', ({ b, m, actor }) => {
+    const c = customerRow(m[1]);
+    if (!c) throw notFound('Klant');
+    const what = str(b.what, 120) || 'bericht';
+    logEvent({ customer_id: c.id, appointment_id: b.appointment_id ? Number(b.appointment_id) : null, kind: 'whatsapp', text: `WhatsApp geopend: ${what}`, actor });
+    return { ok: true };
+  });
+
+  // ---------- Klanten importeren ----------
+  const digits = (p) => String(p || '').replace(/\D/g, '').replace(/^(00)?31/, '0');
+  admin('POST', 'customers/import', ({ b, actor }) => {
+    const rows = Array.isArray(b.rows) ? b.rows : [];
+    if (!rows.length) throw bad('Geen klanten om te importeren');
+    if (rows.length > 20000) throw bad('Maximaal 20.000 klanten per keer');
+    const all = db.prepare('SELECT * FROM customers').all();
+    const byEmail = new Map(all.filter((c) => c.email).map((c) => [c.email.toLowerCase(), c]));
+    const byPhone = new Map(all.filter((c) => digits(c.phone).length >= 8).map((c) => [digits(c.phone), c]));
+    const seen = new Map();
+    const plan = rows.map((raw, i) => {
+      const rowNo = Number(raw.row) || i + 1;
+      const fail = (msg) => { throw bad(`Rij ${rowNo}: ${msg}`); };
+      const r = {
+        first_name: str(raw.first_name, 80), last_name: str(raw.last_name, 80), email: str(raw.email, 160).toLowerCase(), phone: str(raw.phone, 40),
+        address: str(raw.address, 160), postcode: str(raw.postcode, 12).toUpperCase(), city: str(raw.city, 80), birthday: str(raw.birthday, 10),
+        notes: str(raw.notes, 4000),
+      };
+      if (!r.first_name && !r.last_name) fail('naam ontbreekt');
+      if (!r.first_name) { r.first_name = r.last_name; r.last_name = ''; }
+      if (r.email && !isEmail(r.email)) fail(`ongeldig e-mailadres (${r.email})`);
+      if (r.birthday && !isValidDate(r.birthday)) fail(`ongeldige geboortedatum (${r.birthday})`);
+      const key = r.email ? `e:${r.email}` : digits(r.phone).length >= 8 ? `p:${digits(r.phone)}` : `n:${r.first_name} ${r.last_name}`.toLowerCase();
+      if (seen.has(key)) fail(`staat dubbel in het bestand (ook rij ${seen.get(key)})`);
+      seen.set(key, rowNo);
+      const ex = (r.email && byEmail.get(r.email)) || (digits(r.phone).length >= 8 && byPhone.get(digits(r.phone))) || null;
+      const name = `${r.first_name} ${r.last_name}`.trim();
+      if (!ex) return { row: rowNo, action: 'new', name, v: r };
+      // Lege cellen laten bestaande gegevens staan
+      const v = Object.fromEntries(CUSTOMER_FIELDS.map((k) => [k, r[k] || ex[k]]));
+      if (digits(r.phone) === digits(ex.phone)) v.phone = ex.phone; // zelfde nummer, andere schrijfwijze
+      const changes = CUSTOMER_FIELDS.filter((k) => v[k] !== ex[k]).map((k) => FIELD_LABELS[k]);
+      // Een notitie die de klant al heeft niet nog eens toevoegen (bv. hetzelfde bestand twee keer)
+      const notes = r.notes && !db.prepare('SELECT 1 FROM customer_notes WHERE customer_id = ? AND text = ?').get(ex.id, r.notes) ? r.notes : '';
+      if (notes) changes.push('notitie');
+      return { row: rowNo, action: changes.length ? 'update' : 'same', customer_id: ex.id, name, v, notes, changes, before: ex };
+    });
+    const summary = {
+      created: plan.filter((p) => p.action === 'new').length,
+      updated: plan.filter((p) => p.action === 'update').length,
+      unchanged: plan.filter((p) => p.action === 'same').length,
+    };
+    const out = plan.map(({ v, before, notes, ...p }) => p);
+    if (b.dry_run) return { dry_run: true, summary, rows: out };
+    const importId = tx(db, () => {
+      const ts = stamp();
+      const fileName = str(b.file_name, 200);
+      const importId = Number(db.prepare("INSERT INTO imports (created_at, kind, source, file_name, stock_mode, created, updated) VALUES (?, 'customers', 'excel', ?, '', ?, ?)")
+        .run(ts, fileName, summary.created, summary.updated).lastInsertRowid);
+      const item = db.prepare('INSERT INTO import_items (import_id, product_id, action, before) VALUES (?, ?, ?, ?)');
+      const note = db.prepare('INSERT INTO customer_notes (customer_id, text, author, created_at) VALUES (?, ?, ?, ?)');
+      const via = `via import${fileName ? ` (${fileName})` : ''}`;
+      for (const p of plan) {
+        if (p.action === 'new') {
+          const id = Number(db.prepare(`INSERT INTO customers (${CUSTOMER_FIELDS.join(', ')}, created_at) VALUES (${CUSTOMER_FIELDS.map(() => '?').join(', ')}, ?)`)
+            .run(...CUSTOMER_FIELDS.map((k) => p.v[k]), ts).lastInsertRowid);
+          const noteId = p.v.notes ? Number(note.run(id, p.v.notes, actor, ts).lastInsertRowid) : null;
+          item.run(importId, id, 'new', JSON.stringify({ _note: noteId }));
+          logEvent({ customer_id: id, kind: 'import', text: `Klant toegevoegd ${via}`, actor, source: 'import' });
+        } else if (p.action === 'update') {
+          db.prepare(`UPDATE customers SET ${CUSTOMER_FIELDS.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...CUSTOMER_FIELDS.map((k) => p.v[k]), p.customer_id);
+          const noteId = p.notes ? Number(note.run(p.customer_id, p.notes, actor, ts).lastInsertRowid) : null;
+          item.run(importId, p.customer_id, 'update', JSON.stringify({ ...Object.fromEntries(CUSTOMER_FIELDS.map((k) => [k, p.before[k]])), _note: noteId }));
+          logEvent({ customer_id: p.customer_id, kind: 'import', text: `Klantgegevens bijgewerkt ${via}: ${p.changes.join(', ')}`, actor, source: 'import' });
+        }
+      }
+      return importId;
+    });
+    return { dry_run: false, summary, rows: out, import_id: importId };
   });
 
   // Behandelingen
@@ -625,6 +886,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     for (const k of ['salon_name', 'address', 'phone', 'kvk_number', 'vat_number', 'receipt_footer']) {
       if (k in b) patch[k] = str(b[k], 300);
     }
+    if ('whatsapp_template' in b) patch.whatsapp_template = str(b.whatsapp_template, 1000);
     for (const k of ['slot_step_min', 'min_notice_min', 'max_days_ahead', 'cash_float_cents']) {
       if (!(k in b)) continue;
       const n = Number(b[k]);
@@ -787,8 +1049,39 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   // Importgeschiedenis en terugdraaien
+  function undoCustomerImport(imp) {
+    const items = db.prepare('SELECT * FROM import_items WHERE import_id = ?').all(imp.id);
+    const later = db.prepare(`SELECT i.created_at, i.file_name FROM imports i JOIN import_items it ON it.import_id = i.id
+      WHERE i.id > ? AND i.kind = 'customers' AND i.undone_at IS NULL AND it.product_id IN (SELECT product_id FROM import_items WHERE import_id = ?) ORDER BY i.id DESC LIMIT 1`).get(imp.id, imp.id);
+    if (later) throw bad(`Draai eerst de latere import van ${later.created_at.slice(0, 16)}${later.file_name ? ` (${later.file_name})` : ''} terug: die raakte dezelfde klanten.`);
+    const ts = stamp();
+    const kept = [];
+    let removed = 0, restored = 0;
+    tx(db, () => {
+      for (const it of items) {
+        const c = customerRow(it.product_id);
+        if (!c) continue;
+        const before = JSON.parse(it.before || '{}');
+        if (before._note) db.prepare('DELETE FROM customer_notes WHERE id = ?').run(before._note);
+        if (it.action === 'new') {
+          const used = db.prepare('SELECT COUNT(*) AS n FROM appointments WHERE customer_id = ?').get(c.id).n
+            + db.prepare('SELECT COUNT(*) AS n FROM sales WHERE customer_id = ?').get(c.id).n;
+          if (used) { kept.push(`${c.first_name} ${c.last_name}`.trim()); continue; }
+          for (const t of ['events', 'customer_notes', 'color_recipes']) db.prepare(`DELETE FROM ${t} WHERE customer_id = ?`).run(c.id);
+          db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
+          removed++;
+        } else {
+          db.prepare(`UPDATE customers SET ${CUSTOMER_FIELDS.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...CUSTOMER_FIELDS.map((k) => before[k] ?? c[k]), c.id);
+          logEvent({ customer_id: c.id, kind: 'import', text: 'Import teruggedraaid: oude klantgegevens hersteld', source: 'import' });
+          restored++;
+        }
+      }
+      db.prepare('UPDATE imports SET undone_at = ? WHERE id = ?').run(ts, imp.id);
+    });
+    return { removed, restored, kept };
+  }
   const presentImport = (r) => ({ ...r, undone: !!r.undone_at });
-  admin('GET', 'imports', () => db.prepare('SELECT * FROM imports ORDER BY id DESC LIMIT 50').all().map(presentImport));
+  admin('GET', 'imports', ({ q }) => db.prepare('SELECT * FROM imports WHERE kind = ? ORDER BY id DESC LIMIT 50').all(q.get('kind') === 'customers' ? 'customers' : 'products').map(presentImport));
   /**
    * Een import terugdraaien: nieuwe producten weg, bestaande producten terug naar hoe ze waren,
    * voorraad min wat de import erbij deed. Wat sindsdien verkocht of aangepast is, blijft kloppen:
@@ -798,6 +1091,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const imp = db.prepare('SELECT * FROM imports WHERE id = ?').get(Number(m[1]));
     if (!imp) throw notFound('Import');
     if (imp.undone_at) throw bad('Deze import is al teruggedraaid');
+    if (imp.kind === 'customers') return undoCustomerImport(imp);
     const items = db.prepare('SELECT * FROM import_items WHERE import_id = ?').all(imp.id);
     // Een latere import die dezelfde producten raakte moet eerst terug, anders klopt het "voor" niet meer
     const later = db.prepare(`SELECT i.id, i.created_at, i.file_name FROM imports i JOIN import_items it ON it.import_id = i.id
@@ -955,7 +1249,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   const insertPayment = db.prepare('INSERT INTO payments (sale_id, method, amount_cents, giftcard_id) VALUES (?, ?, ?, ?)');
   const insertMove = db.prepare('INSERT INTO stock_moves (product_id, delta, reason, sale_id, created_at) VALUES (?, ?, ?, ?, ?)');
 
-  admin('POST', 'sales', ({ b }) => {
+  admin('POST', 'sales', ({ b, actor }) => {
     const lines = readLines(b.lines);
     const saleDiscount = Number(b.discount_cents || 0);
     if (!isCents(saleDiscount) || saleDiscount < 0) throw bad('Ongeldige korting');
@@ -1005,6 +1299,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         `INSERT INTO sales (number, date, created_at, customer_id, appointment_id, subtotal_cents, discount_cents, total_cents, change_cents)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(nextNumber(date), date, ts, customerId, apptId, calc.subtotal_cents, calc.discount_cents, calc.total_cents, settled.change_cents).lastInsertRowid);
+      logEvent({ customer_id: customerId, appointment_id: apptId, sale_id: saleId, kind: 'sale', text: `Verkoop met nummer ${db.prepare('SELECT number FROM sales WHERE id = ?').get(saleId).number} aangemaakt (${euroTxt(calc.total_cents)})`, actor });
 
       for (const l of calc.lines) {
         let giftId = null;
@@ -1053,7 +1348,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   // Creditbon: de hele bon terugdraaien (geld terug op dezelfde manier, voorraad terug)
-  admin('POST', 'sales/(\\d+)/credit', ({ b, m }) => {
+  admin('POST', 'sales/(\\d+)/credit', ({ b, m, actor }) => {
     const reason = str(b.reason, 200);
     if (!reason) throw bad('Geef een reden voor de creditbon');
     const id = tx(db, () => {
@@ -1071,6 +1366,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         `INSERT INTO sales (number, date, created_at, customer_id, appointment_id, subtotal_cents, discount_cents, total_cents, change_cents, credit_of, reason)
          VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?)`
       ).run(nextNumber(date), date, ts, s.customer_id, -s.subtotal_cents, -s.discount_cents, -s.total_cents, s.id, reason).lastInsertRowid);
+      logEvent({ customer_id: s.customer_id, sale_id: creditId, kind: 'credit', text: `Creditbon ${db.prepare('SELECT number FROM sales WHERE id = ?').get(creditId).number} gemaakt voor bon ${s.number}: ${reason}`, actor });
       for (const l of s.lines) {
         insertLine.run(creditId, l.kind, l.ref_id, l.description, -l.qty, l.unit_price_cents, -l.discount_cents, -l.alloc_discount_cents, -l.total_cents, l.vat_rate, l.staff_id, l.giftcard_id);
         if (l.kind === 'product') {
@@ -1179,7 +1475,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (r.method !== method) continue;
       if (r.admin && !ctx.admin) return { status: 401, body: { error: 'Niet ingelogd' } };
       try {
-        const out = r.fn({ q, b: body && typeof body === 'object' ? body : {}, m });
+        const out = r.fn({ q, b: body && typeof body === 'object' ? body : {}, m, actor: str(ctx.actor, 60) });
         return out instanceof Created ? { status: 201, body: out.body } : { status: 200, body: out };
       } catch (e) {
         if (e instanceof HttpError) return { status: e.status, body: { error: e.message } };

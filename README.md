@@ -3,7 +3,7 @@
 Website voor een kapsalon met twee delen:
 
 - **Boekingspagina voor klanten** (`/`): kies een behandeling, een medewerker (of "geen voorkeur"), een dag en tijd, vul je gegevens in en klaar. De klant krijgt een eigen link (`/afspraak/...`) om de afspraak te bekijken of te annuleren.
-- **Agenda voor de salon** (`/admin`): dag- en weekoverzicht per medewerker, zoals in Salonized. Klik in een leeg vak om een afspraak in te plannen, sleep een afspraak naar een andere tijd of medewerker, en klik erop om hem te wijzigen of te annuleren. Verder: klantenbestand met historie en notities, behandelingen (duur en prijs), medewerkers (naam en kleur) en instellingen (openingstijden en regels voor online boeken).
+- **Agenda voor de salon** (`/admin`): dag- en weekoverzicht per medewerker, zoals in Salonized. Klik in een leeg vak om een afspraak in te plannen, sleep een afspraak naar een andere tijd of medewerker, en klik erop om hem te wijzigen of te annuleren. Verder: klantenbestand (zie hieronder), behandelingen (duur en prijs), medewerkers (naam en kleur) en instellingen (openingstijden en regels voor online boeken).
 
 - **Kassa** (`/admin` → Kassa): afrekenen vanuit een afspraak of los, met behandelingen, producten, cadeaubonnen en vrije regels. Korting per regel of op de hele bon (in euro of procent). Betalen met pin, contant (met wisselgeld) of cadeaubon, ook gecombineerd. Pinnen gebeurt op je eigen pinautomaat; de kassa registreert alleen dat er gepind is.
   - **Bonnen**: doorlopend genummerd per jaar (2026-00001, ...), met btw per tarief. Printen (ook op een bonprinter van 80 mm) of mailen naar de klant via je eigen mailprogramma.
@@ -16,6 +16,14 @@ Website voor een kapsalon met twee delen:
 - **Rooster** (`/admin` → Rooster): per medewerker een weekoverzicht met de werktijden en het aantal geplande uren, zoals in Salonized. Klik op een dag (of de +) om tijden toe te voegen, of op een tijd om die te wijzigen. Per dag kunnen meerdere tijdblokken (bv. 09:00–12:30 en 13:00–17:00). Herhalen: niet, wekelijks, tweewekelijks of elke 4 weken, eindigt nooit of op een datum. Bij een herhalend rooster kies je of een wijziging alleen voor die dag geldt of voor die dag en alle volgende.
   - **Afwezigheden**: vakantie, vrije dag, cursus of een afspraak tussendoor, een hele dag of van–tot een tijd, voor één medewerker of het hele bedrijf. Met één knop voeg je de Nederlandse feestdagen van een jaar toe (Goede Vrijdag en Bevrijdingsdag naar keuze).
   - De **online agenda** volgt het rooster min de afwezigheden: buiten de werktijden en tijdens afwezigheid kan niet online geboekt worden. In de agenda van de salon is die tijd gearceerd en staat de afwezigheid erbij (klik om te wijzigen). De oude vaste werkdagen per medewerker zijn bij de eerste start automatisch omgezet naar een wekelijks rooster met de openingstijden.
+
+- **Klanten** (`/admin` → Klanten): klik op een klant voor de klantpagina, zoals in Salonized, met een foto (klik op de foto om er een te kiezen of te maken; hij wordt verkleind tot 320 px) en de tabbladen:
+  - **Overzicht**: knoppen voor een afspraak, afrekenen in de kassa, WhatsApp en een kleurrecept; de gegevens (met mail-, bel-, WhatsApp- en kaartlink en de leeftijd); de tellers afspraken, verkopen, annuleringen, no-shows en omzet; de eerstvolgende afspraak; de laatste geschiedenis en de notities (met wie ze schreef en wanneer).
+  - **Gegevens** (naam, mobiel, e-mail, adres, geboortedatum, foto; klant verwijderen), **Afspraken** (komend en eerder, met status en wie de afspraak maakte), **Aankopen** (producten), **Behandelingen**, **Facturen** (bonnen en creditbonnen) en **Kleurrecepten** (datum, medewerker, formule en opmerkingen; *vorig recept overnemen* als begin voor een nieuw recept).
+  - **Geschiedenis**: alles wat er met de klant gebeurde, met tijdstip en wie het deed: online geboekt (door de klant) of in de salon ingepland, verplaatst, gewijzigd, geannuleerd, no-show, verkoop, creditbon, gegevens gewijzigd, WhatsApp-bericht geopend, import. Omdat er één gedeeld wachtwoord is, kies je rechtsboven bij **Wie werkt er?** je naam (per apparaat onthouden); die naam komt bij alles wat je doet. Afspraken en bonnen van vóór deze versie staan er ook in, maar zonder naam.
+  - **No-show**: open een afspraak die begonnen is en klik *No-show*. De afspraak blijft in de agenda staan (doorgestreept, met label), telt mee bij de klant en is ongedaan te maken. Een no-show houdt de tijd niet bezet.
+  - **WhatsApp**: bij een klant of afspraak met een mobiel nummer opent *WhatsApp* een chat (WhatsApp Web of de app) met het nummer en, bij een afspraak, een herinnering klaar om te versturen. Je verstuurt het bericht zelf; de site stuurt niets automatisch. De tekst van de herinnering stel je in bij Instellingen ({voornaam}, {datum}, {tijd}, {behandeling}, {medewerker}, {salon}).
+  - **Importeren**: zet je klantenbestand over met *Importeren* (Excel .xlsx/.xls, CSV of pdf; *sjabloon downloaden* geeft een voorbeeld). Kolommen worden herkend aan de kop (Voornaam, Achternaam of Naam, Mobiel, E-mail, Adres, Postcode, Plaats, Geboortedatum, Notitie) en zijn zelf te kiezen. Bestaande klanten worden herkend aan het e-mailadres of het mobiele nummer en bijgewerkt; lege cellen laten bestaande gegevens staan. Je ziet eerst een voorbeeld met fouten en dubbele regels. Een import is terug te draaien (balk na de import, of *Imports*): nieuwe klanten worden verwijderd, tenzij ze inmiddels een afspraak of bon hebben, en bijgewerkte klanten krijgen hun oude gegevens terug.
 
 **Medewerker verwijderen**: in het formulier van de medewerker. Zonder afspraken of bonnen wordt de medewerker echt verwijderd, samen met het rooster. Met historie wordt de medewerker op inactief gezet en stopt het rooster, zodat de agenda en de bonnen blijven kloppen. Staan er nog afspraken vanaf vandaag, dan moeten die eerst verzet of geannuleerd worden.
 
@@ -88,7 +96,7 @@ Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.i
 
 ## Nog niet gebouwd
 
-- Bevestigings- en herinneringsmails of sms
+- Bevestigings- en herinneringsmails of sms, of automatisch versturen via WhatsApp (dat vraagt een WhatsApp Business-account met de betaalde API)
 - Meerdere inlogaccounts (nu één gedeeld wachtwoord)
 - Welke medewerker welke behandeling doet (nu doet iedereen alles)
 - Online betalen bij het boeken

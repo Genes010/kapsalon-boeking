@@ -35,6 +35,7 @@
       </div>
       <div class="right">
         <a href="../" target="_blank">Boekingspagina ↗</a>
+        <select id="actor" class="actor-select" title="Wie werkt er? Dit komt in de klantgeschiedenis bij wat je doet."></select>
         <button class="theme-toggle" data-theme-toggle></button>
         <button class="linkbtn" id="logout">Uitloggen</button>
       </div>
@@ -114,11 +115,24 @@
 
     <!-- Klanten -->
     <section data-view="klanten" class="view hidden">
-      <div class="page">
-        <div class="toolbar"><input id="cust-q" placeholder="Zoek op naam, e-mail of telefoon" class="search"></div>
-        <div class="two">
-          <div class="card list" id="cust-list"></div>
-          <div class="card" id="cust-detail"><div class="empty">Kies een klant.</div></div>
+      <div class="page" style="max-width:1320px">
+        <div id="cust-list-view">
+          <div class="toolbar">
+            <h2 class="grow">Klanten</h2>
+            <input id="cust-q" placeholder="Zoek op naam, e-mail of telefoon" class="search">
+            <button class="btn small ghost" id="cust-import" title="Excel (.xlsx of .xls), CSV of pdf">Importeren</button>
+            <button class="btn small ghost" id="cust-imports" title="Eerdere klantimports bekijken en terugdraaien">Imports</button>
+            <input type="file" id="cust-file" accept=".xlsx,.xls,.csv,.txt,.pdf" hidden>
+            <button class="btn small" id="cust-add">+ Klant</button>
+          </div>
+          <div id="cust-last-import"></div>
+          <div class="card"><table class="tbl cust-table" id="cust-table"></table></div>
+        </div>
+        <div id="cust-page" class="hidden">
+          <button class="linkish back-link" id="cust-back">‹ Terug naar klanten</button>
+          <div class="cust-head" id="cust-head"></div>
+          <div class="cust-tabs" id="cust-tabs"></div>
+          <div id="cust-body"></div>
         </div>
       </div>
     </section>
@@ -186,6 +200,8 @@
             <label><span>Wisselgeld per dag (€)</span><input name="cash_float" inputmode="decimal"></label>
           </div>
           <label><span>Tekst onderaan de bon</span><input name="receipt_footer"></label>
+          <label><span>WhatsApp-herinnering</span><textarea name="whatsapp_template" rows="3"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Tekst die klaarstaat als je op <em>WhatsApp</em> klikt bij een afspraak. Je kunt gebruiken: {voornaam} {naam} {datum} {tijd} {behandeling} {medewerker} {salon}. Je verstuurt het bericht zelf in WhatsApp.</p>
           <h2 style="margin-top:1.5rem">Openingstijden</h2>
           <div id="hours"></div>
           <h2 style="margin-top:1.5rem">Online boeken</h2>
@@ -215,6 +231,7 @@
   <script src="kassa.js"></script>
   <script src="producten.js"></script>
   <script src="rooster.js"></script>
+  <script src="klant.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>
   <script src="admin.js"></script>
 </body>

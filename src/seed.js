@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS = {
   kvk_number: '',
   vat_number: '',
   receipt_footer: 'Bedankt voor je bezoek!',
+  whatsapp_template: 'Hoi {voornaam}, ter herinnering: je hebt een afspraak bij {salon} op {datum} om {tijd} ({behandeling} bij {medewerker}). Tot dan!',
   cash_float_cents: 10000,  // standaard wisselgeld in de kassa: € 100
   slot_step_min: 15,
   min_notice_min: 120,     // minimaal 2 uur van tevoren online boeken

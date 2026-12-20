@@ -284,3 +284,79 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
 .last-import { display: flex; align-items: center; gap: .6rem; margin-bottom: .75rem; }
 .last-import span { flex: 1; }
 .last-import .iconbtn { width: 1.9rem; height: 1.9rem; }
+
+/* ---------- Klanten ---------- */
+.actor-select { width: auto; max-width: 140px; background: rgba(255,255,255,.08); color: var(--bar-ink); border: 1px solid rgba(255,255,255,.25); border-radius: 8px; padding: .3rem .5rem; font-size: .85rem; }
+.actor-select option { color: #2b2420; background: #fff; }
+.actor-select.unset { border-color: #e0a875; color: #f3c79c; }
+.cust-table tr[data-id] { cursor: pointer; }
+.cust-table .avatar, .cust-table .cust-photo { margin-right: 0; }
+.cust-photo { border-radius: 50%; object-fit: cover; flex: none; display: inline-block; vertical-align: middle; }
+.noshow-tag { background: #fbe9e7; color: var(--err); }
+.back-link { margin: .4rem 0 .6rem; }
+.cust-head { display: flex; align-items: center; gap: .9rem; margin-bottom: .6rem; }
+.cust-head h2 { margin: 0; font-size: 1.35rem; }
+.cust-photo-btn { position: relative; border: 0; background: none; padding: 0; cursor: pointer; border-radius: 50%; }
+.cust-photo-btn .avatar { margin-right: 0; }
+.cust-photo-btn .cam { position: absolute; right: -4px; bottom: -4px; background: var(--card); border: 1px solid var(--line); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; font-size: .75rem; }
+.cust-tabs { display: flex; gap: .2rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; overflow-x: auto; }
+.cust-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: .55rem .8rem; cursor: pointer; color: var(--muted); white-space: nowrap; font-size: .95rem; }
+.cust-tabs button.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.cust-tabs small { background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 0 .4rem; font-size: .72rem; margin-left: .15rem; }
+#cust-body .card { margin-bottom: 1rem; }
+#cust-body h3 { margin: 0 0 .7rem; font-size: 1rem; }
+.cust-grid { display: grid; grid-template-columns: 260px minmax(0, 1fr) 320px; gap: 1rem; align-items: start; }
+@media (max-width: 1100px) { .cust-grid { grid-template-columns: 240px minmax(0, 1fr); } .cust-notes { grid-column: 1 / -1; } }
+@media (max-width: 760px) { .cust-grid { grid-template-columns: 1fr; } }
+.cust-actions { padding: .4rem; display: flex; flex-direction: column; }
+.cust-actions button { text-align: left; background: none; border: 0; padding: .6rem .6rem; border-radius: 8px; cursor: pointer; font-weight: 500; }
+.cust-actions button:hover { background: var(--hover); }
+.cust-actions small { display: block; color: var(--muted); font-weight: 400; font-size: .78rem; margin-left: 1.5rem; }
+.cust-details dl { margin: 0 0 .8rem; }
+.cust-details dt { font-weight: 600; font-size: .85rem; }
+.cust-details dd { margin: .1rem 0 0; word-break: break-word; }
+.wa-link { background: none; border: 0; padding: 0; color: #1f9d55; cursor: pointer; font: inherit; }
+.wa-link::before { content: '💬 '; }
+.cust-stats { display: grid; grid-template-columns: repeat(5, 1fr); text-align: center; padding: 1rem .5rem; }
+.cust-stats strong { display: block; font-size: 1.5rem; }
+.cust-stats span { font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.cust-stats .warn strong { color: var(--err); }
+@media (max-width: 600px) { .cust-stats { grid-template-columns: repeat(3, 1fr); gap: .6rem; } }
+.next-appt { display: flex; flex-direction: column; gap: .15rem; cursor: pointer; border-left: 4px solid var(--accent); }
+.ev-list { list-style: none; margin: 0; padding: 0; }
+.ev-list li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid var(--line); align-items: start; font-size: .92rem; }
+.ev-list li:last-child { border-bottom: 0; }
+.ev-icon { text-align: center; }
+.ev-when { text-align: right; font-size: .8rem; color: var(--muted); white-space: nowrap; }
+.ev-when small { display: block; }
+.ev-no_show .ev-text, .ev-appt_cancelled .ev-text { color: var(--err); }
+.notes-head { display: flex; justify-content: space-between; align-items: baseline; }
+.note { border-top: 1px solid var(--line); padding: .6rem 0; }
+.note-meta { font-size: .82rem; color: var(--muted); }
+.note-meta strong { color: var(--ink); }
+.note-acts { float: right; visibility: hidden; }
+.note:hover .note-acts { visibility: visible; }
+.note-text { white-space: pre-wrap; margin-top: .25rem; }
+.photo-row { display: flex; align-items: center; gap: .6rem; margin-bottom: .8rem; }
+.photo-row .avatar { margin-right: 0; }
+#cust-body tr[data-appt], #cust-body tr[data-sale] { cursor: pointer; }
+#cust-body tr[data-appt]:hover td, #cust-body tr[data-sale]:hover td { background: var(--hover); }
+tr.st-cancelled td { color: var(--muted); text-decoration: line-through; }
+tr.st-cancelled td:last-child, tr.st-cancelled td:nth-child(5) { text-decoration: none; }
+.pill.st.no_show { background: #fbe9e7; color: var(--err); }
+.pill.st.cancelled { background: #eee; color: var(--muted); }
+.pill.st.booked { background: var(--accent-soft); color: var(--accent); }
+.recipe { cursor: pointer; }
+.recipe:hover { border-color: var(--accent); }
+.recipe-head { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+.recipe-formula { white-space: pre-wrap; font-family: inherit; background: var(--hover); border-radius: 8px; padding: .6rem .7rem; margin: .5rem 0 0; }
+.recipe-notes { color: var(--muted); margin-top: .4rem; white-space: pre-wrap; }
+/* Afspraak: no-show en knoppen */
+.appt.no-show { opacity: .6; background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(179,38,30,.08) 6px 12px); }
+.appt.no-show .n { text-decoration: line-through; }
+.appt .badge.ns { background: #b3261e; color: #fff; }
+.appt-extra { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; align-items: center; }
+.wa-btn { color: #1f9d55 !important; border-color: #1f9d55 !important; }
+[data-theme="dark"] .noshow-tag, [data-theme="dark"] .pill.st.no_show { background: #3d1d1a; }
+[data-theme="dark"] .pill.st.cancelled { background: #322a25; }
+[data-theme="dark"] .wa-link, [data-theme="dark"] .wa-btn { color: #5fd08f !important; border-color: #5fd08f !important; }

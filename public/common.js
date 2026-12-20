@@ -29,7 +29,7 @@ const APP_BASE = new URL('.', document.currentScript.src).href;
 async function api(path, opts = {}) {
   const res = await fetch(new URL(path.replace(/^\//, ''), APP_BASE), {
     ...opts,
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...(localStorage.getItem('actor') ? { 'X-Actor': encodeURIComponent(localStorage.getItem('actor')) } : {}), ...(opts.headers || {}) },
     body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
   });
   const data = await res.json().catch(() => ({}));

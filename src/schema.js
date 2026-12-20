@@ -180,6 +180,42 @@ CREATE TABLE IF NOT EXISTS import_items (
 );
 CREATE INDEX IF NOT EXISTS idx_import_items ON import_items(import_id);
 
+-- Klantgeschiedenis: wat er met een klant gebeurde, door wie en wanneer
+CREATE TABLE IF NOT EXISTS events (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id    INTEGER REFERENCES customers(id) ON DELETE CASCADE,
+  appointment_id INTEGER,
+  sale_id        INTEGER,
+  kind           TEXT NOT NULL,
+  text           TEXT NOT NULL,
+  actor          TEXT NOT NULL DEFAULT '',   -- wie het deed (naam), of 'klant'
+  source         TEXT NOT NULL DEFAULT 'salon', -- salon | online | import
+  created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_customer ON events(customer_id, id);
+
+CREATE TABLE IF NOT EXISTS customer_notes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  text        TEXT NOT NULL,
+  author      TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_customer ON customer_notes(customer_id);
+
+-- Kleurrecepten per klant
+CREATE TABLE IF NOT EXISTS color_recipes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  date        TEXT NOT NULL,
+  staff_id    INTEGER REFERENCES staff(id) ON DELETE SET NULL,
+  title       TEXT NOT NULL DEFAULT '',
+  formula     TEXT NOT NULL DEFAULT '',
+  notes       TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recipes_customer ON color_recipes(customer_id);
+
 CREATE TABLE IF NOT EXISTS closings (
   id                  INTEGER PRIMARY KEY AUTOINCREMENT,
   date                TEXT NOT NULL UNIQUE,
@@ -212,7 +248,31 @@ export function migrate(db) {
   addColumn(db, 'products', 'size', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'products', 'purchase_price_cents', 'INTEGER');
   addColumn(db, 'stock_moves', 'import_id', 'INTEGER');
+  // Uitgebreide klantgegevens
+  for (const c of ['address', 'postcode', 'city', 'birthday', 'photo']) addColumn(db, 'customers', c, "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'appointments', 'created_by', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'imports', 'kind', "TEXT NOT NULL DEFAULT 'products'");
   seedIfEmpty(db);
+  backfillCustomerHistory(db);
+}
+
+/** Eenmalig: oude notities naar het notitieblok, en geschiedenis opbouwen uit bestaande afspraken en bonnen */
+function backfillCustomerHistory(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'history_backfilled'").get()) return;
+  const fmt = (d) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
+  const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const insNote = db.prepare('INSERT INTO customer_notes (customer_id, text, author, created_at) VALUES (?, ?, ?, ?)');
+  for (const c of db.prepare("SELECT id, notes, created_at FROM customers WHERE notes <> ''").all()) insNote.run(c.id, c.notes, '', c.created_at);
+  const ev = db.prepare('INSERT INTO events (customer_id, appointment_id, sale_id, kind, text, actor, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  for (const a of db.prepare('SELECT * FROM appointments WHERE customer_id IS NOT NULL ORDER BY id').all()) {
+    const online = a.source === 'online';
+    ev.run(a.customer_id, a.id, null, online ? 'appt_online' : 'appt_created',
+      `${online ? 'Online afspraak' : 'Afspraak'} gemaakt voor ${fmt(a.date)} om ${hhmm(a.start_min)}`, online ? 'klant' : '', a.source, a.created_at);
+  }
+  for (const x of db.prepare('SELECT * FROM sales WHERE customer_id IS NOT NULL ORDER BY id').all()) {
+    ev.run(x.customer_id, x.appointment_id, x.id, x.credit_of ? 'credit' : 'sale', `${x.credit_of ? 'Creditbon' : 'Verkoop'} met nummer ${x.number} aangemaakt`, '', 'salon', x.created_at);
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('history_backfilled', 'true')").run();
 }
 
 function seedIfEmpty(db) {

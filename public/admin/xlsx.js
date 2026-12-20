@@ -266,10 +266,10 @@ export const PRODUCT_FIELDS = [
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** Zoek per veld de kolom waarvan het kopje er het best bij past. */
-export function guessColumns(header) {
+export function guessColumns(header, fields = PRODUCT_FIELDS) {
   const map = {};
   const used = new Set();
-  for (const f of PRODUCT_FIELDS) {
+  for (const f of fields) {
     let best = -1;
     for (const w of f.words) {
       best = header.findIndex((h, i) => !used.has(i) && norm(h) === w.replace('=', ''));
@@ -348,13 +348,13 @@ export function vatModeOf(header) {
  * Prijslijsten van leveranciers hebben vaak eerst een titel en een lege rij.
  * @returns {number} index in rows, of -1
  */
-export function findHeaderRow(rows) {
+export function findHeaderRow(rows, fields = PRODUCT_FIELDS) {
   let best = -1, bestScore = 0;
   rows.slice(0, 30).forEach((r, i) => {
     if (!r) return;
     const texts = r.map((c) => (typeof c === 'string' ? c : ''));
     if (texts.filter(Boolean).length < 2) return;
-    const score = Object.keys(guessColumns(texts)).length;
+    const score = Object.keys(guessColumns(texts, fields)).length;
     if (score > bestScore) { best = i; bestScore = score; }
   });
   if (best >= 0) return best;
@@ -425,6 +425,99 @@ export function rowsToProducts(rows, map, header = [], firstRow = 2, { purchaseI
       else if (!errors.length) seen.set(key, row);
     }
     out.push({ row, data, errors });
+  });
+  return out;
+}
+
+// ---------- Klanten ----------
+// Volgorde telt: specifieke kolommen eerst (bv. 'e-mailadres' vóór 'adres', 'voornaam' vóór 'naam')
+export const CUSTOMER_FIELDS = [
+  { key: 'email', label: 'E-mail', words: ['email', 'emailadres', 'mail'] },
+  { key: 'phone', label: 'Mobiel / telefoon', words: ['mobiel', 'mobielnummer', 'mobile', 'gsm', 'telefoon', 'telefoonnummer', 'phone', '=tel', '=telnr'] },
+  { key: 'birthday', label: 'Geboortedatum', words: ['geboortedatum', 'geboren', 'verjaardag', 'birthday', 'dateofbirth', 'birthdate', '=dob'] },
+  { key: 'postcode', label: 'Postcode', words: ['postcode', 'postalcode', 'zipcode', '=zip'] },
+  { key: 'city', label: 'Plaats', words: ['woonplaats', 'plaats', 'stad', 'city', 'town'] },
+  { key: 'house_number', label: 'Huisnummer', words: ['huisnummer', 'huisnr', 'housenumber'] },
+  { key: 'address', label: 'Adres / straat', words: ['adres', 'straat', 'address', 'street'] },
+  { key: 'first_name', label: 'Voornaam', words: ['voornaam', 'roepnaam', 'firstname', 'givenname', '=first'] },
+  { key: 'prefix', label: 'Tussenvoegsel', words: ['tussenvoegsel', 'voorvoegsel', '=tussenv'] },
+  { key: 'last_name', label: 'Achternaam', words: ['achternaam', 'familienaam', 'lastname', 'surname', '=last'] },
+  { key: 'name', label: 'Volledige naam', words: ['volledigenaam', 'klantnaam', 'fullname', '=naam', '=name', '=klant', 'naam'] },
+  { key: 'notes', label: 'Notitie', words: ['notitie', 'notities', 'opmerking', 'opmerkingen', 'notes', 'memo'] },
+];
+export const CUSTOMER_TEMPLATE_HEADERS = ['Voornaam', 'Achternaam', 'Mobiel', 'E-mail', 'Adres', 'Postcode', 'Plaats', 'Geboortedatum', 'Notitie'];
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const validYmd = (y, m, d) => {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d && y > 1890 && y < 2100;
+};
+/** Datum uit Excel (serienummer) of tekst (31-01-1990, 31/1/90, 1990-01-31) → 'YYYY-MM-DD'; leeg → ''; onleesbaar → null */
+export function parseDateCell(v) {
+  if (v === null || v === undefined || v === '') return '';
+  if (typeof v === 'number') {
+    if (v < 1 || v > 80000) return null;
+    const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5);
+    return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+  }
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  let y, mo, d;
+  if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else if ((m = s.match(/^(\d{1,2})[-/. ](\d{1,2})[-/. ](\d{2}|\d{4})$/))) {
+    [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    if (y < 100) y += y > (new Date().getFullYear() % 100) ? 1900 : 2000;
+  } else return null;
+  return validYmd(y, mo, d) ? `${y}-${pad2(mo)}-${pad2(d)}` : null;
+}
+
+/** Telefoonnummer uit Excel: getallen verliezen de 0 aan het begin (612345678 → 0612345678) */
+export function parsePhoneCell(v) {
+  if (v === null || v === undefined) return '';
+  let s = typeof v === 'number' ? String(Math.round(v)) : String(v).trim();
+  if (/^[1-9]\d{8}$/.test(s)) s = `0${s}`;
+  return s;
+}
+
+/**
+ * Tabelrijen → klanten met fouten per rij. Dubbele klanten (zelfde e-mail, telefoon of naam) worden overgeslagen.
+ * @param {number} firstRow Excel-rijnummer van rows[0]
+ */
+export function rowsToCustomers(rows, map, firstRow = 2) {
+  const out = [];
+  const seen = new Map();
+  const cell = (r, k) => (map[k] === undefined ? null : r[map[k]] ?? null);
+  const txt = (r, k) => { const v = cell(r, k); return v === null ? '' : String(v).replace(/\s+/g, ' ').trim(); };
+  rows.forEach((r, i) => {
+    if (!r || !r.some((c) => c !== null && c !== '')) return;
+    const row = firstRow + i;
+    const errors = [];
+    let first = txt(r, 'first_name'), last = txt(r, 'last_name');
+    const prefix = txt(r, 'prefix'), full = txt(r, 'name');
+    if (prefix) last = `${prefix} ${last}`.trim();
+    if (full && !first && !last) {
+      const parts = full.split(' ');
+      first = parts.shift();
+      last = parts.join(' ');
+    } else if (full && first && !last) {
+      last = full.toLowerCase().startsWith(first.toLowerCase()) ? full.slice(first.length).trim() : full;
+    }
+    const email = txt(r, 'email').toLowerCase();
+    const phone = parsePhoneCell(cell(r, 'phone'));
+    const birthday = parseDateCell(cell(r, 'birthday'));
+    const address = [txt(r, 'address'), txt(r, 'house_number')].filter(Boolean).join(' ');
+    const data = { first_name: first, last_name: last, email, phone, address, postcode: txt(r, 'postcode'), city: txt(r, 'city'), birthday: birthday || '', notes: txt(r, 'notes') };
+    const label = `${first} ${last}`.trim();
+    if (!label) errors.push('naam ontbreekt');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push(`ongeldig e-mailadres (${email})`);
+    if (birthday === null) errors.push(`geboortedatum niet te lezen (${txt(r, 'birthday')})`);
+    const digits = phone.replace(/\D/g, '').replace(/^(00)?31/, '0');
+    const key = email ? `e:${email}` : digits.length >= 8 ? `p:${digits}` : `n:${label.toLowerCase()}`;
+    if (!errors.length) {
+      if (seen.has(key)) errors.push(`staat dubbel in het bestand (ook rij ${seen.get(key)})`);
+      else seen.set(key, row);
+    }
+    out.push({ row, data, errors, label });
   });
   return out;
 }

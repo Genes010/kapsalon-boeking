@@ -9,6 +9,9 @@ import { localStamp } from './checkout.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+/** Naam van wie iets doet (kop X-Actor), veilig gedecodeerd */
+const safeDecode = (v) => { try { return decodeURIComponent(v || ""); } catch { return ""; } };
+
 export function createApp(db, { password, secret, now = () => nowLocal(), stamp = () => localStamp() } = {}) {
   const app = express();
   const auth = createAuth({ password, secret });
@@ -35,7 +38,7 @@ export function createApp(db, { password, secret, now = () => nowLocal(), stamp 
   app.use('/api', (req, res) => {
     const url = new URL(req.originalUrl, 'http://x');
     const p = url.pathname.replace(/^\/api\//, '');
-    const r = api.handle(req.method, p, url.searchParams, req.body, { admin: auth.isLoggedIn(req) });
+    const r = api.handle(req.method, p, url.searchParams, req.body, { admin: auth.isLoggedIn(req), actor: safeDecode(req.get('x-actor')) });
     res.status(r.status).json(r.body);
   });
 
