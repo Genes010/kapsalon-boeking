@@ -23,7 +23,7 @@
       '<button type="button">Demo opnieuw beginnen</button>';
     bar.querySelector('button').onclick = () => {
       if (!confirm('Alle demo-afspraken en wijzigingen wissen?')) return;
-      localStorage.removeItem('kapsalon-demo-v1');
+      localStorage.removeItem('kapsalon-demo-v2');
       location.reload();
     };
     document.body.prepend(bar);

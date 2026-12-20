@@ -1,7 +1,7 @@
 // Standaardgegevens, gedeeld door de server en de demoversie (geen Node-imports hier)
 
 export const DEFAULT_SETTINGS = {
-  salon_name: 'Kapsalon De Schaar',
+  salon_name: 'Anouk Sahner',
   address: 'Dorpsstraat 1, 1234 AB Ergens',
   phone: '010-123 45 67',
   slot_step_min: 15,

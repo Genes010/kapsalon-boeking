@@ -3,7 +3,7 @@
 import { DEFAULT_SETTINGS, SEED_SERVICES, SEED_STAFF } from './seed.js';
 import { addDays, isValidDate, nowLocal, onlineSlots, overlaps, toHHMM, toMin, weekday } from './availability.js';
 
-const KEY = 'kapsalon-demo-v1';
+const KEY = 'kapsalon-demo-v2';
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
