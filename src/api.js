@@ -283,28 +283,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   /**
-   * Bekende klant zoekt zichzelf op bij het boeken: e-mailadres plus telefoonnummer
-   * (als controle, zodat niet iedereen met andermans e-mailadres gegevens kan zien).
+   * Bekende klant zoekt zichzelf op bij het boeken, met alleen het e-mailadres.
+   * Het telefoonnummer geven we niet terug: dat vult de klant zelf in.
    */
-  const lookupFails = new Map(); // e-mailadres -> { n, since }
-  const phoneKey = (p) => String(p || '').replace(/\D/g, '').slice(-9);
   on('POST', 'customers/lookup', ({ b }) => {
     const email = str(b.email, 160).toLowerCase();
-    const phone = phoneKey(b.phone);
     if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
-    if (phone.length < 9) throw bad('Vul je telefoonnummer in');
-    const f = lookupFails.get(email);
-    const t = Date.now();
-    if (f && t - f.since < 3600e3 && f.n >= 8) throw bad('Te veel pogingen. Probeer het over een uur opnieuw, of boek als nieuwe klant.');
-    const rows = db.prepare('SELECT id, phone FROM customers WHERE lower(email) = ? ORDER BY id DESC').all(email);
-    const c = rows.find((r) => phoneKey(r.phone) === phone) || rows.find((r) => !phoneKey(r.phone));
-    if (!c) {
-      lookupFails.set(email, f && t - f.since < 3600e3 ? { n: f.n + 1, since: f.since } : { n: 1, since: t });
-      return { found: false };
-    }
-    lookupFails.delete(email);
-    const h = customerHistory(c.id);
-    if (!h.phone) h.phone = String(b.phone || '').trim();
+    const c = db.prepare('SELECT id FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
+    if (!c) return { found: false };
+    const { phone, ...h } = customerHistory(c.id);
     return { found: true, ...h };
   });
 

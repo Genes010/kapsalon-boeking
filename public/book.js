@@ -41,12 +41,12 @@ async function lookup(e) {
   $('#lookup-msg').innerHTML = '';
   btn.disabled = true;
   try {
-    const r = await api('/api/customers/lookup', { method: 'POST', body: { email: f.email.value.trim(), phone: f.phone.value.trim() } });
+    const r = await api('/api/customers/lookup', { method: 'POST', body: { email: f.email.value.trim() } });
     if (!r.found) {
-      $('#lookup-msg').innerHTML = `<div class="msg err">We kunnen je niet vinden met dit e-mailadres en telefoonnummer. Controleer ze nog even, of
+      $('#lookup-msg').innerHTML = `<div class="msg err">We kunnen geen klant vinden met dit e-mailadres. Controleer het nog even, of
         <button type="button" class="linkish" id="lookup-new">ga verder als nieuwe klant</button>.</div>`;
       $('#lookup-new').onclick = () => {
-        const v = { email: f.email.value.trim(), phone: f.phone.value.trim() };
+        const v = { email: f.email.value.trim() };
         prefill($('#details'), v);
         prefill($('#wl-form'), v);
         show(1);
