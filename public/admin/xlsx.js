@@ -64,31 +64,46 @@ const colIndex = (ref) => {
  * Lees het eerste werkblad van een .xlsx.
  * @returns {Promise<(string|number|boolean|null)[][]>} rijen met celwaarden
  */
-export async function readXlsx(buf) {
+/** Alle werkbladen: [{name, rows}] in de volgorde van het bestand */
+export async function readWorkbook(buf) {
   const files = await unzip(buf);
   const dec = new TextDecoder();
   const get = (name) => (files.has(name) ? dec.decode(files.get(name)) : null);
-
-  // Eerste werkblad zoeken via workbook.xml en de relaties
-  let sheetPath = 'xl/worksheets/sheet1.xml';
-  const wb = get('xl/workbook.xml');
-  const rels = get('xl/_rels/workbook.xml.rels');
-  if (wb && rels) {
-    const firstSheet = wb.match(/<(?:\w+:)?sheet\s[^>]*>/);
-    const rid = firstSheet && (attr(firstSheet[0], 'r:id') || attr(firstSheet[0], 'id'));
-    const rel = rid && [...rels.matchAll(/<Relationship\s[^>]*>/g)].map((m) => m[0]).find((t) => attr(t, 'Id') === rid);
-    if (rel) {
-      const target = attr(rel, 'Target');
-      sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`;
-    }
-  }
-  const sheet = get(sheetPath);
-  if (!sheet) throw new Error('Geen werkblad gevonden in het Excel-bestand');
 
   const shared = [];
   const sst = get('xl/sharedStrings.xml');
   if (sst) for (const m of sst.matchAll(/<(?:\w+:)?si>([\s\S]*?)<\/(?:\w+:)?si>/g)) shared.push(textOf(m[1]));
 
+  const sheets = [];
+  const wb = get('xl/workbook.xml');
+  const rels = get('xl/_rels/workbook.xml.rels');
+  if (wb && rels) {
+    const relTags = [...rels.matchAll(/<Relationship\s[^>]*>/g)].map((m) => m[0]);
+    for (const m of wb.matchAll(/<(?:\w+:)?sheet\s[^>]*>/g)) {
+      if (attr(m[0], 'state') === 'hidden' || attr(m[0], 'state') === 'veryHidden') continue;
+      const rid = attr(m[0], 'r:id') || attr(m[0], 'id');
+      const rel = relTags.find((t) => attr(t, 'Id') === rid);
+      if (!rel) continue;
+      const target = attr(rel, 'Target');
+      const path = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`;
+      const xml = get(path);
+      if (xml) sheets.push({ name: decodeXml(attr(m[0], 'name') || `Blad${sheets.length + 1}`), rows: parseSheet(xml, shared) });
+    }
+  }
+  if (!sheets.length) {
+    const xml = get('xl/worksheets/sheet1.xml');
+    if (!xml) throw new Error('Geen werkblad gevonden in het Excel-bestand');
+    sheets.push({ name: 'Blad1', rows: parseSheet(xml, shared) });
+  }
+  return sheets;
+}
+
+/** Eerste werkblad als tabel (rij-index = Excel-rijnummer - 1) */
+export async function readXlsx(buf) {
+  return (await readWorkbook(buf))[0].rows;
+}
+
+function parseSheet(sheet, shared) {
   const rows = [];
   for (const rm of sheet.matchAll(/<(?:\w+:)?row\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?row>/g)) {
     const rowNum = Number(attr(rm[0].slice(0, rm[0].indexOf('>') + 1), 'r')) || rows.length + 1;
@@ -140,10 +155,15 @@ export function readCsv(text) {
 
 /** Lees een bestand (File of {name, arrayBuffer()}) als tabel */
 export async function readTable(file) {
+  return (await readBook(file))[0].rows;
+}
+
+/** Lees een bestand als lijst werkbladen [{name, rows}] (CSV: één blad) */
+export async function readBook(file) {
   const buf = await file.arrayBuffer();
-  if (/\.csv$/i.test(file.name)) return readCsv(new TextDecoder().decode(buf));
+  if (/\.csv$/i.test(file.name)) return [{ name: file.name, rows: readCsv(new TextDecoder().decode(buf)) }];
   if (/\.xls$/i.test(file.name)) throw new Error('Oude .xls-bestanden worden niet ondersteund. Sla het bestand in Excel op als .xlsx.');
-  return readXlsx(buf);
+  return readWorkbook(buf);
 }
 
 // ---------- Excel schrijven ----------
@@ -221,15 +241,15 @@ export function writeXlsx(rows, { sheetName = 'Blad1', widths = [], numFmt = [] 
 
 // ---------- Kolommen herkennen en waarden omzetten ----------
 export const PRODUCT_FIELDS = [
-  { key: 'sku', label: 'Artikelnummer', words: ['artikelnummer', 'artikelnr', 'artnr', 'artnummer', 'sku', 'productcode', 'artikelcode', 'itemnummer'] },
+  { key: 'sku', label: 'Artikelnummer', words: ['artikelnummer', 'artikelnr', 'artnr', 'artnummer', 'sku', 'productcode', 'artikelcode', 'itemnummer', 'itemcode', '=code', '=nr', '=nummer', '=art', '=item'] },
   { key: 'barcode', label: 'Barcode / EAN', words: ['barcode', 'ean', 'gtin'] },
-  { key: 'purchase', label: 'Inkoopprijs (excl. btw)', words: ['inkoop', 'kostprijs', 'netto'] },
-  { key: 'price', label: 'Verkoopprijs (incl. btw)', words: ['verkoop', 'consumentenprijs', 'adviesprijs', 'winkelprijs', 'prijs'] },
+  { key: 'purchase', label: 'Inkoopprijs (excl. btw)', words: ['inkoop', 'salonprijs', 'kostprijs', 'groothandel', 'netto', 'wholesale', 'salon', '=cost'] },
+  { key: 'price', label: 'Verkoopprijs (incl. btw)', words: ['verkoop', 'retail', 'consumentenprijs', 'consument', 'adviesprijs', 'winkelprijs', 'rrp', 'prijs', 'price'] },
   { key: 'vat', label: 'Btw', words: ['btw', 'vat', 'tarief'] },
-  { key: 'stock', label: 'Voorraad', words: ['voorraad', 'aantal', 'stock', 'opvoorraad'] },
-  { key: 'size', label: 'Inhoud / grootte', words: ['inhoud', 'grootte', 'grote', 'maat', 'milliliter', 'volume', 'ml'] },
-  { key: 'category', label: 'Categorie / lijn', words: ['categorie', 'lijn', 'productlijn', 'serie', 'merk', 'groep'] },
-  { key: 'name', label: 'Productnaam', words: ['productnaam', 'naam', 'product', 'omschrijving', 'artikel', 'benaming'] },
+  { key: 'stock', label: 'Voorraad', words: ['voorraad', 'aantal', 'stock', 'opvoorraad', 'quantity', '=qty'] },
+  { key: 'size', label: 'Inhoud / grootte', words: ['inhoud', 'grootte', 'grote', 'maat', 'milliliter', 'volume', 'content', '=size', '=ml'] },
+  { key: 'category', label: 'Categorie / lijn', words: ['categorie', 'lijn', 'productlijn', 'serie', 'merk', 'groep', 'category', '=line', '=brand', '=range'] },
+  { key: 'name', label: 'Productnaam', words: ['productnaam', 'naam', 'product', 'omschrijving', 'artikel', 'benaming', 'description', '=name'] },
 ];
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -241,11 +261,11 @@ export function guessColumns(header) {
   for (const f of PRODUCT_FIELDS) {
     let best = -1;
     for (const w of f.words) {
-      best = header.findIndex((h, i) => !used.has(i) && norm(h) === w);
+      best = header.findIndex((h, i) => !used.has(i) && norm(h) === w.replace('=', ''));
       if (best >= 0) break;
     }
     if (best < 0) {
-      for (const w of f.words) {
+      for (const w of f.words.filter((x) => !x.startsWith('='))) {
         best = header.findIndex((h, i) => !used.has(i) && norm(h).includes(w));
         if (best >= 0) break;
       }
@@ -298,21 +318,53 @@ export function parseSize(v, header = '') {
 }
 
 /**
+ * Zoek de koprij: de rij (in de eerste 30) waarin de meeste kolommen herkend worden.
+ * Prijslijsten van leveranciers hebben vaak eerst een titel en een lege rij.
+ * @returns {number} index in rows, of -1
+ */
+export function findHeaderRow(rows) {
+  let best = -1, bestScore = 0;
+  rows.slice(0, 30).forEach((r, i) => {
+    if (!r) return;
+    const texts = r.map((c) => (typeof c === 'string' ? c : ''));
+    if (texts.filter(Boolean).length < 2) return;
+    const score = Object.keys(guessColumns(texts)).length;
+    if (score > bestScore) { best = i; bestScore = score; }
+  });
+  if (best >= 0) return best;
+  return rows.findIndex((r) => r && r.filter((c) => c !== null && c !== '').length >= 2);
+}
+
+/**
  * Zet tabelrijen om naar producten met fouten per rij.
+ * - Een rij met alleen één tekst (bv. 'ALCHEMIC') is een tussenkopje: dat wordt de
+ *   categorie/lijn van de producten eronder (als er geen categoriekolom is ingevuld).
+ * - Een artikelnummer (of naam + inhoud) dat al eerder in het bestand stond, wordt overgeslagen.
+ * @param {number} firstRow Excel-rijnummer van rows[0]
  * @returns {{row:number, data:object, errors:string[]}[]}
  */
-export function rowsToProducts(rows, map, header = []) {
+export function rowsToProducts(rows, map, header = [], firstRow = 2) {
   const cell = (r, key) => (map[key] === undefined || map[key] === null ? null : r[map[key]] ?? null);
-  const str = (v) => (v === null || v === undefined ? '' : String(typeof v === 'number' && !Number.isInteger(v) ? v : v).trim());
+  const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+  const filled = (c) => c !== null && c !== undefined && String(c).trim() !== '';
   const out = [];
+  const seen = new Map();
+  let section = '';
   rows.forEach((r, i) => {
-    if (!r || r.every((c) => c === null || c === '')) return; // lege rij
+    const row = firstRow + i;
+    const cells = (r || []).filter(filled);
+    if (!cells.length) return; // lege rij
+    if (cells.length === 1) {
+      // Tussenkopje (lijn) of losse opmerking/getal: geen product
+      if (typeof cells[0] === 'string' && cells[0].trim().length <= 40) section = cells[0].trim();
+      return;
+    }
     const errors = [];
     const data = {
       sku: str(cell(r, 'sku')),
       barcode: str(cell(r, 'barcode')),
       name: str(cell(r, 'name')),
-      category: str(cell(r, 'category')),
+      category: str(cell(r, 'category')) || section,
       size: parseSize(cell(r, 'size'), header[map.size]),
       purchase_price_cents: parseMoney(cell(r, 'purchase')),
       price_cents: parseMoney(cell(r, 'price')),
@@ -325,7 +377,12 @@ export function rowsToProducts(rows, map, header = []) {
     if (Number.isNaN(data.purchase_price_cents)) errors.push('inkoopprijs onleesbaar');
     if (Number.isNaN(data.vat_rate)) errors.push('btw moet 0, 9 of 21 zijn');
     if (Number.isNaN(data.stock)) errors.push('voorraad moet een heel getal zijn');
-    out.push({ row: i + 2, data, errors });
+    if (data.name) {
+      const key = data.sku ? `sku:${data.sku.toLowerCase()}` : `name:${data.name.toLowerCase()}|${data.size.toLowerCase()}`;
+      if (seen.has(key)) errors.push(`${data.sku ? `artikelnummer ${data.sku}` : 'product'} staat al op rij ${seen.get(key)}`);
+      else if (!errors.length) seen.set(key, row);
+    }
+    out.push({ row, data, errors });
   });
   return out;
 }

@@ -26,12 +26,14 @@ function renderProducts() {
   const q = ($('#prod-q').value || '').toLowerCase().trim();
   const list = S.boot.products.filter((p) => !q || [p.name, p.category, p.sku, p.barcode, p.size].some((x) => String(x || '').toLowerCase().includes(q)));
   const stockValue = S.boot.products.reduce((s, p) => s + Math.max(0, p.stock) * (p.purchase_price_cents || 0), 0);
-  const low = S.boot.products.filter((p) => p.active && p.stock <= 2).length;
+  const low = S.boot.products.filter((p) => p.active && p.stock > 0 && p.stock <= 2).length;
+  const none = S.boot.products.filter((p) => p.active && p.stock <= 0).length;
   $('#prod-summary').innerHTML = `
     <div><strong>${S.boot.products.length}</strong> producten</div>
     <div><strong>${S.boot.products.reduce((s, p) => s + Math.max(0, p.stock), 0)}</strong> stuks op voorraad</div>
     <div>Voorraadwaarde (inkoop) <strong>${euro(stockValue)}</strong></div>
-    <div class="${low ? 'neg' : ''}"><strong>${low}</strong> bijna op</div>`;
+    <div class="${low ? 'neg' : ''}"><strong>${low}</strong> bijna op</div>
+    <div><strong>${none}</strong> niet op voorraad</div>`;
   $('#prod-table').innerHTML = `<tr><th>Artikelnr.</th><th>Product</th><th>Inhoud</th><th>Categorie / lijn</th>
     <th style="text-align:right">Inkoop</th><th style="text-align:right">Verkoop</th><th style="text-align:right">Marge</th><th>Btw</th><th style="text-align:right">Voorraad</th></tr>` +
     (list.map((p) => {
@@ -148,34 +150,52 @@ function downloadTemplate() {
 }
 
 // ---------- Import ----------
-const IMP = { file: null, rows: [], header: [], map: {}, items: [], mode: 'set', plan: null };
+const IMP = { file: null, sheets: [], sheet: 0, rows: [], header: [], map: {}, items: [], mode: 'set', plan: null };
 
 async function startImport(file) {
   try {
-    const table = await window.XLSXLite.readTable(file);
-    // Koprij: eerste rij met minstens twee gevulde cellen
-    const hi = table.findIndex((r) => r && r.filter((c) => c !== null && c !== '').length >= 2);
-    if (hi < 0) throw new Error('Het bestand lijkt leeg te zijn');
-    Object.assign(IMP, {
-      file, mode: 'set', header: table[hi].map((h) => (h === null ? '' : String(h))), rows: table.slice(hi + 1), headerRow: hi + 1, plan: null,
+    const sheets = await window.XLSXLite.readBook(file);
+    Object.assign(IMP, { file, sheets, mode: 'set' });
+    // Begin bij het eerste tabblad waarin een koprij met naam en verkoopprijs staat
+    const first = sheets.findIndex((sh) => {
+      const hi = window.XLSXLite.findHeaderRow(sh.rows);
+      const m = hi >= 0 ? window.XLSXLite.guessColumns(sh.rows[hi].map((h) => (h === null ? '' : String(h)))) : {};
+      return m.name !== undefined && m.price !== undefined;
     });
-    IMP.map = window.XLSXLite.guessColumns(IMP.header);
-    renderImport();
+    selectSheet(Math.max(0, first));
   } catch (e) {
     toast(e.message);
   }
 }
 
+function selectSheet(i) {
+  const rows = IMP.sheets[i].rows;
+  const hi = window.XLSXLite.findHeaderRow(rows);
+  if (hi < 0) {
+    Object.assign(IMP, { sheet: i, header: [], rows: [], headerRow: 0, map: {}, plan: null });
+  } else {
+    // Kolommen tot de breedste rij, zodat ook kolommen zonder kop te kiezen zijn
+    const width = Math.max(...rows.map((r) => (r ? r.length : 0)));
+    const header = Array.from({ length: width }, (_, c) => (rows[hi][c] === null || rows[hi][c] === undefined ? '' : String(rows[hi][c]).trim()));
+    Object.assign(IMP, { sheet: i, header, rows: rows.slice(hi + 1), headerRow: hi + 1, plan: null });
+    IMP.map = window.XLSXLite.guessColumns(header);
+  }
+  renderImport();
+}
+
 function renderImport() {
   const X = window.XLSXLite;
-  IMP.items = X.rowsToProducts(IMP.rows, IMP.map, IMP.header).map((it) => ({ ...it, row: it.row + IMP.headerRow - 1 }));
+  IMP.items = X.rowsToProducts(IMP.rows, IMP.map, IMP.header, IMP.headerRow + 1);
   const ok = IMP.items.filter((i) => !i.errors.length);
   const bad = IMP.items.filter((i) => i.errors.length);
   const colOpts = (key) => `<option value="">— niet gebruiken —</option>` +
     IMP.header.map((h, i) => `<option value="${i}" ${IMP.map[key] === i ? 'selected' : ''}>${esc(h || `Kolom ${i + 1}`)}</option>`).join('');
   const required = { name: true, price: true };
   openModal('Producten importeren', `
-    <p class="meta-line" style="margin-top:0">${esc(IMP.file.name)} · ${IMP.items.length} regels gevonden · <button class="linkish" id="imp-template">sjabloon downloaden</button></p>
+    <p class="meta-line" style="margin-top:0">${esc(IMP.file.name)} · ${IMP.items.length} producten gevonden${IMP.headerRow ? ` (koprij is rij ${IMP.headerRow})` : ''} · <button class="linkish" id="imp-template">sjabloon downloaden</button></p>
+    ${IMP.sheets.length > 1 ? `<label><span>Tabblad</span><select id="imp-sheet">${IMP.sheets.map((sh, i) => `<option value="${i}" ${i === IMP.sheet ? 'selected' : ''}>${esc(sh.name)}</option>`).join('')}</select></label>
+      <p class="meta-line" style="margin-top:-.25rem">Dit bestand heeft ${IMP.sheets.length} tabbladen. Importeer ze één voor één.</p>` : ''}
+    ${IMP.map.category === undefined && IMP.items.some((i) => i.data.category) ? '<p class="meta-line">Er is geen kolom voor de lijn: de tussenkopjes in het bestand (zoals de naam van een productlijn boven een groep producten) worden als categorie / lijn gebruikt.</p>' : ''}
     <h3>Kolommen</h3>
     <div class="map-grid">${X.PRODUCT_FIELDS.slice().sort((a, b) => order(a.key) - order(b.key)).map((f) => `
       <label><span>${f.label}${required[f.key] ? ' *' : ''}</span><select data-map="${f.key}">${colOpts(f.key)}</select></label>`).join('')}</div>
@@ -188,6 +208,7 @@ function renderImport() {
     <div id="imp-msg"></div>
     <div class="actions"><button class="btn ghost" onclick="closeModal()">Annuleren</button><button class="btn" id="imp-go" disabled>Importeren</button></div>`, { wide: true });
   $('#imp-template').onclick = downloadTemplate;
+  if ($('#imp-sheet')) $('#imp-sheet').onchange = (e) => selectSheet(Number(e.target.value));
   $$('[data-map]').forEach((sel) => (sel.onchange = () => {
     if (sel.value === '') delete IMP.map[sel.dataset.map];
     else IMP.map[sel.dataset.map] = Number(sel.value);
@@ -196,7 +217,7 @@ function renderImport() {
   $$('[name=imp-mode]').forEach((r) => (r.onchange = () => { IMP.mode = r.value; preview(ok); }));
   $('#imp-go').onclick = () => runImport(ok);
   if (IMP.map.name === undefined || IMP.map.price === undefined) {
-    $('#imp-preview').innerHTML = '<div class="msg err">Kies welke kolom de productnaam en de verkoopprijs bevat.</div>';
+    $('#imp-preview').innerHTML = `<div class="msg err">Kies welke kolom de productnaam en de verkoopprijs (incl. btw) bevat.${IMP.map.price === undefined && IMP.map.purchase !== undefined ? ' Dit tabblad lijkt alleen een inkoopprijs te hebben; producten zonder verkoopprijs kunnen niet in de kassa.' : ''}</div>`;
     return;
   }
   preview(ok);
