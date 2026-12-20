@@ -38,9 +38,24 @@ Kopieer `.env.example` naar `.env` en vul in:
 npm test
 ```
 
-## Hosten
+## Online zetten (Railway)
 
-De app is één Node-proces met een SQLite-bestand. Dat past bij een host met een blijvende schijf, zoals een VPS, Railway of Render (met een volume voor de map `data/`). Zet `NODE_ENV=production`, `ADMIN_PASSWORD` en `SESSION_SECRET`.
+De repo bevat een `Dockerfile` en `railway.json`, dus Railway weet zelf hoe de app gebouwd en gestart moet worden.
+
+1. Maak een account op [railway.com](https://railway.com) en log in met GitHub.
+2. Kies **New Project → Deploy from GitHub repo** en kies `kapsalon-boeking`. Geef Railway toegang tot de repo als dat gevraagd wordt.
+3. Open de service en ga naar **Variables**. Voeg toe:
+   - `ADMIN_PASSWORD`: het wachtwoord voor de agenda
+   - `SESSION_SECRET`: een lange willekeurige tekst (bijvoorbeeld 40 tekens van een wachtwoordgenerator)
+4. Klik met rechts op de service en kies **Attach Volume**. Zet de **Mount path** op `/app/data`. Zonder volume gaan afspraken verloren bij elke nieuwe versie.
+5. Ga naar **Settings → Networking** en klik op **Generate Domain**. Je krijgt dan een adres als `kapsalon-boeking-production.up.railway.app`.
+6. Eigen domein (bijvoorbeeld `afspraak.jouwsalon.nl`)? Kies daar **Custom Domain** en zet het CNAME-record dat Railway laat zien bij je domeinprovider.
+
+Elke push naar `main` zet automatisch een nieuwe versie online.
+
+Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.io, Render met een betaalde disk, een eigen VPS). Zorg daar ook voor een blijvende schijf op `/app/data`.
+
+**Back-up:** de hele database is één bestand, `/app/data/salon.db`. Railway kan van volumes back-ups maken (Volume → Backups).
 
 ## Nog niet gebouwd
 

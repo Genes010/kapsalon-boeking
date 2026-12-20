@@ -35,6 +35,7 @@ export function createApp(db, { password, secret, now = () => nowLocal() } = {})
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '100kb' }));
+  app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
   // ---------- Hulpfuncties ----------
   const activeStaff = () =>
