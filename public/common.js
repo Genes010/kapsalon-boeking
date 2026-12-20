@@ -63,8 +63,16 @@ function addClearButton(input) {
   // In een kolom (flex-direction: column) niet in de hoogte laten groeien, anders zakt het kruisje onder het veld
   const pcs = input.parentNode.nodeType === 1 ? getComputedStyle(input.parentNode) : null;
   if (pcs && pcs.display.includes('flex') && pcs.flexDirection.startsWith('column')) wrap.style.flex = 'none';
+  // Verplaatsen in de pagina haalt de cursor uit het veld: daarna terugzetten, met de selectie
+  const hadFocus = document.activeElement === input;
+  let sel = null;
+  try { sel = hadFocus ? [input.selectionStart, input.selectionEnd] : null; } catch {}
   input.parentNode.insertBefore(wrap, input);
   wrap.appendChild(input);
+  if (hadFocus) {
+    input.focus({ preventScroll: true });
+    try { if (sel) input.setSelectionRange(sel[0], sel[1]); } catch {}
+  }
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'clear-x';
