@@ -244,22 +244,68 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { appointment: publicAppt(a), can_cancel: canCancel(a), phone: getSettings(db).phone };
   });
 
-  /** Terugkerende klant (link op dit apparaat bewaard): gegevens en laatste behandeling, om opnieuw te boeken */
-  on('GET', 'bookings/([^/]+)/last', ({ m }) => {
-    const a = byToken(decodeURIComponent(m[1]));
-    const c = a.customer_id && db.prepare('SELECT first_name, last_name, email, phone FROM customers WHERE id = ?').get(a.customer_id);
+  /** Gegevens en laatste behandelingen van een klant, om online opnieuw te boeken */
+  function customerHistory(customerId) {
+    const c = db.prepare('SELECT first_name, last_name, email, phone FROM customers WHERE id = ?').get(customerId);
     if (!c) throw notFound('Klant');
     const today = now().date;
-    const rows = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? AND a.status IN ('booked', 'no_show') AND a.service_id IS NOT NULL ORDER BY a.date DESC, a.start_min DESC LIMIT 50`).all(a.customer_id).map(presentAppt);
-    const last = rows.find((x) => x.date <= today && x.status === 'booked') || rows.find((x) => x.status === 'booked') || null;
-    const upcoming = rows.filter((x) => x.status === 'booked' && x.date >= today).reverse()[0] || null;
-    const svc = last && service(last.service_id);
-    const st = last && staffMember(last.staff_id);
+    const rows = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? AND a.status IN ('booked', 'no_show') AND a.service_id IS NOT NULL ORDER BY a.date DESC, a.start_min DESC LIMIT 50`).all(customerId).map(presentAppt);
+    const booked = rows.filter((x) => x.status === 'booked');
+    const pick = (x) => {
+      const svc = service(x.service_id);
+      if (!svc?.active) return null;
+      const st = staffMember(x.staff_id);
+      return { service_id: svc.id, service_name: svc.name, staff_id: st?.active ? st.id : null, staff_name: st?.name || '', date: x.date };
+    };
+    // Eerst wat geweest is (nieuwste eerst), daarna wat nog komt
+    const ordered = [...booked.filter((x) => x.date <= today), ...booked.filter((x) => x.date > today)];
+    const recent = [];
+    for (const x of ordered) {
+      if (recent.length >= 3) break;
+      if (recent.some((r) => r.service_id === x.service_id)) continue;
+      const r = pick(x);
+      if (r) recent.push(r);
+    }
+    const upcoming = booked.filter((x) => x.date >= today).reverse()[0] || null;
     return {
       ...c,
-      last: last && svc?.active ? { service_id: svc.id, service_name: svc.name, staff_id: st?.active ? st.id : null, staff_name: st?.name || '', date: last.date } : null,
+      last: recent[0] || null,
+      recent,
       upcoming: upcoming ? { date: upcoming.date, start: upcoming.start, service_name: upcoming.service_name } : null,
     };
+  }
+
+  /** Terugkerende klant (link op dit apparaat bewaard) */
+  on('GET', 'bookings/([^/]+)/last', ({ m }) => {
+    const a = byToken(decodeURIComponent(m[1]));
+    if (!a.customer_id) throw notFound('Klant');
+    return customerHistory(a.customer_id);
+  });
+
+  /**
+   * Bekende klant zoekt zichzelf op bij het boeken: e-mailadres plus telefoonnummer
+   * (als controle, zodat niet iedereen met andermans e-mailadres gegevens kan zien).
+   */
+  const lookupFails = new Map(); // e-mailadres -> { n, since }
+  const phoneKey = (p) => String(p || '').replace(/\D/g, '').slice(-9);
+  on('POST', 'customers/lookup', ({ b }) => {
+    const email = str(b.email, 160).toLowerCase();
+    const phone = phoneKey(b.phone);
+    if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
+    if (phone.length < 9) throw bad('Vul je telefoonnummer in');
+    const f = lookupFails.get(email);
+    const t = Date.now();
+    if (f && t - f.since < 3600e3 && f.n >= 8) throw bad('Te veel pogingen. Probeer het over een uur opnieuw, of boek als nieuwe klant.');
+    const rows = db.prepare('SELECT id, phone FROM customers WHERE lower(email) = ? ORDER BY id DESC').all(email);
+    const c = rows.find((r) => phoneKey(r.phone) === phone) || rows.find((r) => !phoneKey(r.phone));
+    if (!c) {
+      lookupFails.set(email, f && t - f.since < 3600e3 ? { n: f.n + 1, since: f.since } : { n: 1, since: t });
+      return { found: false };
+    }
+    lookupFails.delete(email);
+    const h = customerHistory(c.id);
+    if (!h.phone) h.phone = String(b.phone || '').trim();
+    return { found: true, ...h };
   });
 
   on('POST', 'bookings/([^/]+)/cancel', ({ m }) => {

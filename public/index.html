@@ -24,10 +24,34 @@
       <li data-step="4">4. Gegevens</li>
     </ol>
 
+    <section class="card hidden" data-panel="0">
+      <h2>Ben je al eerder bij ons geweest?</h2>
+      <p class="lead">Dan halen we je gegevens en je vorige behandelingen op, zodat je die makkelijk opnieuw kunt kiezen.</p>
+      <div class="who-choice">
+        <button class="who-btn" id="who-known"><strong>Ja, ik ben al klant</strong><span>Ik heb eerder een afspraak gehad</span></button>
+        <button class="who-btn" id="who-new"><strong>Nee, ik ben nieuw</strong><span>Dit is mijn eerste afspraak</span></button>
+      </div>
+    </section>
+
+    <section class="card hidden" data-panel="8">
+      <h2>Welkom terug</h2>
+      <p class="lead">Vul het e-mailadres en telefoonnummer in waarmee je eerder een afspraak hebt gemaakt.</p>
+      <form id="lookup-form" novalidate style="max-width:420px">
+        <label><span>E-mailadres *</span><input name="email" type="email" autocomplete="email" required></label>
+        <label><span>Telefoonnummer *</span><input name="phone" type="tel" autocomplete="tel" required></label>
+        <div id="lookup-msg"></div>
+        <div class="actions">
+          <button type="button" class="btn ghost" id="lookup-back">Terug</button>
+          <button type="submit" class="btn" id="lookup-submit">Verder</button>
+        </div>
+      </form>
+    </section>
+
     <div id="welcome"></div>
-    <section class="card" data-panel="1">
+    <section class="card hidden" data-panel="1">
       <h2>Kies een behandeling</h2>
       <div id="services"></div>
+      <div class="actions hidden" id="p1-actions"><button class="btn ghost" id="p1-back">Terug</button></div>
     </section>
 
     <section class="card hidden" data-panel="2">

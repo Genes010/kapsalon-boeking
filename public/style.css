@@ -148,3 +148,15 @@ label.check input { width: auto; margin: 0; }
 label.check small { color: var(--muted); }
 label.check.off { opacity: .6; }
 label.check:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+
+/* Eerste vraag: al klant of nieuw */
+.who-choice { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: .6rem; }
+@media (max-width: 560px) { .who-choice { grid-template-columns: 1fr; } }
+.who-btn { display: flex; flex-direction: column; gap: .25rem; text-align: left; padding: 1.1rem 1.2rem; border: 1.5px solid var(--line, #e5e7eb); border-radius: 12px; background: var(--card, #fff); color: inherit; font: inherit; cursor: pointer; }
+.who-btn strong { font-size: 1.05rem; }
+.who-btn span { color: var(--muted, #6b7280); font-size: .9rem; }
+.who-btn:hover, .who-btn:focus-visible { border-color: var(--accent, #111); }
+.recent-row { margin-top: .45rem; display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.chip-btn { border: 1px solid var(--line, #e5e7eb); background: transparent; color: inherit; border-radius: 999px; padding: .2rem .7rem; font: inherit; font-size: .88rem; cursor: pointer; }
+.chip-btn:hover { border-color: var(--accent, #111); }
+[data-panel="0"], [data-panel="8"] { margin-top: 1.5rem; }

@@ -15,57 +15,117 @@ async function init() {
   renderServices();
   renderStaff();
   bindNav();
-  show(1);
   const qs = new URLSearchParams(location.search);
-  if (qs.get('wl')) await openFromWaitlist(qs.get('wl'), qs.get('date'));
-  else await loadMe();
+  if (qs.get('wl')) { show(1); await openFromWaitlist(qs.get('wl'), qs.get('date')); }
+  else if (!(await loadMe())) show(0); // eerst vragen: al klant of nieuw?
+}
+
+/** Stap 0: al klant of nieuw */
+function bindWho() {
+  $('#who-new').onclick = () => { state.asked = true; show(1); };
+  $('#who-known').onclick = () => {
+    state.asked = true;
+    $('#lookup-msg').innerHTML = '';
+    show(8);
+    $('#lookup-form').email.focus();
+  };
+  $('#lookup-back').onclick = () => show(0);
+  $('#p1-back').onclick = () => show(0);
+  $('#lookup-form').addEventListener('submit', lookup);
+}
+
+async function lookup(e) {
+  e.preventDefault();
+  const f = e.target;
+  const btn = $('#lookup-submit');
+  $('#lookup-msg').innerHTML = '';
+  btn.disabled = true;
+  try {
+    const r = await api('/api/customers/lookup', { method: 'POST', body: { email: f.email.value.trim(), phone: f.phone.value.trim() } });
+    if (!r.found) {
+      $('#lookup-msg').innerHTML = `<div class="msg err">We kunnen je niet vinden met dit e-mailadres en telefoonnummer. Controleer ze nog even, of
+        <button type="button" class="linkish" id="lookup-new">ga verder als nieuwe klant</button>.</div>`;
+      $('#lookup-new').onclick = () => {
+        const v = { email: f.email.value.trim(), phone: f.phone.value.trim() };
+        prefill($('#details'), v);
+        prefill($('#wl-form'), v);
+        show(1);
+      };
+      return;
+    }
+    renderMe(r);
+    show(1);
+  } catch (err) {
+    $('#lookup-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /** Terugkerende klant: laatste behandeling tonen om die opnieuw te kiezen */
 async function loadMe() {
   let token = null;
   try { token = localStorage.getItem(ME_KEY); } catch { /* privé-modus */ }
-  if (!token) return;
+  if (!token) return false;
   let me;
   try { me = await api(`/api/bookings/${encodeURIComponent(token)}/last`); } catch (e) {
     if (e.status === 404) localStorage.removeItem(ME_KEY);
-    return;
+    return false;
   }
+  renderMe(me);
+  show(1);
+  return true;
+}
+
+/** Bekende klant: welkom, gegevens invullen en vorige behandelingen om opnieuw te kiezen */
+function renderMe(me) {
   state.me = me;
   prefill($('#details'), me);
-  const last = me.last;
-  const svc = last && state.info.services.find((s) => s.id === last.service_id);
+  prefill($('#wl-form'), me);
+  const today = state.info.today;
+  const recent = (me.recent || (me.last ? [me.last] : []))
+    .map((r) => ({ ...r, svc: state.info.services.find((s) => s.id === r.service_id) }))
+    .filter((r) => r.svc);
+  const label = (r) => (r.date <= today ? 'vorige keer' : 'laatst geboekt');
+  const last = recent[0];
   $('#welcome').innerHTML = `<div class="card welcome">
     <div class="grow"><h2 style="margin:0 0 .3rem">Welkom terug, ${esc(me.first_name)}!</h2>
-      ${svc ? `<div>${last.date <= state.info.today ? 'Vorige keer' : 'Laatst geboekt'}: <strong>${esc(svc.name)}</strong>${last.staff_name ? ` bij ${esc(last.staff_name)}` : ''} <span class="muted">(${longDate(last.date)})</span></div>` : ''}
+      ${last ? `<div>${last.date <= today ? 'Vorige keer' : 'Laatst geboekt'}: <strong>${esc(last.svc.name)}</strong>${last.staff_name ? ` bij ${esc(last.staff_name)}` : ''} <span class="muted">(${longDate(last.date)})</span></div>` : '<div class="muted">Kies hieronder een behandeling. Je gegevens zijn al ingevuld.</div>'}
       ${me.upcoming ? `<div class="muted">Je volgende afspraak: ${longDate(me.upcoming.date)} om ${me.upcoming.start}${me.upcoming.service_name ? ` (${esc(me.upcoming.service_name)})` : ''}</div>` : ''}
+      ${recent.length > 1 ? `<div class="recent-row"><span class="muted">Eerder:</span> ${recent.slice(1).map((r, i) => `<button class="chip-btn" data-again="${i + 1}">${esc(r.svc.name)}</button>`).join(' ')}</div>` : ''}
     </div>
     <div class="welcome-acts">
-      ${svc ? '<button class="btn" id="again">Dezelfde behandeling boeken</button>' : ''}
+      ${last ? '<button class="btn" id="again" data-again="0">Dezelfde behandeling boeken</button>' : ''}
       <button class="linkish" id="forget">Niet ${esc(me.first_name)}? Vergeet mij</button>
     </div></div>`;
-  if (svc) {
-    const tile = $(`[data-service="${svc.id}"]`);
-    tile?.querySelector('.title')?.insertAdjacentHTML('beforeend', ` <span class="tag-last">${last.date <= state.info.today ? 'vorige keer' : 'laatst geboekt'}</span>`);
-    $('#again').onclick = () => {
-      state.service = svc;
-      $$('[data-service]').forEach((x) => x.classList.toggle('selected', Number(x.dataset.service) === svc.id));
-      const st = last.staff_id && state.info.staff.find((s) => s.id === last.staff_id);
-      state.staffId = st ? st.id : null;
-      $$('[data-staff]').forEach((x) => x.classList.toggle('selected', (x.dataset.staff ? Number(x.dataset.staff) : null) === state.staffId));
-      state.date = null;
-      state.time = null;
-      show(3);
-      loadMonth();
-    };
+  $$('.tag-last').forEach((t) => t.remove());
+  for (const r of recent) {
+    $(`[data-service="${r.svc.id}"]`)?.querySelector('.title')?.insertAdjacentHTML('beforeend', ` <span class="tag-last">${label(r)}</span>`);
   }
+  $$('[data-again]').forEach((b) => (b.onclick = () => bookAgain(recent[Number(b.dataset.again)])));
   $('#forget').onclick = () => {
-    localStorage.removeItem(ME_KEY);
+    try { localStorage.removeItem(ME_KEY); } catch { /* privé-modus */ }
     state.me = null;
     $('#welcome').innerHTML = '';
     $$('.tag-last').forEach((t) => t.remove());
-    for (const k of ['first_name', 'last_name', 'email', 'phone']) { $('#details')[k].value = ''; $('#wl-form')[k].value = ''; }
+    for (const form of [$('#details'), $('#wl-form'), $('#lookup-form')]) {
+      for (const k of ['first_name', 'last_name', 'email', 'phone']) if (form[k]) form[k].value = '';
+    }
+    show(0);
   };
+}
+
+function bookAgain(r) {
+  const svc = r.svc;
+  state.service = svc;
+  $$('[data-service]').forEach((x) => x.classList.toggle('selected', Number(x.dataset.service) === svc.id));
+  const st = r.staff_id && state.info.staff.find((s) => s.id === r.staff_id);
+  state.staffId = st ? st.id : null;
+  $$('[data-staff]').forEach((x) => x.classList.toggle('selected', (x.dataset.staff ? Number(x.dataset.staff) : null) === state.staffId));
+  state.date = null;
+  state.time = null;
+  show(3);
+  loadMonth();
 }
 
 function prefill(form, p) {
@@ -107,7 +167,9 @@ function show(step) {
     li.classList.toggle('active', n === step);
     li.classList.toggle('done', n < step && step <= 4);
   });
-  $('#steps').classList.toggle('hidden', step >= 5);
+  $('#steps').classList.toggle('hidden', step >= 5 || step === 0 || step === 8);
+  $('#welcome').classList.toggle('hidden', step === 0 || step >= 5);
+  $('#p1-actions').classList.toggle('hidden', !(step === 1 && state.asked && !state.me));
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -124,6 +186,7 @@ function bindNav() {
   $('#details').addEventListener('submit', submit);
   $('#wl-form').addEventListener('submit', submitWaitlist);
   $('#wl-back').addEventListener('click', () => show(3));
+  bindWho();
 }
 
 function renderServices() {
