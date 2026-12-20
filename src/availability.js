@@ -43,17 +43,19 @@ export const overlaps = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && bStart 
  * @param {{start_min:number,end_min:number}[]} o.busy  bestaande afspraken
  * @param {number} [o.earliest] eerste toegestane starttijd (bv. nu + minimale voortijd)
  */
-export function freeSlots({ hours, duration, step, busy, earliest = 0 }) {
-  if (!hours) return [];
-  const open = toMin(hours.open);
-  const close = toMin(hours.close);
-  const out = [];
-  for (let t = open; t + duration <= close; t += step) {
-    if (t < earliest) continue;
-    if (busy.some((b) => overlaps(t, t + duration, b.start_min, b.end_min))) continue;
-    out.push(t);
+export function freeSlots({ hours, ranges, duration, step, busy, earliest = 0 }) {
+  // ranges: werktijden uit het rooster [{start_min, end_min}]; anders de openingstijden (hours)
+  const blocks = ranges || (hours ? [{ start_min: toMin(hours.open), end_min: toMin(hours.close) }] : []);
+  const out = new Set();
+  for (const r of blocks) {
+    // Starttijden op de stapgrootte, gerekend vanaf het begin van het blok
+    for (let t = r.start_min; t + duration <= r.end_min; t += step) {
+      if (t < earliest) continue;
+      if (busy.some((b) => overlaps(t, t + duration, b.start_min, b.end_min))) continue;
+      out.add(t);
+    }
   }
-  return out;
+  return [...out].sort((a, b) => a - b);
 }
 
 /** Huidige datum en minuten in de tijdzone van de salon. */
@@ -90,9 +92,11 @@ export function busyFor(db, staffId, date, excludeId = null) {
  * Vrije sloten voor online boeken. getBusy(staffId, date) geeft de bezette tijden. Geeft per starttijd de medewerkers die vrij zijn.
  * @returns {{time:string, minutes:number, staff_ids:number[]}[]}
  */
-export function onlineSlots(getBusy, settings, { date, service, staffList, now = nowLocal() }) {
+export function onlineSlots(getBusy, settings, { date, service, staffList, now = nowLocal(), getWork = null }) {
+  // getWork(staffId, date): werktijden uit het rooster (min afwezigheden). Zonder getWork:
+  // de oude manier, werkdagen per medewerker en de openingstijden van de salon.
   const hours = settings.opening_hours[weekday(date)] ?? null;
-  if (!hours) return [];
+  if (!getWork && !hours) return [];
 
   const lastDate = addDays(now.date, settings.max_days_ahead);
   if (date < now.date || date > lastDate) return [];
@@ -108,9 +112,11 @@ export function onlineSlots(getBusy, settings, { date, service, staffList, now =
 
   const byTime = new Map();
   for (const s of staffList) {
-    if (!worksOn(s, date)) continue;
+    const ranges = getWork ? getWork(s.id, date) : null;
+    if (getWork ? !ranges.length : !worksOn(s, date)) continue;
     const slots = freeSlots({
       hours,
+      ranges,
       duration: service.duration_min,
       step,
       busy: getBusy(s.id, date),

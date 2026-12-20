@@ -1,8 +1,34 @@
 // Databaseschema, migraties en standaardgegevens.
 // Geen Node-imports: dit bestand draait ook in de browser (demo met sql.js).
 import { DEFAULT_SETTINGS, SEED_PRODUCTS, SEED_SERVICES, SEED_STAFF } from './seed.js';
+import { shiftsFromWorkDays } from './roster.js';
 
 const SCHEMA = `
+-- Rooster: per medewerker, eenmalig of herhalend (zie src/roster.js)
+CREATE TABLE IF NOT EXISTS shifts (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  staff_id    INTEGER NOT NULL REFERENCES staff(id),
+  start_date  TEXT NOT NULL,
+  repeat      TEXT NOT NULL DEFAULT 'weekly',
+  end_date    TEXT,
+  times       TEXT NOT NULL,
+  skip_dates  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_shifts_staff ON shifts(staff_id);
+
+-- Afwezigheden: staff_id leeg = hele bedrijf (bv. feestdag)
+CREATE TABLE IF NOT EXISTS absences (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  staff_id    INTEGER REFERENCES staff(id),
+  description TEXT NOT NULL,
+  start_date  TEXT NOT NULL,
+  end_date    TEXT NOT NULL,
+  all_day     INTEGER NOT NULL DEFAULT 1,
+  start_min   INTEGER NOT NULL DEFAULT 0,
+  end_min     INTEGER NOT NULL DEFAULT 1440
+);
+CREATE INDEX IF NOT EXISTS idx_absences_dates ON absences(start_date, end_date);
+
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -186,6 +212,16 @@ function seedIfEmpty(db) {
       'INSERT INTO products (sku, name, category, size, purchase_price_cents, price_cents, vat_rate, stock, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     for (const r of SEED_PRODUCTS) ins.run(...r);
+  }
+  // Eenmalig: werkdagen per medewerker omzetten naar een wekelijks rooster met de openingstijden
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'roster_migrated'").get()) {
+    const settings = getSettings(db);
+    const staff = db.prepare('SELECT id, work_days FROM staff').all();
+    if (db.prepare('SELECT COUNT(*) AS n FROM shifts').get().n === 0) {
+      const ins = db.prepare('INSERT INTO shifts (staff_id, start_date, repeat, end_date, times) VALUES (?, ?, ?, ?, ?)');
+      for (const s of shiftsFromWorkDays(staff, settings.opening_hours)) ins.run(s.staff_id, s.start_date, s.repeat, s.end_date, s.times);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('roster_migrated', 'true')").run();
   }
 }
 

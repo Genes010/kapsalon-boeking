@@ -8,6 +8,9 @@ import {
 import {
   VAT_RATES, computeSale, localStamp, randomCode, randomToken, settle, vatBreakdown,
 } from './checkout.js';
+import {
+  REPEATS, cleanTimes, dayFor, dutchHolidays, shiftsFromWorkDays, loadRoster, mergeRanges, minutesOf, occursOn, parseTimes, skipList,
+} from './roster.js';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -43,6 +46,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   const product = (id) => db.prepare('SELECT * FROM products WHERE id = ?').get(Number(id));
   const staffMember = (id) => db.prepare('SELECT * FROM staff WHERE id = ?').get(Number(id));
   const getBusy = (staffId, date) => busyFor(db, staffId, date);
+  /** Werktijden uit het rooster voor een periode, in één keer geladen (voor online boeken) */
+  const workGetter = (from, to) => {
+    const { shifts, absences } = loadRoster(db, from, to);
+    return (staffId, date) => dayFor(shifts, absences, staffId, date).work;
+  };
   const staffFor = (staffId) => {
     let list = activeStaff();
     if (staffId) list = list.filter((s) => s.id === Number(staffId));
@@ -102,7 +110,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       services: activeServices().map(({ id, name, category, duration_min, price_cents, description }) => ({
         id, name, category, duration_min, price_cents, description,
       })),
-      staff: activeStaff().map(({ id, name, color, work_days }) => ({ id, name, color, work_days })),
+      staff: (() => {
+        const today = now().date;
+        const get = workGetter(today, addDays(today, 27));
+        return activeStaff().map(({ id, name, color }) => {
+          const wd = new Set();
+          for (let i = 0; i < 28; i++) { const d = addDays(today, i); if (get(id, d).length) wd.add(new Date(`${d}T12:00:00Z`).getUTCDay()); }
+          return { id, name, color, work_days: [...wd].sort().join(',') };
+        });
+      })(),
     };
   });
 
@@ -116,7 +132,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const date = q.get('date');
     if (!isValidDate(date)) throw bad('Ongeldige datum');
     const svc = svcFromQuery(q.get('service_id'));
-    const slots = onlineSlots(getBusy, getSettings(db), { date, service: svc, staffList: staffFor(q.get('staff_id')), now: now() });
+    const slots = onlineSlots(getBusy, getSettings(db), { date, service: svc, staffList: staffFor(q.get('staff_id')), now: now(), getWork: workGetter(date, date) });
     return { date, slots };
   });
 
@@ -129,9 +145,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const settings = getSettings(db);
     const n = now();
     const available = [];
+    const getWork = workGetter(from, addDays(from, days - 1));
     for (let i = 0; i < days; i++) {
       const d = addDays(from, i);
-      if (onlineSlots(getBusy, settings, { date: d, service: svc, staffList, now: n }).length) available.push(d);
+      if (onlineSlots(getBusy, settings, { date: d, service: svc, staffList, now: n, getWork }).length) available.push(d);
     }
     return { available };
   });
@@ -155,7 +172,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
     const result = tx(db, () => {
       // Opnieuw controleren binnen de transactie: is het slot nog vrij?
-      const slots = onlineSlots(getBusy, getSettings(db), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now() });
+      const slots = onlineSlots(getBusy, getSettings(db), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now(), getWork: workGetter(b.date, b.date) });
       const slot = slots.find((s) => s.time === b.time);
       if (!slot) throw new HttpError(409, 'Dit tijdstip is helaas net bezet. Kies een ander moment.');
 
@@ -222,7 +239,22 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!isValidDate(from)) throw bad('Ongeldige datum');
     const to = addDays(from, days - 1);
     const rows = db.prepare(`${APPT_SELECT} WHERE a.date BETWEEN ? AND ? AND a.status = 'booked' ORDER BY a.date, a.start_min`).all(from, to);
-    return { from, to, appointments: rows.map(presentAppt) };
+    // Rooster per dag per medewerker: werktijden (rooster min afwezigheid) en afwezigheden
+    const { shifts, absences } = loadRoster(db, from, to);
+    const roster = {};
+    for (const st of db.prepare('SELECT id FROM staff').all()) {
+      roster[st.id] = {};
+      for (let i = 0; i < days; i++) {
+        const d = addDays(from, i);
+        const day = dayFor(shifts, absences, st.id, d);
+        roster[st.id][d] = {
+          scheduled: day.shifts.length > 0,
+          work: day.work,
+          absences: day.absences.map((a) => ({ id: a.id, description: a.description, all_day: a.all_day, company: a.staff_id === null, start_min: a.start_min, end_min: a.end_min })),
+        };
+      }
+    }
+    return { from, to, appointments: rows.map(presentAppt), roster };
   });
 
   function readApptInput(b, existing) {
@@ -387,14 +419,177 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const v = readStaff(b);
     const id = db.prepare('INSERT INTO staff (name, color, work_days, active, sort) VALUES (?, ?, ?, ?, ?)')
       .run(v.name, v.color, v.work_days, v.active, v.sort).lastInsertRowid;
+    // Werkdagen meegegeven? Dan meteen een wekelijks rooster met de openingstijden
+    if (b.work_days !== undefined && v.work_days) {
+      const ins = db.prepare('INSERT INTO shifts (staff_id, start_date, repeat, end_date, times) VALUES (?, ?, ?, ?, ?)');
+      for (const x of shiftsFromWorkDays([{ id, work_days: v.work_days }], getSettings(db).opening_hours, now().date)) ins.run(x.staff_id, x.start_date, x.repeat, x.end_date, x.times);
+    }
     return created(staffMember(id));
   });
   admin('PUT', 'staff/(\\d+)', ({ b, m }) => {
     const v = readStaff(b);
+    if (b.work_days === undefined) v.work_days = staffMember(m[1])?.work_days ?? ''; // werkdagen staan nu in het rooster
     const r = db.prepare('UPDATE staff SET name = ?, color = ?, work_days = ?, active = ?, sort = ? WHERE id = ?')
       .run(v.name, v.color, v.work_days, v.active, v.sort, Number(m[1]));
     if (!r.changes) throw notFound('Medewerker');
     return staffMember(m[1]);
+  });
+
+  // ---------- Rooster ----------
+  const shiftById = (id) => db.prepare('SELECT * FROM shifts WHERE id = ?').get(Number(id));
+  const presentShift = (s) => ({ ...s, times: parseTimes(s.times) });
+  const repeatOf = (r) => (r in REPEATS ? r : 'none');
+  const tryClean = (times) => { try { return cleanTimes(times); } catch (e) { throw bad(e.message); } };
+  function readShift(b, date) {
+    const times = JSON.stringify(tryClean(b.times));
+    const repeat = repeatOf(b.repeat);
+    const end_date = repeat !== 'none' && b.end_date ? String(b.end_date) : null;
+    if (end_date && (!isValidDate(end_date) || end_date < date)) throw bad('De einddatum moet op of na de begindatum liggen');
+    return { times, repeat, end_date };
+  }
+  const insertShift = (staffId, date, v) =>
+    db.prepare('INSERT INTO shifts (staff_id, start_date, repeat, end_date, times) VALUES (?, ?, ?, ?, ?)')
+      .run(staffId, date, v.repeat, v.end_date, v.times).lastInsertRowid;
+  const skipDate = (s, date) => db.prepare('UPDATE shifts SET skip_dates = ? WHERE id = ?').run([...new Set([...skipList(s), date])].sort().join(','), s.id);
+
+  /** Weekoverzicht: per medewerker per dag de tijdblokken en afwezigheden, plus uren per medewerker */
+  admin('GET', 'roster', ({ q }) => {
+    const from = q.get('from');
+    if (!isValidDate(from)) throw bad('Ongeldige datum');
+    const days = Math.min(Math.max(Number(q.get('days')) || 7, 1), 42);
+    const to = addDays(from, days - 1);
+    const { shifts, absences } = loadRoster(db, from, to);
+    const staff = db.prepare('SELECT id, name, color, active FROM staff ORDER BY sort, id').all();
+    const dates = Array.from({ length: days }, (_, i) => addDays(from, i));
+    const out = staff.map((s) => {
+      let planned = 0, worked = 0;
+      const perDay = {};
+      for (const d of dates) {
+        const day = dayFor(shifts, absences, s.id, d);
+        planned += minutesOf(mergeRanges(day.shifts));
+        worked += minutesOf(day.work);
+        perDay[d] = {
+          shifts: day.shifts.map((x) => ({ ...x, start: toHHMM(x.start_min), end: toHHMM(x.end_min) })),
+          absences: day.absences.map((x) => ({ ...x, start: toHHMM(x.start_min), end: x.end_min === 1440 ? '24:00' : toHHMM(x.end_min) })),
+        };
+      }
+      return { ...s, planned_min: planned, work_min: worked, days: perDay };
+    });
+    return { from, to, dates, staff: out, shifts: shifts.map(presentShift) };
+  });
+
+  admin('POST', 'shifts', ({ b }) => {
+    const st = staffMember(b.staff_id);
+    if (!st) throw bad('Kies een medewerker');
+    if (!isValidDate(b.date)) throw bad('Ongeldige datum');
+    const id = insertShift(st.id, b.date, readShift(b, b.date));
+    return created(presentShift(shiftById(id)));
+  });
+
+  /**
+   * Roosterregel wijzigen vanaf een bepaalde dag. scope:
+   *  'one'    alleen deze dag (de reeks slaat de dag over; er komt een losse regel voor in de plaats)
+   *  'future' deze en volgende (de reeks stopt de dag ervoor; er begint een nieuwe reeks)
+   */
+  admin('PUT', 'shifts/(\\d+)', ({ b, m }) => {
+    const s = shiftById(m[1]);
+    if (!s) throw notFound('Roosterregel');
+    const date = b.date || s.start_date;
+    if (!isValidDate(date) || !occursOn(s, date)) throw bad('Deze roosterregel valt niet op die dag');
+    const scope = s.repeat === 'none' ? 'future' : b.scope === 'one' ? 'one' : 'future';
+    const v = readShift(scope === 'one' ? { ...b, repeat: 'none' } : b, date);
+    return tx(db, () => {
+      if (scope === 'one') {
+        skipDate(s, date);
+        return presentShift(shiftById(insertShift(s.staff_id, date, v)));
+      }
+      if (date === s.start_date) {
+        db.prepare('UPDATE shifts SET repeat = ?, end_date = ?, times = ?, skip_dates = ? WHERE id = ?')
+          .run(v.repeat, v.end_date, v.times, skipList(s).filter((d) => d > date && (!v.end_date || d <= v.end_date)).join(','), s.id);
+        return presentShift(shiftById(s.id));
+      }
+      db.prepare('UPDATE shifts SET end_date = ? WHERE id = ?').run(addDays(date, -1), s.id);
+      return presentShift(shiftById(insertShift(s.staff_id, date, v)));
+    });
+  });
+
+  admin('DELETE', 'shifts/(\\d+)', ({ q, m }) => {
+    const s = shiftById(m[1]);
+    if (!s) throw notFound('Roosterregel');
+    const date = q.get('date') || s.start_date;
+    const scope = q.get('scope') === 'one' && s.repeat !== 'none' ? 'one' : 'future';
+    if (scope === 'one') skipDate(s, date);
+    else if (date <= s.start_date) db.prepare('DELETE FROM shifts WHERE id = ?').run(s.id);
+    else db.prepare('UPDATE shifts SET end_date = ? WHERE id = ?').run(addDays(date, -1), s.id);
+    return { ok: true };
+  });
+
+  // ---------- Afwezigheden ----------
+  const absenceById = (id) => db.prepare('SELECT * FROM absences WHERE id = ?').get(Number(id));
+  const presentAbsence = (a) => {
+    const st = a.staff_id ? staffMember(a.staff_id) : null;
+    return { ...a, all_day: !!a.all_day, start: toHHMM(a.start_min), end: a.end_min === 1440 ? '24:00' : toHHMM(a.end_min), staff_name: st ? st.name : null };
+  };
+  function readAbsence(b) {
+    const description = str(b.description, 120);
+    if (!description) throw bad('Omschrijving is verplicht');
+    const start_date = b.start_date, end_date = b.end_date || b.start_date;
+    if (!isValidDate(start_date) || !isValidDate(end_date)) throw bad('Ongeldige datum');
+    const all_day = b.all_day === false ? 0 : 1;
+    let start_min = 0, end_min = 1440;
+    if (!all_day) {
+      if (!isTime(b.start) || !isTime(b.end)) throw bad('Vul een begin- en eindtijd in');
+      start_min = toMin(b.start); end_min = toMin(b.end);
+    }
+    if (end_date < start_date || (end_date === start_date && end_min <= start_min)) throw bad('Het einde moet na het begin liggen');
+    let staff_id = null;
+    if (b.staff_id) {
+      const st = staffMember(b.staff_id);
+      if (!st) throw bad('Onbekende medewerker');
+      staff_id = st.id;
+    }
+    return { staff_id, description, start_date, end_date, all_day, start_min, end_min };
+  }
+  admin('GET', 'absences', ({ q }) => {
+    const past = q.get('past') === '1';
+    const today = now().date;
+    const rows = past
+      ? db.prepare('SELECT * FROM absences WHERE end_date < ? ORDER BY start_date DESC LIMIT 200').all(today)
+      : db.prepare('SELECT * FROM absences WHERE end_date >= ? ORDER BY start_date, start_min').all(today);
+    return rows.map(presentAbsence);
+  });
+  admin('POST', 'absences', ({ b }) => {
+    const v = readAbsence(b);
+    const id = db.prepare('INSERT INTO absences (staff_id, description, start_date, end_date, all_day, start_min, end_min) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(v.staff_id, v.description, v.start_date, v.end_date, v.all_day, v.start_min, v.end_min).lastInsertRowid;
+    return created(presentAbsence(absenceById(id)));
+  });
+  admin('PUT', 'absences/(\\d+)', ({ b, m }) => {
+    const v = readAbsence(b);
+    const r = db.prepare('UPDATE absences SET staff_id = ?, description = ?, start_date = ?, end_date = ?, all_day = ?, start_min = ?, end_min = ? WHERE id = ?')
+      .run(v.staff_id, v.description, v.start_date, v.end_date, v.all_day, v.start_min, v.end_min, Number(m[1]));
+    if (!r.changes) throw notFound('Afwezigheid');
+    return presentAbsence(absenceById(m[1]));
+  });
+  admin('DELETE', 'absences/(\\d+)', ({ m }) => {
+    const r = db.prepare('DELETE FROM absences WHERE id = ?').run(Number(m[1]));
+    if (!r.changes) throw notFound('Afwezigheid');
+    return { ok: true };
+  });
+  /** Nederlandse feestdagen van een jaar toevoegen als afwezigheid voor het hele bedrijf */
+  admin('POST', 'absences/holidays', ({ b }) => {
+    const year = Number(b.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('Ongeldig jaar');
+    const include = new Set(Array.isArray(b.include) ? b.include : []);
+    const list = dutchHolidays(year).filter((h) => !h.optional || include.has(h.name));
+    let added = 0;
+    for (const h of list) {
+      const exists = db.prepare('SELECT 1 FROM absences WHERE staff_id IS NULL AND start_date = ? AND description = ?').get(h.date, h.name);
+      if (exists) continue;
+      db.prepare('INSERT INTO absences (staff_id, description, start_date, end_date, all_day, start_min, end_min) VALUES (NULL, ?, ?, ?, 1, 0, 1440)').run(h.name, h.date, h.date);
+      added++;
+    }
+    return { added, holidays: list };
   });
 
   // Instellingen

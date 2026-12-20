@@ -28,6 +28,7 @@
         <button data-tab="klanten">Klanten</button>
         <button data-tab="behandelingen">Behandelingen</button>
         <button data-tab="producten">Producten</button>
+        <button data-tab="rooster">Rooster</button>
         <button data-tab="medewerkers">Medewerkers</button>
         <button data-tab="instellingen">Instellingen</button>
       </div>
@@ -126,6 +127,38 @@
       </div>
     </section>
 
+    <!-- Rooster -->
+    <section data-view="rooster" class="view hidden">
+      <div class="page" style="max-width:1280px">
+        <div class="toolbar">
+          <div class="seg" id="rooster-seg">
+            <button data-rsub="rooster" class="on">Rooster</button>
+            <button data-rsub="afwezig">Afwezigheden</button>
+          </div>
+          <span class="grow"></span>
+          <span id="r-weeknav" class="r-weeknav">
+            <button class="iconbtn" id="r-prev" aria-label="Vorige week">‹</button>
+            <input type="date" id="r-date" class="datepick" title="Kies een week">
+            <button class="iconbtn" id="r-next" aria-label="Volgende week">›</button>
+            <button class="btn small ghost" id="r-today">Vandaag</button>
+          </span>
+          <span id="r-absnav" class="hidden">
+            <div class="seg" id="abs-when"><button data-when="" class="on">Komend</button><button data-when="1">Verleden</button></div>
+            <button class="btn small ghost" id="abs-holidays">Feestdagen toevoegen</button>
+            <button class="btn small" id="abs-add">+ Afwezigheid toevoegen</button>
+          </span>
+        </div>
+        <div id="r-rooster">
+          <h2 class="r-week" id="r-week"></h2>
+          <div class="card roster-card"><div id="roster-grid" class="roster-grid"></div></div>
+          <p class="hint">Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. ↻ = herhaalt. De online agenda volgt dit rooster, min afwezigheden.</p>
+        </div>
+        <div id="r-afwezig" class="hidden">
+          <div class="card"><table class="tbl" id="abs-table"></table></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Medewerkers -->
     <section data-view="medewerkers" class="view hidden">
       <div class="page">
@@ -177,6 +210,7 @@
   <script src="receipt.js"></script>
   <script src="kassa.js"></script>
   <script src="producten.js"></script>
+  <script src="rooster.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>
   <script src="admin.js"></script>
 </body>

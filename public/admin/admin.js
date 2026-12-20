@@ -83,6 +83,7 @@ function switchTab(tab) {
   if (tab === 'producten') renderProducts();
   if (tab === 'klanten') loadCustomers();
   if (tab === 'behandelingen') renderServices();
+  if (tab === 'rooster') showRooster();
   if (tab === 'medewerkers') renderStaffTable();
   if (tab === 'instellingen') renderSettings();
 }
@@ -115,7 +116,18 @@ function renderStaffFilter() {
 
 // ---------- Agenda ----------
 const weekStart = (d) => { const wd = (parseDate(d).getDay() + 6) % 7; return addDaysISO(d, -wd); };
-const worksOn = (s, date) => String(s.work_days).split(',').map(Number).includes(parseDate(date).getDay());
+/** Rooster van de geladen agendaperiode: { [staffId]: { [datum]: {scheduled, work:[{start_min,end_min}], absences:[...]} } } */
+const rosterDay = (s, date) => S.roster?.[s.id]?.[date] || null;
+const worksOn = (s, date) => {
+  const r = rosterDay(s, date);
+  return r ? r.work.length > 0 : String(s.work_days).split(',').map(Number).includes(parseDate(date).getDay());
+};
+/** Afwezigheden voor het hele bedrijf op een datum (staan bij elke medewerker, dus één keer nemen) */
+function companyAbsences(date) {
+  const seen = new Map();
+  for (const st of S.boot.staff) for (const a of rosterDay(st, date)?.absences || []) if (a.company) seen.set(a.id, a);
+  return [...seen.values()];
+}
 const workingStaff = (date) => S.boot.staff.filter((s) => s.active && worksOn(s, date));
 const staffById = (id) => S.boot.staff.find((s) => s.id === Number(id));
 const hoursFor = (date) => S.boot.settings.opening_hours[parseDate(date).getDay()] || null;
@@ -131,6 +143,7 @@ async function loadCalendar(quiet) {
   try {
     const r = await api(`/api/admin/calendar?from=${from}&days=${days}`);
     S.appts = r.appointments;
+    S.roster = r.roster || {};
     renderCalendar(from, days);
   } catch (e) {
     if (e.status === 401) return location.reload();
@@ -140,7 +153,8 @@ async function loadCalendar(quiet) {
 
 function columns(from, days) {
   if (S.mode === 'day') {
-    let list = S.boot.staff.filter((s) => s.active && (worksOn(s, from) || S.appts.some((a) => a.staff_id === s.id)));
+    // Wie ingeroosterd is (ook als die afwezig is, zodat je dat ziet) of afspraken heeft
+    let list = S.boot.staff.filter((s) => s.active && (worksOn(s, from) || rosterDay(s, from)?.scheduled || S.appts.some((a) => a.staff_id === s.id)));
     if (S.staffFilter) list = S.boot.staff.filter((s) => String(s.id) === S.staffFilter);
     if (!list.length) list = S.boot.staff.filter((s) => s.active);
     return list.map((s) => ({ date: from, staff: s }));
@@ -157,6 +171,9 @@ function visibleRange(cols) {
     hi = Math.max(hi, toMin(h.close));
   }
   for (const a of S.appts) { lo = Math.min(lo, a.start_min); hi = Math.max(hi, a.end_min); }
+  for (const c of cols) {
+    for (const st of c.staff ? [c.staff] : []) for (const w of rosterDay(st, c.date)?.work || []) { lo = Math.min(lo, w.start_min); hi = Math.max(hi, w.end_min); }
+  }
   if (lo >= hi) { lo = 9 * 60; hi = 18 * 60; }
   lo = Math.max(0, Math.floor(lo / 60) * 60 - 60);
   hi = Math.min(24 * 60, Math.ceil(hi / 60) * 60 + 60);
@@ -211,7 +228,9 @@ function renderCalendar(from, days) {
     const title = S.mode === 'day'
       ? `<span class="dot" style="background:${esc(c.staff.color)}"></span>${esc(c.staff.name)}`
       : `${DAYS_SHORT[parseDate(c.date).getDay()]} ${parseDate(c.date).getDate()}`;
-    html += `<div class="cal-colhead ${c.date === todayISO && S.mode === 'week' ? 'today' : ''}">${title}<span class="count">${count || ''}</span></div>`;
+    const allDay = (c.staff ? rosterDay(c.staff, c.date)?.absences || [] : companyAbsences(c.date)).filter((a) => a.all_day);
+    const flag = allDay.length ? `<span class="abs-flag">${esc(allDay.map((a) => a.description).join(', '))}</span>` : '';
+    html += `<div class="cal-colhead ${c.date === todayISO && S.mode === 'week' ? 'today' : ''}">${title}<span class="count">${count || ''}</span>${flag}</div>`;
   });
 
   // Tijden-kolom
@@ -221,14 +240,29 @@ function renderCalendar(from, days) {
 
   cols.forEach((c, ci) => {
     html += `<div class="cal-col" data-col="${ci}" style="height:${H}px; background-image:${bg}">`;
-    // Gesloten / niet werkzaam
-    const h = hoursFor(c.date);
-    const off = c.staff && !worksOn(c.staff, c.date);
-    if (!h || off) html += `<div class="closed" style="top:0;height:${H}px"></div>`;
-    else {
-      const o = toMin(h.open), cl = toMin(h.close);
-      if (o > lo) html += `<div class="closed" style="top:0;height:${(o - lo) * PX_PER_MIN}px"></div>`;
-      if (cl < hi) html += `<div class="closed" style="top:${(cl - lo) * PX_PER_MIN}px;height:${(hi - cl) * PX_PER_MIN}px"></div>`;
+    // Gesloten / niet ingeroosterd
+    const shade = (a, b) => { a = Math.max(a, lo); b = Math.min(b, hi); if (b > a) html += `<div class="closed" style="top:${(a - lo) * PX_PER_MIN}px;height:${(b - a) * PX_PER_MIN}px"></div>`; };
+    const rd = c.staff ? rosterDay(c.staff, c.date) : null;
+    let absList;
+    if (rd) {
+      // Per medewerker: alles buiten de werktijden (rooster min afwezigheid) is dicht
+      let at = lo;
+      for (const w of rd.work) { shade(at, w.start_min); at = Math.max(at, w.end_min); }
+      shade(at, hi);
+      absList = rd.absences;
+    } else {
+      const h = hoursFor(c.date);
+      const off = c.staff && !worksOn(c.staff, c.date);
+      absList = companyAbsences(c.date);
+      if (!h || off) shade(lo, hi);
+      else { shade(lo, toMin(h.open)); shade(toMin(h.close), hi); }
+    }
+    for (const a of absList) {
+      const top = Math.max(a.start_min, lo), bot = Math.min(a.end_min, hi);
+      if (bot <= top) continue;
+      const cls = a.company ? 'company' : '';
+      html += `<div class="absence ${cls}" style="top:${(top - lo) * PX_PER_MIN}px;height:${(bot - top) * PX_PER_MIN}px"></div>
+        <span class="abs-lbl ${cls}" data-abs="${a.id}" style="top:${(top - lo) * PX_PER_MIN}px" title="Afwezigheid bewerken">${esc(a.description)}${a.all_day ? '' : ` ${toHHMM(a.start_min)}–${a.end_min >= 1440 ? '24:00' : toHHMM(a.end_min)}`}</span>`;
     }
     if (c.date === todayISO && nowMin > lo && nowMin < hi) html += `<div class="now-line" style="top:${(nowMin - lo) * PX_PER_MIN}px"></div>`;
     html += '<div class="hover-slot"></div>';
@@ -287,6 +321,8 @@ function bindCalendar(cols, lo) {
     });
     col.addEventListener('click', (e) => {
       if (e.target.closest('.appt')) return;
+      const lbl = e.target.closest('.abs-lbl');
+      if (lbl) return openAbsenceById(Number(lbl.dataset.abs));
       const staffId = c.staff?.id || Number(S.staffFilter) || workingStaff(c.date)[0]?.id || S.boot.staff[0]?.id;
       openAppt({ date: c.date, start: toHHMM(minuteAt(col, e.clientY)), staff_id: staffId });
     });
@@ -611,12 +647,22 @@ const dayCheckboxes = (wd) => {
 };
 
 function renderStaffTable() {
-  $('#staff-table').innerHTML = `<tr><th>Naam</th><th>Werkdagen</th><th></th></tr>` +
-    S.boot.staff.map((s) => `<tr data-id="${s.id}" class="${s.active ? '' : 'inactive'}">
-      <td><span class="avatar" style="background:${esc(s.color)};width:28px;height:28px;font-size:.75rem;vertical-align:middle">${esc(initials(s.name))}</span>${esc(s.name)}</td>
-      <td>${[1, 2, 3, 4, 5, 6, 0].filter((d) => String(s.work_days).split(',').map(Number).includes(d)).map((d) => DAYS_SHORT[d]).join(', ')}</td>
-      <td>${s.active ? '' : 'inactief'}</td></tr>`).join('');
-  $$('#staff-table [data-id]').forEach((tr) => (tr.onclick = () => openStaff(S.boot.staff.find((s) => s.id === Number(tr.dataset.id)))));
+  const draw = (week) => {
+    const info = (s) => {
+      const r = week?.staff.find((x) => x.id === s.id);
+      if (!r) return '';
+      const days = week.dates.filter((d) => r.days[d].shifts.length).map((d) => DAYS_SHORT[parseDate(d).getDay()]);
+      return days.length ? `${days.join(', ')} · ${hoursLabel(r.planned_min)}` : '<span class="muted-txt">niet ingeroosterd</span>';
+    };
+    $('#staff-table').innerHTML = `<tr><th>Naam</th><th>Rooster deze week</th><th></th></tr>` +
+      S.boot.staff.map((s) => `<tr data-id="${s.id}" class="${s.active ? '' : 'inactive'}">
+        <td><span class="avatar" style="background:${esc(s.color)};width:28px;height:28px;font-size:.75rem;vertical-align:middle">${esc(initials(s.name))}</span>${esc(s.name)}</td>
+        <td>${info(s)}</td>
+        <td>${s.active ? '' : 'inactief'}</td></tr>`).join('');
+    $$('#staff-table [data-id]').forEach((tr) => (tr.onclick = () => openStaff(S.boot.staff.find((s) => s.id === Number(tr.dataset.id)))));
+  };
+  draw(null);
+  api(`/api/admin/roster?from=${mondayOf(S.boot.today)}&days=7`).then(draw).catch(() => {});
 }
 
 function openStaff(s) {
@@ -626,7 +672,10 @@ function openStaff(s) {
         <label><span>Naam</span><input name="name" value="${esc(s.name || '')}" required></label>
         <label><span>Kleur in agenda</span><input name="color" type="color" value="${esc(s.color || '#7c6a5a')}" style="height:42px;padding:.2rem"></label>
       </div>
-      <label><span>Werkdagen</span></label>${dayCheckboxes(s.work_days ?? '2,3,4,5,6')}
+      ${s.id
+        ? `<p class="muted-txt" style="margin:.2rem 0 0">Werktijden, vrije dagen en vakanties regel je in het <button type="button" class="r-link" id="staff-roster">Rooster</button>.</p>`
+        : `<label><span>Vaste werkdagen</span></label>${dayCheckboxes('2,3,4,5,6')}
+           <p class="muted-txt" style="margin:.3rem 0 0;font-size:.85rem">Dit wordt een wekelijks rooster met de openingstijden. Daarna pas je het aan in het Rooster.</p>`}
       <div class="row2" style="margin-top:1rem">
         <label><span>Volgorde</span><input name="sort" type="number" value="${s.sort || 0}"></label>
         <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem"><input type="checkbox" name="active" style="width:auto" ${s.active !== 0 ? 'checked' : ''}> Actief</label>
@@ -634,13 +683,14 @@ function openStaff(s) {
       <div id="staff-msg"></div>
       <div class="actions"><span></span><button class="btn">Opslaan</button></div>
     </form>`);
+  if ($('#staff-roster')) $('#staff-roster').onclick = () => { closeModal(); R.sub = 'rooster'; switchTab('rooster'); };
   $('#staff-form').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
     const body = {
       name: f.name.value, color: f.color.value, sort: Number(f.sort.value), active: f.active.checked,
-      work_days: $$('input[name=wd]:checked', f).map((x) => Number(x.value)),
     };
+    if (!s.id) body.work_days = $$('input[name=wd]:checked', f).map((x) => Number(x.value));
     try {
       await api(s.id ? `/api/admin/staff/${s.id}` : '/api/admin/staff', { method: s.id ? 'PUT' : 'POST', body });
       await loadBoot();

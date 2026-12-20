@@ -202,3 +202,49 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
 
 .imp-photo { display: flex; gap: .9rem; align-items: flex-start; }
 .imp-photo img { width: 92px; max-height: 120px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); display: block; }
+
+/* ---------- Rooster ---------- */
+.r-weeknav, #r-absnav { display: inline-flex; gap: .4rem; align-items: center; }
+.r-week { font-size: 1.15rem; margin: .2rem 0 .7rem; }
+.r-week span { color: var(--muted); font-weight: 400; margin-left: .4rem; }
+.roster-card { padding: 0; overflow-x: auto; }
+.roster-grid { display: grid; grid-template-columns: minmax(170px, 1.3fr) repeat(7, minmax(108px, 1fr)); min-width: 940px; }
+.rg-head { padding: .55rem .5rem; font-size: .82rem; color: var(--muted); border-bottom: 1px solid var(--line); text-align: center; }
+.rg-head.rg-name { text-align: left; }
+.rg-head.today { color: var(--accent); }
+.rg-head.today strong { background: var(--accent); color: #fff; border-radius: 50%; padding: .05rem .35rem; }
+.rg-name { display: flex; align-items: center; padding: .55rem .6rem; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); }
+.rg-name .avatar { width: 30px; height: 30px; font-size: .75rem; margin-right: .55rem; }
+.rg-name small { display: block; color: var(--muted); font-size: .78rem; }
+.rg-cell { position: relative; padding: .35rem; min-height: 58px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: .25rem; cursor: pointer; }
+.rg-cell:last-child { border-right: 0; }
+.rg-cell.today { background: #fbf8f5; }
+.rg-cell:hover { background: #f7f2ee; }
+.shift-chip, .abs-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .35rem; width: 100%; border: 0; border-radius: 6px; padding: .3rem .45rem; font: inherit; font-size: .8rem; text-align: left; cursor: pointer; }
+.shift-chip { background: #dff1e3; color: #1f5a2e; }
+.shift-chip:hover { background: #cbe9d2; }
+.shift-chip span { white-space: nowrap; }
+.shift-chip .rep { font-style: normal; margin-left: auto; opacity: .7; }
+.abs-chip { background: #fbe7d6; color: #8a4a17; }
+.abs-chip.company { background: #ece6f6; color: #4b3a75; }
+.abs-chip small { opacity: .8; }
+.rg-add { display: none; align-self: center; margin-top: auto; border: 1px dashed #c9bdb3; background: #fff; color: var(--muted); border-radius: 6px; width: 28px; height: 24px; cursor: pointer; line-height: 1; }
+.rg-cell.empty .rg-add { display: block; margin: auto; }
+.rg-cell:hover .rg-add { display: block; }
+.rg-empty { grid-column: 1 / -1; padding: 1.5rem; color: var(--muted); }
+.roster-card + .hint, #r-rooster .hint { color: var(--muted); font-size: .85rem; margin-top: .6rem; }
+.time-row { display: flex; align-items: center; gap: .4rem; margin-bottom: .4rem; }
+.time-row input { width: auto; flex: 1; }
+.r-link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: .2rem 0; font: inherit; font-size: .9rem; }
+.r-check { display: flex !important; align-items: center; gap: .45rem; margin-top: .5rem; cursor: pointer; }
+.r-check input { width: auto; margin: 0; }
+.abs-dates { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.abs-dates input { width: auto; }
+#abs-table tr.clickable { cursor: pointer; }
+#abs-table tr.clickable:hover td { background: #faf6f3; }
+/* Afwezigheid in de agenda */
+.cal-col .absence { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, #fbefe4 0 6px, #f6e3d2 6px 12px); border-top: 2px solid #e0a875; pointer-events: none; z-index: 1; }
+.cal-col .absence.company { background: repeating-linear-gradient(135deg, #f1ecf8 0 6px, #e6def3 6px 12px); border-top-color: #9b87c9; }
+.cal-col .abs-lbl { position: absolute; right: 3px; z-index: 4; cursor: pointer; margin-top: 3px; padding: .05rem .4rem; border-radius: 4px; background: #fff; border: 1px solid #e0a875; font-size: .72rem; color: #8a4a17; box-shadow: 0 1px 2px rgba(0,0,0,.1); max-width: calc(100% - 8px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-col .abs-lbl.company { color: #4b3a75; border-color: #9b87c9; }
+.cal-colhead .abs-flag { display: block; font-size: .7rem; color: #8a4a17; font-weight: 400; }

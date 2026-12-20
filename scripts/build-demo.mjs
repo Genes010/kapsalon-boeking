@@ -12,7 +12,7 @@ fs.cpSync(path.join(root, 'public'), out, { recursive: true });
 fs.mkdirSync(path.join(out, 'demo'), { recursive: true });
 for (const f of ['mock-boot.js', 'demo-api.js', 'demo-seed.js']) fs.copyFileSync(path.join(root, 'demo', f), path.join(out, 'demo', f));
 // De echte API-code (zonder Node-imports) draait ook in de browser
-for (const f of ['seed.js', 'schema.js', 'availability.js', 'checkout.js', 'api.js']) {
+for (const f of ['seed.js', 'schema.js', 'availability.js', 'checkout.js', 'roster.js', 'api.js']) {
   fs.copyFileSync(path.join(root, 'src', f), path.join(out, 'demo', f));
 }
 // SQLite voor de browser
