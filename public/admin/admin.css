@@ -185,3 +185,17 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
 .imp-table .tbl { margin: 0; }
 .tile-name small { color: var(--muted); font-weight: 400; }
 .modal.wide { max-width: 820px; }
+
+.price-opts { display: grid; gap: .5rem; }
+.price-opts > div { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.price-opts > div > span:first-child { min-width: 13rem; font-size: .92rem; }
+.price-opts select { width: auto; }
+.seg-radio { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg-radio label { margin: 0; cursor: pointer; position: relative; }
+.seg-radio input { position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0; margin: 0; padding: 0; border: 0; }
+.seg-radio span { display: block; padding: .35rem .8rem; font-size: .88rem; }
+.seg-radio input:checked + span { background: var(--accent); color: #fff; }
+.imp-table th small { font-weight: 400; color: var(--muted); }
+.seg-radio label span { margin: 0; color: var(--ink); }
+.seg-radio label input:checked + span { color: #fff; }
+.seg-radio label { display: block; width: auto; }

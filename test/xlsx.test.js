@@ -99,3 +99,20 @@ test('alle werkbladen lezen, verborgen bladen overslaan', async () => {
   assert.deepEqual(one.map((s) => s.name), ['Retail']);
   assert.deepEqual(one[0].rows[1], ['A', 1]);
 });
+
+test('prijzen incl. of excl. btw omrekenen, btw-tarief voor alle rijen', async () => {
+  const { vatModeOf } = await import('../public/admin/xlsx.js');
+  assert.equal(vatModeOf('Inkoopprijs excl. btw'), 'excl');
+  assert.equal(vatModeOf('Prijs ex BTW'), 'excl');
+  assert.equal(vatModeOf('Nettoprijs'), null); // 'nettoprijs' is één woord: niet raden
+  assert.equal(vatModeOf('Netto'), 'excl');
+  assert.equal(vatModeOf('Verkoopprijs incl.'), 'incl');
+  assert.equal(vatModeOf('RETAILPRIJS'), null);
+  const header = ['Naam', 'Inkoop', 'Verkoop', 'Btw'];
+  const map = guessColumns(header);
+  const rows = [['Shampoo', 12.1, 10, null], ['Kam', 12.1, 10, 9]];
+  const std = rowsToProducts(rows, map, header);
+  assert.deepEqual(std.map((i) => [i.data.purchase_price_cents, i.data.price_cents, i.data.vat_rate]), [[1210, 1000, null], [1210, 1000, 9]]);
+  const conv = rowsToProducts(rows, map, header, 2, { purchaseIncl: true, priceIncl: false, vat: 21 });
+  assert.deepEqual(conv.map((i) => [i.data.purchase_price_cents, i.data.price_cents, i.data.vat_rate]), [[1000, 1210, 21], [1110, 1090, 9]]);
+});

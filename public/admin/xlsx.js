@@ -243,8 +243,8 @@ export function writeXlsx(rows, { sheetName = 'Blad1', widths = [], numFmt = [] 
 export const PRODUCT_FIELDS = [
   { key: 'sku', label: 'Artikelnummer', words: ['artikelnummer', 'artikelnr', 'artnr', 'artnummer', 'sku', 'productcode', 'artikelcode', 'itemnummer', 'itemcode', '=code', '=nr', '=nummer', '=art', '=item'] },
   { key: 'barcode', label: 'Barcode / EAN', words: ['barcode', 'ean', 'gtin'] },
-  { key: 'purchase', label: 'Inkoopprijs (excl. btw)', words: ['inkoop', 'salonprijs', 'kostprijs', 'groothandel', 'netto', 'wholesale', 'salon', '=cost'] },
-  { key: 'price', label: 'Verkoopprijs (incl. btw)', words: ['verkoop', 'retail', 'consumentenprijs', 'consument', 'adviesprijs', 'winkelprijs', 'rrp', 'prijs', 'price'] },
+  { key: 'purchase', label: 'Inkoopprijs', words: ['inkoop', 'salonprijs', 'kostprijs', 'groothandel', 'netto', 'wholesale', 'salon', '=cost'] },
+  { key: 'price', label: 'Verkoopprijs', words: ['verkoop', 'retail', 'consumentenprijs', 'consument', 'adviesprijs', 'winkelprijs', 'rrp', 'prijs', 'price'] },
   { key: 'vat', label: 'Btw', words: ['btw', 'vat', 'tarief'] },
   { key: 'stock', label: 'Voorraad', words: ['voorraad', 'aantal', 'stock', 'opvoorraad', 'quantity', '=qty'] },
   { key: 'size', label: 'Inhoud / grootte', words: ['inhoud', 'grootte', 'grote', 'maat', 'milliliter', 'volume', 'content', '=size', '=ml'] },
@@ -318,6 +318,17 @@ export function parseSize(v, header = '') {
 }
 
 /**
+ * Staat er in de kolomkop of de prijs incl. of excl. btw is? 'incl' | 'excl' | null
+ * Herkent o.a. 'incl. btw', 'inclusief', 'excl', 'ex btw', 'exclusief', 'netto', 'bruto'.
+ */
+export function vatModeOf(header) {
+  const h = String(header ?? '').toLowerCase();
+  if (/\bex(cl|clusief|\.|\s+btw|\s+vat)|\bnetto\b|\bnet\b|\bzonder btw/.test(h)) return 'excl';
+  if (/\bincl|\binclusief|\bbruto|\bmet btw|\bgross\b/.test(h)) return 'incl';
+  return null;
+}
+
+/**
  * Zoek de koprij: de rij (in de eerste 30) waarin de meeste kolommen herkend worden.
  * Prijslijsten van leveranciers hebben vaak eerst een titel en een lege rij.
  * @returns {number} index in rows, of -1
@@ -340,10 +351,15 @@ export function findHeaderRow(rows) {
  * - Een rij met alleen één tekst (bv. 'ALCHEMIC') is een tussenkopje: dat wordt de
  *   categorie/lijn van de producten eronder (als er geen categoriekolom is ingevuld).
  * - Een artikelnummer (of naam + inhoud) dat al eerder in het bestand stond, wordt overgeslagen.
+ * - Prijzen worden omgerekend naar wat de kassa bewaart: inkoop excl. btw en verkoop incl. btw.
  * @param {number} firstRow Excel-rijnummer van rows[0]
+ * @param {{purchaseIncl?:boolean, priceIncl?:boolean, vat?:number|null}} opts
+ *   purchaseIncl: inkoopprijzen in het bestand zijn incl. btw (standaard excl.)
+ *   priceIncl: verkoopprijzen in het bestand zijn incl. btw (standaard incl.)
+ *   vat: btw-tarief voor rijen zonder btw (null: niets invullen)
  * @returns {{row:number, data:object, errors:string[]}[]}
  */
-export function rowsToProducts(rows, map, header = [], firstRow = 2) {
+export function rowsToProducts(rows, map, header = [], firstRow = 2, { purchaseIncl = false, priceIncl = true, vat = null } = {}) {
   const cell = (r, key) => (map[key] === undefined || map[key] === null ? null : r[map[key]] ?? null);
   const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
   const filled = (c) => c !== null && c !== undefined && String(c).trim() !== '';
@@ -377,6 +393,11 @@ export function rowsToProducts(rows, map, header = [], firstRow = 2) {
     if (Number.isNaN(data.purchase_price_cents)) errors.push('inkoopprijs onleesbaar');
     if (Number.isNaN(data.vat_rate)) errors.push('btw moet 0, 9 of 21 zijn');
     if (Number.isNaN(data.stock)) errors.push('voorraad moet een heel getal zijn');
+    if (data.vat_rate === null && vat !== null) data.vat_rate = vat;
+    // Omrekenen met het btw-tarief van de rij (of 21% als dat onbekend is)
+    const factor = 1 + (Number.isNaN(data.vat_rate) || data.vat_rate === null ? 21 : data.vat_rate) / 100;
+    if (purchaseIncl && Number.isFinite(data.purchase_price_cents)) data.purchase_price_cents = Math.round(data.purchase_price_cents / factor);
+    if (!priceIncl && Number.isFinite(data.price_cents)) data.price_cents = Math.round(data.price_cents * factor);
     if (data.name) {
       const key = data.sku ? `sku:${data.sku.toLowerCase()}` : `name:${data.name.toLowerCase()}|${data.size.toLowerCase()}`;
       if (seen.has(key)) errors.push(`${data.sku ? `artikelnummer ${data.sku}` : 'product'} staat al op rij ${seen.get(key)}`);

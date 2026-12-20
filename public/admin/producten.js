@@ -150,7 +150,7 @@ function downloadTemplate() {
 }
 
 // ---------- Import ----------
-const IMP = { file: null, sheets: [], sheet: 0, rows: [], header: [], map: {}, items: [], mode: 'set', plan: null };
+const IMP = { file: null, sheets: [], sheet: 0, rows: [], header: [], map: {}, items: [], mode: 'set', plan: null, purchaseIncl: false, priceIncl: true, vat: null };
 
 async function startImport(file) {
   try {
@@ -180,12 +180,27 @@ function selectSheet(i) {
     Object.assign(IMP, { sheet: i, header, rows: rows.slice(hi + 1), headerRow: hi + 1, plan: null });
     IMP.map = window.XLSXLite.guessColumns(header);
   }
+  guessVatModes();
   renderImport();
+}
+
+/** Staat 'incl.' of 'excl.' in de kolomkop? Dan alvast zo instellen; anders: inkoop excl., verkoop incl. */
+function guessVatModes() {
+  const mode = (key) => (IMP.map[key] === undefined ? null : window.XLSXLite.vatModeOf(IMP.header[IMP.map[key]]));
+  IMP.purchaseIncl = mode('purchase') === 'incl';
+  IMP.priceIncl = mode('price') !== 'excl';
+}
+
+function computeItems() {
+  IMP.items = window.XLSXLite.rowsToProducts(IMP.rows, IMP.map, IMP.header, IMP.headerRow + 1, {
+    purchaseIncl: IMP.purchaseIncl, priceIncl: IMP.priceIncl, vat: IMP.map.vat === undefined ? IMP.vat : null,
+  });
+  return IMP.items.filter((i) => !i.errors.length);
 }
 
 function renderImport() {
   const X = window.XLSXLite;
-  IMP.items = X.rowsToProducts(IMP.rows, IMP.map, IMP.header, IMP.headerRow + 1);
+  computeItems();
   const ok = IMP.items.filter((i) => !i.errors.length);
   const bad = IMP.items.filter((i) => i.errors.length);
   const colOpts = (key) => `<option value="">— niet gebruiken —</option>` +
@@ -199,6 +214,15 @@ function renderImport() {
     <h3>Kolommen</h3>
     <div class="map-grid">${X.PRODUCT_FIELDS.slice().sort((a, b) => order(a.key) - order(b.key)).map((f) => `
       <label><span>${f.label}${required[f.key] ? ' *' : ''}</span><select data-map="${f.key}">${colOpts(f.key)}</select></label>`).join('')}</div>
+    <h3>Prijzen</h3>
+    <div class="price-opts">
+      ${IMP.map.purchase !== undefined ? `<div><span>Inkoopprijs in het bestand is</span>${seg('imp-pincl', [['0', 'excl. btw'], ['1', 'incl. btw']], IMP.purchaseIncl ? '1' : '0')}</div>` : ''}
+      ${IMP.map.price !== undefined ? `<div><span>Verkoopprijs in het bestand is</span>${seg('imp-sincl', [['1', 'incl. btw'], ['0', 'excl. btw']], IMP.priceIncl ? '1' : '0')}</div>` : ''}
+      ${IMP.map.vat === undefined ? `<div><span>Btw-tarief</span><select id="imp-vat">
+        <option value="">Niet wijzigen (nieuwe producten 21%)</option>
+        ${[21, 9, 0].map((r) => `<option value="${r}" ${IMP.vat === r ? 'selected' : ''}>${r}% voor alle producten</option>`).join('')}</select></div>` : ''}
+    </div>
+    <p class="meta-line">De kassa bewaart de inkoopprijs excl. btw en de verkoopprijs incl. btw, en rekent zo nodig om met het btw-tarief van het product. Controleer de bedragen in het voorbeeld hieronder.</p>
     <h3>Voorraad</h3>
     <label class="radio"><input type="radio" name="imp-mode" value="set" ${IMP.mode === 'set' ? 'checked' : ''}> <span><strong>Overnemen</strong> — de voorraad in het bestand is wat er nu staat (telling)</span></label>
     <label class="radio"><input type="radio" name="imp-mode" value="add" ${IMP.mode === 'add' ? 'checked' : ''}> <span><strong>Optellen</strong> — het bestand is een levering die erbij komt</span></label>
@@ -215,6 +239,10 @@ function renderImport() {
     renderImport();
   }));
   $$('[name=imp-mode]').forEach((r) => (r.onchange = () => { IMP.mode = r.value; preview(ok); }));
+  const recalc = () => { ok.splice(0, ok.length, ...computeItems()); preview(ok); };
+  $$('[name=imp-pincl]').forEach((r) => (r.onchange = () => { IMP.purchaseIncl = r.value === '1'; recalc(); }));
+  $$('[name=imp-sincl]').forEach((r) => (r.onchange = () => { IMP.priceIncl = r.value === '1'; recalc(); }));
+  if ($('#imp-vat')) $('#imp-vat').onchange = (e) => { IMP.vat = e.target.value === '' ? null : Number(e.target.value); recalc(); };
   $('#imp-go').onclick = () => runImport(ok);
   if (IMP.map.name === undefined || IMP.map.price === undefined) {
     $('#imp-preview').innerHTML = `<div class="msg err">Kies welke kolom de productnaam en de verkoopprijs (incl. btw) bevat.${IMP.map.price === undefined && IMP.map.purchase !== undefined ? ' Dit tabblad lijkt alleen een inkoopprijs te hebben; producten zonder verkoopprijs kunnen niet in de kassa.' : ''}</div>`;
@@ -223,6 +251,7 @@ function renderImport() {
   preview(ok);
 }
 
+const seg = (name, opts, val) => `<span class="seg-radio">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${v === val ? 'checked' : ''}><span>${l}</span></label>`).join('')}</span>`;
 const order = (k) => ['sku', 'name', 'category', 'size', 'purchase', 'price', 'vat', 'stock', 'barcode'].indexOf(k);
 const toPayload = (items) => items.map((i) => ({ row: i.row, ...i.data }));
 
@@ -240,12 +269,14 @@ async function preview(ok) {
     $('#imp-preview').innerHTML = `
       <h3>Voorbeeld</h3>
       <div class="imp-sum"><span class="pill new">${r.summary.created} nieuw</span><span class="pill upd">${r.summary.updated} bijwerken</span><span class="pill same">${r.summary.unchanged} ongewijzigd</span></div>
-      <div class="imp-table"><table class="tbl"><tr><th>Rij</th><th></th><th>Product</th><th style="text-align:right">Verkoop</th><th style="text-align:right">Voorraad</th><th>Wijzigingen</th></tr>
+      <div class="imp-table"><table class="tbl"><tr><th>Rij</th><th></th><th>Product</th><th style="text-align:right">Inkoop<br><small>excl. btw</small></th><th style="text-align:right">Verkoop<br><small>incl. btw</small></th><th>Btw</th><th style="text-align:right">Voorraad</th><th>Wijzigingen</th></tr>
       ${r.rows.map((x) => {
         const d = byRow.get(x.row) || {};
         return `<tr><td>${x.row}</td><td><span class="pill ${x.action === 'new' ? 'new' : x.action === 'update' ? 'upd' : 'same'}">${label[x.action]}</span></td>
           <td>${esc(x.name)}${d.size ? ` <span class="muted-txt">${esc(d.size)}</span>` : ''}${d.sku ? `<div class="meta-line" style="margin:0"><code>${esc(d.sku)}</code></div>` : ''}</td>
+          <td style="text-align:right">${d.purchase_price_cents === null ? '<span class="muted-txt">–</span>' : euro(d.purchase_price_cents)}</td>
           <td style="text-align:right">${euro(d.price_cents)}</td>
+          <td>${d.vat_rate === null ? `<span class="muted-txt">${x.action === 'new' ? '21%' : '–'}</span>` : `${d.vat_rate}%`}</td>
           <td style="text-align:right">${x.stock_from !== x.stock_to ? `${x.stock_from} → <strong>${x.stock_to}</strong>` : x.stock_to}</td>
           <td class="meta-line">${x.action === 'update' ? esc(x.changes.join(', ')) : ''}</td></tr>`;
       }).join('')}</table></div>`;
