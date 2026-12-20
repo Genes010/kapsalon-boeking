@@ -412,3 +412,14 @@ label.radio input[type=radio], label.radio input[type=checkbox] { width: auto; m
 .cust-count { color: var(--muted, #6b7280); font-size: .85rem; margin: 0 0 .4rem 2px; min-height: 1em; }
 .cust-more { text-align: center; margin: .8rem 0 1.5rem; }
 .cust-more:empty { margin: 0; }
+
+/* Inwerktijd */
+.appt .gap { position: absolute; left: 0; right: 0; pointer-events: none;
+  background: repeating-linear-gradient(135deg, var(--card, #fff) 0 6px, transparent 6px 12px); opacity: .85;
+  border-top: 1px dashed currentColor; border-bottom: 1px dashed currentColor; color: var(--muted); }
+.appt .gap span { position: absolute; right: 4px; bottom: 2px; font-size: .68rem; color: var(--muted); background: var(--card, #fff); padding: 0 3px; border-radius: 3px; }
+.appt.in-gap { z-index: 5; box-shadow: 0 1px 5px rgba(0, 0, 0, .22); }
+.appt.in-gap:hover { z-index: 8; }
+.check-inline { display: flex !important; gap: .5rem; align-items: center; margin: .2rem 0 .7rem; font-size: .9rem; }
+.check-inline input { width: auto !important; }
+.gap-box { border: 1px dashed var(--line); border-radius: 10px; padding: .7rem .8rem .4rem; margin-bottom: .8rem; }

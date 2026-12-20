@@ -35,6 +35,26 @@ export function worksOn(staff, dateStr) {
 export const overlaps = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && bStart < aEnd;
 
 /**
+ * De tijden waarop de medewerker echt bezig is. Met inwerktijd zijn dat twee blokken:
+ * aanbrengen (start tot gap) en afronden (na de inwerktijd tot het einde).
+ */
+export function apptBlocks(start, end, gapStart = null, gapMin = 0) {
+  if (!gapMin || gapStart === null || gapStart === undefined) return [{ start_min: start, end_min: end }];
+  const g1 = start + gapStart, g2 = g1 + gapMin;
+  if (g1 <= start && g2 >= end) return [];
+  return [{ start_min: start, end_min: g1 }, { start_min: g2, end_min: end }].filter((b) => b.end_min > b.start_min);
+}
+
+/** Inwerktijd van een behandeling als {start, min}, of null. */
+export const serviceGap = (svc) => (svc && svc.process_min > 0 ? { start: svc.apply_min, min: svc.process_min } : null);
+
+/** Botst een (nieuwe) afspraak met de bezette blokken? Geeft het eerste bezette blok terug. */
+export function clashWith(busy, start, end, gap) {
+  const mine = apptBlocks(start, end, gap?.start ?? null, gap?.min ?? 0);
+  return busy.find((b) => mine.some((m) => overlaps(m.start_min, m.end_min, b.start_min, b.end_min)));
+}
+
+/**
  * Vrije starttijden voor één medewerker op één dag.
  * @param {object} o
  * @param {{open:string, close:string}|null} o.hours  openingstijden die dag
@@ -43,7 +63,7 @@ export const overlaps = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && bStart 
  * @param {{start_min:number,end_min:number}[]} o.busy  bestaande afspraken
  * @param {number} [o.earliest] eerste toegestane starttijd (bv. nu + minimale voortijd)
  */
-export function freeSlots({ hours, ranges, duration, step, busy, earliest = 0 }) {
+export function freeSlots({ hours, ranges, duration, step, busy, earliest = 0, gap = null }) {
   // ranges: werktijden uit het rooster [{start_min, end_min}]; anders de openingstijden (hours)
   const blocks = ranges || (hours ? [{ start_min: toMin(hours.open), end_min: toMin(hours.close) }] : []);
   const out = new Set();
@@ -51,7 +71,7 @@ export function freeSlots({ hours, ranges, duration, step, busy, earliest = 0 })
     // Starttijden op de stapgrootte, gerekend vanaf het begin van het blok
     for (let t = r.start_min; t + duration <= r.end_min; t += step) {
       if (t < earliest) continue;
-      if (busy.some((b) => overlaps(t, t + duration, b.start_min, b.end_min))) continue;
+      if (clashWith(busy, t, t + duration, gap)) continue;
       out.add(t);
     }
   }
@@ -82,10 +102,11 @@ export function nowLocal(tz = globalThis.process?.env?.TZ_SALON || 'Europe/Amste
 export function busyFor(db, staffId, date, excludeId = null) {
   return db
     .prepare(
-      `SELECT id, start_min, end_min FROM appointments
+      `SELECT id, start_min, end_min, gap_start, gap_min FROM appointments
        WHERE staff_id = ? AND date = ? AND status = 'booked' AND id IS NOT ?`
     )
-    .all(staffId, date, excludeId);
+    .all(staffId, date, excludeId)
+    .flatMap((a) => apptBlocks(a.start_min, a.end_min, a.gap_start, a.gap_min).map((b) => ({ id: a.id, ...b })));
 }
 
 /**
@@ -118,6 +139,7 @@ export function onlineSlots(getBusy, settings, { date, service, staffList, now =
       hours,
       ranges,
       duration: service.duration_min,
+      gap: serviceGap(service),
       step,
       busy: getBusy(s.id, date),
       earliest,

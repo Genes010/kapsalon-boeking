@@ -21,9 +21,11 @@ export function seedDemo(db) {
   const products = db.prepare('SELECT * FROM products').all();
   const now = nowLocal();
   const insA = db.prepare(
-    `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, source, token, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, source, token, created_at, gap_start, gap_min)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
+  // Korte behandeling die in de inwerktijd van een kleuring past
+  const short = services.filter((x) => x.duration_min <= 30).sort((a, b) => a.duration_min - b.duration_min)[0];
 
   // Afspraken van 6 dagen terug t/m 2 weken vooruit
   const past = [];
@@ -39,9 +41,16 @@ export function seedDemo(db) {
         const svc = services[rand(services.length)];
         if (t + svc.duration_min > close) break;
         const r = insA.run(1 + rand(names.length), st.id, svc.id, date, t, t + svc.duration_min,
-          rand(3) ? 'salon' : 'online', `demo-${date}-${st.id}-${t}`, `${date} 08:00:00`);
+          rand(3) ? 'salon' : 'online', `demo-${date}-${st.id}-${t}`, `${date} 08:00:00`, svc.process_min ? svc.apply_min : null, svc.process_min || 0);
         const isPast = date < now.date || (date === now.date && t + svc.duration_min <= now.minutes);
         if (isPast) past.push({ id: Number(r.lastInsertRowid), date, t: t + svc.duration_min, svc, st });
+        // Tijdens het inwerken een andere klant tussendoor
+        if (svc.process_min && short && short.duration_min <= svc.process_min && rand(3)) {
+          const s2 = t + svc.apply_min;
+          const r2 = insA.run(1 + rand(names.length), st.id, short.id, date, s2, s2 + short.duration_min,
+            'salon', `demo-${date}-${st.id}-${s2}-gap`, `${date} 08:00:00`, null, 0);
+          if (isPast) past.push({ id: Number(r2.lastInsertRowid), date, t: s2 + short.duration_min, svc: short, st });
+        }
         t += svc.duration_min + 15 * (1 + rand(8));
       }
     }

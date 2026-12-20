@@ -3,7 +3,7 @@
 // Geen Node-imports hier.
 import { getSettings, setSettings, tx } from './schema.js';
 import {
-  addDays, busyFor, isValidDate, nowLocal, onlineSlots, overlaps, toHHMM, toMin,
+  addDays, busyFor, isValidDate, nowLocal, onlineSlots, overlaps, toHHMM, toMin, clashWith, serviceGap,
 } from './availability.js';
 import {
   VAT_RATES, computeSale, localStamp, randomCode, randomToken, settle, vatBreakdown,
@@ -76,6 +76,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       service_id: a.service_id, service_name: a.service_name, price_cents: a.price_cents,
       customer_id: a.customer_id, customer_name: [a.first_name, a.last_name].filter(Boolean).join(' '),
       email: a.email, phone: a.phone, notes: a.notes, source: a.source, status: a.status,
+      gap_start: a.gap_min ? a.gap_start : null, gap_min: a.gap_min || 0,
       created_at: a.created_at, created_by: a.created_by ?? '', series_id: a.series_id ?? null, rebook_weeks: a.rebook_weeks ?? null, sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
     };
 
@@ -206,9 +207,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       const customerId = findOrCreateCustomer({ first_name, last_name, email, phone });
       const token = randomToken();
       const id = db.prepare(
-        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?, ?)`
-      ).run(customerId, staffId, svc.id, b.date, slot.minutes, slot.minutes + svc.duration_min, notes, token, stamp()).lastInsertRowid;
+        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, gap_start, gap_min)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?, ?, ?, ?)`
+      ).run(customerId, staffId, svc.id, b.date, slot.minutes, slot.minutes + svc.duration_min, notes, token, stamp(), serviceGap(svc)?.start ?? null, serviceGap(svc)?.min ?? 0).lastInsertRowid;
       const fc = findOrCreateCustomer.last;
       if (fc.created) logEvent({ customer_id: customerId, kind: 'customer_created', text: 'Klant aangemaakt bij het maken van een online afspraak', actor: 'klant', source: 'online' });
       else if (fc.changed) logEvent({ customer_id: customerId, kind: 'customer_updated', text: 'Klantgegevens gewijzigd bij het maken van een online afspraak', actor: 'klant', source: 'online' });
@@ -364,12 +365,34 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!Number.isInteger(duration) || duration < 5 || duration > 720) throw bad('Ongeldige duur');
     const end_min = start_min + duration;
     if (end_min > 24 * 60) throw bad('Afspraak loopt over middernacht');
-    return { staff, svc, date, start_min, end_min, notes: b.notes !== undefined ? str(b.notes, 1000) : existing?.notes ?? '' };
+    const gap = readGap(b, existing, svc, duration);
+    return { staff, svc, date, start_min, end_min, gap, notes: b.notes !== undefined ? str(b.notes, 1000) : existing?.notes ?? '' };
   }
 
-  function checkConflict(staffId, date, start, end, excludeId, allow) {
+  /**
+   * Inwerktijd van een afspraak: uit de body (gap_start/gap_min, gap_min 0 = geen), anders van de
+   * behandeling (bij een nieuwe afspraak of een andere behandeling), anders de bestaande zolang die past.
+   */
+  function readGap(b, existing, svc, duration) {
+    let gap;
+    if (b.gap_min !== undefined) {
+      const min = Number(b.gap_min) || 0;
+      if (!min) return null;
+      const start = Number(b.gap_start);
+      if (!Number.isInteger(min) || min < 5 || !Number.isInteger(start) || start < 5) throw bad('Ongeldige inwerktijd');
+      gap = { start, min };
+      if (start + min > duration - 5) throw bad('De inwerktijd past niet in de duur van de afspraak (er moet ook tijd zijn om af te ronden)');
+      return gap;
+    }
+    const svcChanged = !existing || (svc?.id ?? null) !== (existing.service_id ?? null);
+    gap = svcChanged ? serviceGap(svc) : existing.gap_min ? { start: existing.gap_start, min: existing.gap_min } : null;
+    if (gap && gap.start + gap.min >= duration) gap = null; // past niet meer (bv. ingekort)
+    return gap;
+  }
+
+  function checkConflict(staffId, date, start, end, excludeId, allow, gap = null) {
     if (allow) return;
-    const clash = busyFor(db, staffId, date, excludeId).find((x) => overlaps(start, end, x.start_min, x.end_min));
+    const clash = clashWith(busyFor(db, staffId, date, excludeId), start, end, gap);
     if (clash) {
       const c = getAppt(clash.id);
       throw new HttpError(409, `Overlapt met ${c.customer_name || 'een afspraak'} (${c.start}–${c.end}). Toch opslaan?`);
@@ -399,12 +422,12 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   admin('POST', 'appointments', ({ b, actor }) => {
     const id = tx(db, () => {
       const v = readApptInput(b);
-      checkConflict(v.staff.id, v.date, v.start_min, v.end_min, null, b.allow_overlap);
+      checkConflict(v.staff.id, v.date, v.start_min, v.end_min, null, b.allow_overlap, v.gap);
       const customerId = customerFromBody(b, actor);
       const id = Number(db.prepare(
-        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?, ?)`
-      ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, randomToken(), stamp(), actor).lastInsertRowid);
+        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, created_by, gap_start, gap_min)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?, ?, ?, ?)`
+      ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, randomToken(), stamp(), actor, v.gap?.start ?? null, v.gap?.min ?? 0).lastInsertRowid);
       logEvent({ customer_id: customerId, appointment_id: id, kind: 'appt_created', text: `Afspraak gemaakt voor ${dmy(v.date)} om ${toHHMM(v.start_min)}${v.svc ? ` (${v.svc.name}, bij ${v.staff.name})` : ` (bij ${v.staff.name})`}`, actor });
       const wlId = int(b.waitlist_id);
       if (wlId && db.prepare("UPDATE waitlist SET status = 'booked', appointment_id = ? WHERE id = ? AND status = 'waiting'").run(id, wlId).changes) {
@@ -420,7 +443,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       const existing = getAppt(m[1]);
       if (!existing) throw notFound('Afspraak');
       const v = readApptInput(b, existing);
-      checkConflict(v.staff.id, v.date, v.start_min, v.end_min, existing.id, b.allow_overlap);
+      checkConflict(v.staff.id, v.date, v.start_min, v.end_min, existing.id, b.allow_overlap, v.gap);
       const customerId = b.customer_id !== undefined || b.customer ? customerFromBody(b, actor) : existing.customer_id;
       const parts = [];
       if (v.date !== existing.date || v.start_min !== existing.start_min) parts.push(`verplaatst naar ${dmy(v.date)} om ${toHHMM(v.start_min)}`);
@@ -434,10 +457,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         logEvent({ customer_id: customerId, appointment_id: existing.id, kind: moved ? 'appt_moved' : 'appt_changed', text: `Afspraak ${moved ? '' : `op ${apptWhen(existing)} gewijzigd: `}${parts.join(', ')}`, actor });
       }
       db.prepare(
-        `UPDATE appointments SET customer_id = ?, staff_id = ?, service_id = ?, date = ?, start_min = ?, end_min = ?, notes = ?
+        `UPDATE appointments SET customer_id = ?, staff_id = ?, service_id = ?, date = ?, start_min = ?, end_min = ?, notes = ?, gap_start = ?, gap_min = ?
          WHERE id = ?`
-      ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, existing.id);
-      const freed = v.date !== existing.date || v.staff.id !== existing.staff_id || v.start_min > existing.start_min || v.end_min < existing.end_min;
+      ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, v.gap?.start ?? null, v.gap?.min ?? 0, existing.id);
+      const gapMore = (v.gap?.min || 0) > (existing.gap_min || 0);
+      const freed = gapMore || v.date !== existing.date || v.staff.id !== existing.staff_id || v.start_min > existing.start_min || v.end_min < existing.end_min;
       if (freed && existing.status === 'booked') afterFreed(existing);
     });
     return getAppt(m[1]);
@@ -474,7 +498,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!st || !st.active) return { ok: false, reason: 'Medewerker niet meer actief' };
     const { shifts, absences } = getRoster;
     const day = dayFor(shifts, absences, base.staff_id, date);
-    const clash = busyFor(db, base.staff_id, date).find((x) => overlaps(base.start_min, base.end_min, x.start_min, x.end_min));
+    const clash = clashWith(busyFor(db, base.staff_id, date), base.start_min, base.end_min, base.gap_min ? { start: base.gap_start, min: base.gap_min } : null);
     if (clash) {
       const c = getAppt(clash.id);
       return { ok: false, reason: `Bezet: ${c.customer_name || c.notes || 'blokkade'} ${c.start}–${c.end}` };
@@ -518,10 +542,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       const seriesId = base.series_id || base.id;
       if (!base.series_id) db.prepare('UPDATE appointments SET series_id = ? WHERE id = ?').run(seriesId, base.id);
       const ins = db.prepare(
-        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, created_by, series_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?, ?, ?)`
+        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, created_by, series_id, gap_start, gap_min)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?, ?, ?, ?, ?)`
       );
-      const out = chosen.map((d) => Number(ins.run(base.customer_id, base.staff_id, base.service_id, d, base.start_min, base.end_min, base.notes, randomToken(), stamp(), actor, seriesId).lastInsertRowid));
+      const out = chosen.map((d) => Number(ins.run(base.customer_id, base.staff_id, base.service_id, d, base.start_min, base.end_min, base.notes, randomToken(), stamp(), actor, seriesId, base.gap_start, base.gap_min || 0).lastInsertRowid));
       if (b.remember !== false) db.prepare('UPDATE customers SET rebook_weeks = ? WHERE id = ?').run(weeks, base.customer_id);
       const what = `${base.service_name ? `${base.service_name}, ` : ''}bij ${base.staff_name}, ${base.start}`;
       logEvent({
@@ -819,7 +843,16 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!Number.isInteger(duration_min) || duration_min < 5 || duration_min > 600) throw bad('Duur moet tussen 5 en 600 minuten zijn');
     const price_cents = Math.round(Number(b.price_cents));
     if (!Number.isFinite(price_cents) || price_cents < 0) throw bad('Ongeldige prijs');
+    // Inwerktijd: aanbrengtijd + inwerktijd + afrondtijd = duur
+    const process_min = Number(b.process_min) || 0;
+    const apply_min = process_min ? Number(b.apply_min) || 0 : 0;
+    if (process_min) {
+      if (!Number.isInteger(process_min) || process_min < 5) throw bad('Inwerktijd moet minstens 5 minuten zijn');
+      if (!Number.isInteger(apply_min) || apply_min < 5) throw bad('Aanbrengtijd moet minstens 5 minuten zijn');
+      if (apply_min + process_min > duration_min - 5) throw bad('Aanbrengtijd plus inwerktijd moet korter zijn dan de duur (er moet ook afrondtijd overblijven)');
+    }
     return {
+      apply_min, process_min,
       name, category: str(b.category, 60) || 'Overig', duration_min, price_cents,
       description: str(b.description, 500), active: b.active === false ? 0 : 1, sort: Number(b.sort) || 0,
       vat_rate: vatRate(b.vat_rate, 9),
@@ -827,14 +860,14 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   }
   admin('POST', 'services', ({ b }) => {
     const v = readService(b);
-    const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate).lastInsertRowid;
+    const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min).lastInsertRowid;
     return created(service(id));
   });
   admin('PUT', 'services/(\\d+)', ({ b, m }) => {
     const v = readService(b);
-    const r = db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ? WHERE id = ?')
-      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, Number(m[1]));
+    const r = db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ?, apply_min = ?, process_min = ? WHERE id = ?')
+      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, Number(m[1]));
     if (!r.changes) throw notFound('Behandeling');
     return service(m[1]);
   });

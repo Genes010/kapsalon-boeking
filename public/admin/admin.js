@@ -192,17 +192,25 @@ function visibleRange(cols) {
   return { lo, hi };
 }
 
-/** Overlappende afspraken naast elkaar zetten. */
+/** Bezette blokken van een afspraak: zonder de inwerktijd (dan kan er een andere klant tussendoor). */
+function apptBlocksOf(a) {
+  if (!a.gap_min) return [[a.start_min, a.end_min]];
+  const g1 = a.start_min + a.gap_start, g2 = g1 + a.gap_min;
+  return [[a.start_min, g1], [g2, a.end_min]].filter(([x, y]) => y > x);
+}
+
+/** Overlappende afspraken naast elkaar zetten. Een afspraak in de inwerktijd van een ander mag eroverheen. */
 function layoutLanes(list) {
   const sorted = [...list].sort((a, b) => a.start_min - b.start_min || b.end_min - a.end_min);
   const out = [];
   let cluster = [], clusterEnd = -1;
+  const hit = (x, y) => apptBlocksOf(x).some(([s1, e1]) => apptBlocksOf(y).some(([s2, e2]) => s1 < e2 && s2 < e1));
   const flush = () => {
     const lanes = [];
     for (const a of cluster) {
-      let lane = lanes.findIndex((end) => end <= a.start_min);
-      if (lane === -1) { lane = lanes.length; lanes.push(0); }
-      lanes[lane] = a.end_min;
+      let lane = lanes.findIndex((occ) => !occ.some((x) => hit(x, a)));
+      if (lane === -1) { lane = lanes.length; lanes.push([]); }
+      lanes[lane].push(a);
       out.push({ a, lane });
     }
     for (const o of out.slice(out.length - cluster.length)) o.lanes = lanes.length;
@@ -288,8 +296,13 @@ function renderCalendar(from, days) {
       const short = a.end_min - a.start_min <= 20;
       const block = !a.customer_id;
       const ns = a.status === 'no_show';
-      html += `<div class="appt ${block ? 'block' : ''} ${ns ? 'no-show' : ''}" data-id="${a.id}"
-        style="top:${top}px;height:${height}px;left:calc(${lane * w}% + 2px);width:calc(${w}% - 4px);background:${color}22;border-left-color:${color}">
+      // Inwerktijd: lichter vlak in de afspraak; een afspraak in die tijd komt eroverheen te staan
+      const gapHtml = a.gap_min
+        ? `<div class="gap" style="top:${a.gap_start * PX_PER_MIN}px;height:${a.gap_min * PX_PER_MIN}px"><span>inwerktijd ${a.gap_min} min</span></div>`
+        : '';
+      const inner = S.appts.some((o) => o !== a && o.gap_min && matchCol(o, c) && a.start_min >= o.start_min + o.gap_start && a.end_min <= o.start_min + o.gap_start + o.gap_min);
+      html += `<div class="appt ${block ? 'block' : ''} ${ns ? 'no-show' : ''} ${a.gap_min ? 'has-gap' : ''} ${inner ? 'in-gap' : ''}" data-id="${a.id}"
+        style="top:${top}px;height:${height}px;left:calc(${lane * w}% + 2px);width:calc(${w}% - ${inner ? 10 : 4}px);${inner ? `margin-left:6px;background:linear-gradient(${color}2a,${color}2a),var(--card);` : `background:${color}22;`}border-left-color:${color}">${gapHtml}
         ${short
           ? `<div class="n"><span class="t">${a.start}</span> ${ns ? '<span class="badge ns">no-show</span> ' : ''}${esc(a.customer_name || a.notes || 'Geblokkeerd')}</div>`
           : `<div class="t">${a.start}–${a.end}${ns ? '<span class="badge ns">no-show</span>' : ''}${a.series_id ? '<span class="badge" title="Reeks">🔁</span>' : ''}${a.source === 'online' ? '<span class="badge">online</span>' : ''}${a.sale_id ? '<span class="badge paid">✓ betaald</span>' : ''}</div>
@@ -435,6 +448,12 @@ function openAppt(a) {
         <label><span>Duur (minuten)</span><input type="number" name="duration_min" min="5" max="720" step="5" value="${dur}"></label>
         <label><span>Eindtijd</span><input name="end" disabled></label>
       </div>
+      <label class="check-inline"><input type="checkbox" name="has_gap"> Inwerktijd (de medewerker is dan vrij voor een andere klant)</label>
+      <div class="row2 gap-fields hidden" id="appt-gap">
+        <label><span>Inwerken begint na (min)</span><input type="number" name="gap_start" min="5" step="5"></label>
+        <label><span>Inwerktijd (min)</span><input type="number" name="gap_min" min="5" step="5"></label>
+      </div>
+      <div class="meta-line hidden" id="appt-gap-info" style="margin:-.4rem 0 .9rem"></div>
       <label><span>Notitie</span><textarea name="notes" rows="3">${esc(a.notes || '')}</textarea></label>
       <div id="appt-msg"></div>
       <div class="actions">
@@ -461,16 +480,43 @@ function openAppt(a) {
   let newCustomer = null;
   renderCustBox();
 
+  const setGap = (start, min) => {
+    f.has_gap.checked = !!min;
+    f.gap_start.value = min ? start : '';
+    f.gap_min.value = min || '';
+  };
   const updateEnd = () => {
     const s = f.start.value, d = Number(f.duration_min.value);
     f.end.value = s && d ? toHHMM(toMin(s) + d) : '';
+    $('#appt-gap').classList.toggle('hidden', !f.has_gap.checked);
+    const gs = Number(f.gap_start.value), gm = Number(f.gap_min.value);
+    const info = $('#appt-gap-info');
+    if (f.has_gap.checked && s && gs && gm) {
+      info.textContent = `Aanbrengen ${toHHMM(toMin(s))}–${toHHMM(toMin(s) + gs)} · inwerken ${toHHMM(toMin(s) + gs)}–${toHHMM(toMin(s) + gs + gm)} (vrij) · afronden ${toHHMM(toMin(s) + gs + gm)}–${f.end.value}`;
+      info.classList.remove('hidden');
+    } else info.classList.add('hidden');
   };
+  setGap(a.gap_start, a.id ? a.gap_min : 0);
   f.service_id.onchange = () => {
     const s = S.boot.services.find((x) => x.id === Number(f.service_id.value));
     if (s) f.duration_min.value = s.duration_min;
+    setGap(s?.apply_min, s?.process_min || 0);
     updateEnd();
   };
-  f.start.oninput = f.duration_min.oninput = updateEnd;
+  f.has_gap.onchange = () => {
+    if (f.has_gap.checked && !f.gap_min.value) {
+      const d = Number(f.duration_min.value) || 60;
+      f.gap_start.value = Math.max(5, Math.round(d / 3 / 5) * 5);
+      f.gap_min.value = Math.max(5, Math.round(d / 3 / 5) * 5);
+    }
+    updateEnd();
+  };
+  f.start.oninput = f.duration_min.oninput = f.gap_start.oninput = f.gap_min.oninput = updateEnd;
+  if (isNew && a.gap_min === undefined) {
+    // Nieuwe afspraak: inwerktijd van de behandeling, als die in de gekozen duur past
+    const s0 = S.boot.services.find((x) => x.id === Number(f.service_id.value));
+    if (s0?.process_min && s0.apply_min + s0.process_min < (Number(f.duration_min.value) || 0)) setGap(s0.apply_min, s0.process_min);
+  }
   if (isNew && !a.end_min) f.service_id.onchange();
   updateEnd();
 
@@ -520,6 +566,8 @@ function openAppt(a) {
       start: f.start.value,
       duration_min: Number(f.duration_min.value),
       notes: f.notes.value,
+      gap_start: f.has_gap.checked ? Number(f.gap_start.value) : null,
+      gap_min: f.has_gap.checked ? Number(f.gap_min.value) || 0 : 0,
     };
     if (a.waitlist_id) body.waitlist_id = a.waitlist_id;
     if (customer) body.customer_id = customer.id;
@@ -600,7 +648,7 @@ function groupedServiceOptions(services, selectedId) {
 function renderServices() {
   $('#svc-table').innerHTML = `<tr><th>Behandeling</th><th>Categorie</th><th>Duur</th><th>Prijs</th><th>Btw</th><th></th></tr>` +
     S.boot.services.map((s) => `<tr data-id="${s.id}" class="${s.active ? '' : 'inactive'}">
-      <td>${esc(s.name)}</td><td>${esc(s.category)}</td><td>${duration(s.duration_min)}</td><td>${euro(s.price_cents)}</td><td>${s.vat_rate}%</td>
+      <td>${esc(s.name)}</td><td>${esc(s.category)}</td><td>${duration(s.duration_min)}${s.process_min ? ` <span class="meta-line" title="Aanbrengen ${s.apply_min} · inwerken ${s.process_min} · afronden ${s.duration_min - s.apply_min - s.process_min} min">incl. ${s.process_min} min inwerktijd</span>` : ''}</td><td>${euro(s.price_cents)}</td><td>${s.vat_rate}%</td>
       <td>${s.active ? '' : 'niet online'}</td></tr>`).join('');
   $$('#svc-table [data-id]').forEach((tr) => (tr.onclick = () => openService(S.boot.services.find((s) => s.id === Number(tr.dataset.id)))));
 }
@@ -615,6 +663,16 @@ function openService(s) {
         <label><span>Duur (minuten)</span><input name="duration_min" type="number" min="5" step="5" value="${s.duration_min || 30}"></label>
         <label><span>Prijs incl. btw (€)</span><input name="price" type="number" min="0" step="0.05" value="${((s.price_cents || 0) / 100).toFixed(2)}"></label>
       </div>
+      <label class="check-inline"><input type="checkbox" name="has_process" ${s.process_min ? 'checked' : ''}> Met inwerktijd (bijvoorbeeld bij kleuren)</label>
+      <div class="gap-box hidden" id="svc-gap">
+        <p class="meta-line" style="margin:0 0 .5rem">Tijdens de inwerktijd is de medewerker vrij: daar kan een andere afspraak tussen, in de agenda en online.</p>
+        <div class="row3">
+          <label><span>Aanbrengtijd</span><input name="apply_min" type="number" min="5" step="5" value="${s.process_min ? s.apply_min : ''}"></label>
+          <label><span>Inwerktijd</span><input name="process_min" type="number" min="5" step="5" value="${s.process_min || ''}"></label>
+          <label><span>Afrondtijd</span><input name="finish_min" type="number" min="5" step="5" value="${s.process_min ? s.duration_min - s.apply_min - s.process_min : ''}"></label>
+        </div>
+        <div class="meta-line" id="svc-gap-sum"></div>
+      </div>
       <label><span>Btw-tarief</span><select name="vat_rate">${[9, 21, 0].map((r) => `<option value="${r}" ${r === (s.vat_rate ?? 9) ? 'selected' : ''}>${r}%</option>`).join('')}</select></label>
       <label><span>Omschrijving</span><input name="description" value="${esc(s.description || '')}"></label>
       <div class="row2">
@@ -624,6 +682,27 @@ function openService(s) {
       <div id="svc-msg"></div>
       <div class="actions"><span></span><button class="btn">Opslaan</button></div>
     </form>`);
+  const sf = $('#svc-form');
+  // Met inwerktijd: duur = aanbrengen + inwerken + afronden
+  const syncGap = (from) => {
+    const on = sf.has_process.checked;
+    $('#svc-gap').classList.toggle('hidden', !on);
+    sf.duration_min.readOnly = on;
+    if (!on) return;
+    const d = Number(sf.duration_min.value) || 60;
+    if (from === 'toggle' && !sf.process_min.value) {
+      const third = Math.max(5, Math.round(d / 3 / 5) * 5);
+      sf.apply_min.value = third;
+      sf.process_min.value = third;
+      sf.finish_min.value = Math.max(5, d - 2 * third);
+    }
+    const a1 = Number(sf.apply_min.value) || 0, p1 = Number(sf.process_min.value) || 0, f1 = Number(sf.finish_min.value) || 0;
+    sf.duration_min.value = a1 + p1 + f1;
+    $('#svc-gap-sum').textContent = `Totaal ${duration(a1 + p1 + f1)}, waarvan ${p1} min vrij voor een andere klant.`;
+  };
+  sf.has_process.onchange = () => syncGap('toggle');
+  sf.apply_min.oninput = sf.process_min.oninput = sf.finish_min.oninput = () => syncGap();
+  syncGap();
   $('#svc-form').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
@@ -631,6 +710,8 @@ function openService(s) {
       name: f.name.value, category: f.category.value, duration_min: Number(f.duration_min.value),
       price_cents: Math.round(Number(f.price.value) * 100), description: f.description.value,
       sort: Number(f.sort.value), active: f.active.checked, vat_rate: Number(f.vat_rate.value),
+      apply_min: f.has_process.checked ? Number(f.apply_min.value) : 0,
+      process_min: f.has_process.checked ? Number(f.process_min.value) : 0,
     };
     try {
       await api(s.id ? `/api/admin/services/${s.id}` : '/api/admin/services', { method: s.id ? 'PUT' : 'POST', body });
