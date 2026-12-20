@@ -22,6 +22,17 @@ function bindProducts() {
   };
 }
 
+/** Verf/oxidant: voorraad in gram/ml, getoond als tubes/flessen + rest */
+function verfStockTxt(p) {
+  const u = p.unit || 'g', pack = p.pack_amount || 0, s = p.stock;
+  if (!pack || s < 0) return `${s} ${u}`;
+  const full = Math.floor(s / pack), rest = s - full * pack;
+  const word = u === 'ml' ? (full === 1 ? 'fles' : 'flessen') : (full === 1 ? 'tube' : 'tubes');
+  return `${full} ${word}${rest ? ` + ${rest} ${u}` : ''}`;
+}
+/** Bijna op: minder dan 2 tubes/flessen (verf) of 2 stuks (verkoop) */
+const prodLow = (p) => (p.consumable ? p.stock < 2 * (p.pack_amount || 1) : p.stock <= 2);
+
 /** Marge op de verkoopprijs excl. btw, in procent */
 function margin(p) {
   if (p.purchase_price_cents === null || p.purchase_price_cents === undefined || !p.price_cents) return null;
@@ -31,13 +42,14 @@ function margin(p) {
 
 function renderProducts() {
   const q = ($('#prod-q').value || '').toLowerCase().trim();
-  const list = S.boot.products.filter((p) => !q || [p.name, p.category, p.sku, p.barcode, p.size].some((x) => String(x || '').toLowerCase().includes(q)));
-  const stockValue = S.boot.products.reduce((s, p) => s + Math.max(0, p.stock) * (p.purchase_price_cents || 0), 0);
-  const low = S.boot.products.filter((p) => p.active && p.stock > 0 && p.stock <= 2).length;
+  const list = S.boot.products.filter((p) => !q || [p.name, p.category, p.sku, p.barcode, p.size, p.code].some((x) => String(x || '').toLowerCase().includes(q)));
+  const stockValue = S.boot.products.reduce((s, p) => s + Math.max(0, p.consumable ? p.stock / (p.pack_amount || 1) : p.stock) * (p.purchase_price_cents || 0), 0);
+  const low = S.boot.products.filter((p) => p.active && p.stock > 0 && prodLow(p)).length;
   const none = S.boot.products.filter((p) => p.active && p.stock <= 0).length;
+  const verf = S.boot.products.filter((p) => p.consumable).length;
   $('#prod-summary').innerHTML = `
-    <div><strong>${S.boot.products.length}</strong> producten</div>
-    <div><strong>${S.boot.products.reduce((s, p) => s + Math.max(0, p.stock), 0)}</strong> stuks op voorraad</div>
+    <div><strong>${S.boot.products.length - verf}</strong> producten${verf ? ` + <strong>${verf}</strong> verf/oxidant` : ''}</div>
+    <div><strong>${S.boot.products.filter((p) => !p.consumable).reduce((s, p) => s + Math.max(0, p.stock), 0)}</strong> stuks op voorraad</div>
     <div>Voorraadwaarde (inkoop) <strong>${euro(stockValue)}</strong></div>
     <div class="${low ? 'neg' : ''}"><strong>${low}</strong> bijna op</div>
     <div><strong>${none}</strong> niet op voorraad</div>`;
@@ -46,12 +58,12 @@ function renderProducts() {
     (list.map((p) => {
       const m = margin(p);
       return `<tr data-id="${p.id}" class="${p.active ? '' : 'inactive'}">
-        <td><code>${esc(p.sku || '')}</code></td><td>${esc(p.name)}${p.active ? '' : ' <span class="tag">niet in kassa</span>'}</td><td>${esc(p.size || '')}</td><td>${esc(p.category)}</td>
+        <td><code>${esc(p.sku || '')}</code></td><td>${esc(p.name)}${p.consumable ? ` <span class="tag verf" title="Code in het kleurrecept">🎨 ${esc(p.code)}</span>` : p.active ? '' : ' <span class="tag">niet in kassa</span>'}</td><td>${esc(p.size || '')}</td><td>${esc(p.category)}</td>
         <td style="text-align:right">${p.purchase_price_cents !== null && p.purchase_price_cents !== undefined ? euro(p.purchase_price_cents) : '<span class="muted-txt">–</span>'}</td>
-        <td style="text-align:right">${euro(p.price_cents)}</td>
-        <td style="text-align:right" class="${m !== null && m < 30 ? 'neg' : ''}">${m === null ? '<span class="muted-txt">–</span>' : `${Math.round(m)}%`}</td>
+        <td style="text-align:right">${p.consumable ? '<span class="muted-txt">verbruik</span>' : euro(p.price_cents)}</td>
+        <td style="text-align:right" class="${m !== null && m < 30 && !p.consumable ? 'neg' : ''}">${m === null || p.consumable ? '<span class="muted-txt">–</span>' : `${Math.round(m)}%`}</td>
         <td>${p.vat_rate}%</td>
-        <td style="text-align:right" class="${p.stock <= 2 ? 'neg' : ''}"><strong>${p.stock}</strong></td></tr>`;
+        <td style="text-align:right" class="${prodLow(p) ? 'neg' : ''}"><strong>${p.consumable ? verfStockTxt(p) : p.stock}</strong></td></tr>`;
     }).join('') || '<tr><td colspan="9" class="empty">Geen producten gevonden.</td></tr>');
   $$('#prod-table [data-id]').forEach((tr) => (tr.onclick = () => openProduct(S.boot.products.find((p) => p.id === Number(tr.dataset.id)))));
 }
@@ -66,27 +78,34 @@ async function openProduct(p) {
         <label><span>Barcode / EAN</span><input name="barcode" value="${esc(p.barcode || '')}"></label>
       </div>
       <label><span>Productnaam</span><input name="name" value="${esc(p.name || '')}" required></label>
+      <label style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" name="consumable" style="width:auto" ${p.consumable ? 'checked' : ''}> <span style="margin:0">🎨 Verf of oxidant (verbruik): niet te koop, gaat via het kleurrecept van de voorraad</span></label>
+      <div class="row3" id="verf-box">
+        <label><span>Code in het recept</span><input name="code" value="${esc(p.code || '')}" placeholder="bv. 7.1 of OX6" maxlength="20"></label>
+        <label><span>Inhoud per stuk</span><input name="pack_amount" type="number" min="1" value="${p.pack_amount || 60}"></label>
+        <label><span>Eenheid</span><select name="unit"><option value="g" ${p.unit !== 'ml' ? 'selected' : ''}>gram</option><option value="ml" ${p.unit === 'ml' ? 'selected' : ''}>ml</option></select></label>
+      </div>
       <div class="row2">
         <label><span>Categorie / lijn</span><input name="category" value="${esc(p.category || '')}" list="pcats"></label>
         <label><span>Inhoud (bv. 250 ml)</span><input name="size" value="${esc(p.size || '')}"></label>
       </div>
       <datalist id="pcats">${[...new Set(S.boot.products.map((x) => x.category))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="row3">
-        <label><span>Inkoop excl. btw (€)</span><input name="purchase" inputmode="decimal" value="${purchase}" placeholder="optioneel"></label>
-        <label><span>Verkoop incl. btw (€)</span><input name="price" inputmode="decimal" value="${euroInput(p.price_cents || 0)}"></label>
+        <label><span id="prod-buy-l">Inkoop excl. btw (€)</span><input name="purchase" inputmode="decimal" value="${purchase}" placeholder="optioneel"></label>
+        <label id="prod-price-l"><span>Verkoop incl. btw (€)</span><input name="price" inputmode="decimal" value="${euroInput(p.price_cents || 0)}"></label>
         <label><span>Btw</span><select name="vat_rate">${vatSel(p.vat_rate ?? 21)}</select></label>
       </div>
       <div class="meta-line" id="prod-margin" style="margin:-.4rem 0 .75rem"></div>
       <div class="row3">
-        ${p.id ? `<label><span>Voorraad</span><input value="${p.stock}" disabled></label>` : '<label><span>Beginvoorraad</span><input name="stock" type="number" value="0"></label>'}
+        ${p.id ? `<label><span>Voorraad</span><input value="${p.consumable ? verfStockTxt(p) : p.stock}" disabled></label>` : '<label><span id="prod-stock-l">Beginvoorraad</span><input name="stock" type="number" value="0"></label>'}
         <label><span>Volgorde</span><input name="sort" type="number" value="${p.sort || 0}"></label>
-        <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem"><input type="checkbox" name="active" style="width:auto" ${p.active !== 0 ? 'checked' : ''}> In de kassa</label>
+        <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem" id="prod-active-l"><input type="checkbox" name="active" style="width:auto" ${p.active !== 0 ? 'checked' : ''}> In de kassa</label>
       </div>
       <div id="prod-msg"></div>
       <div class="actions"><span></span><button class="btn">Opslaan</button></div>
     </form>
     ${p.id ? `<h3 style="margin-top:1.5rem">Voorraad aanpassen</h3>
       <div class="row-inline"><input id="mv-delta" type="number" placeholder="+12 of -1" style="width:110px">
+        ${p.consumable ? `<select id="mv-unit" style="width:auto"><option value="pack">${p.unit === 'ml' ? 'flessen' : 'tubes'}</option><option value="unit">${p.unit || 'g'}</option></select>` : ''}
         <input id="mv-reason" placeholder="Reden, bv. levering of breuk"><button class="btn small" id="mv-save">Opslaan</button></div>
       <ul class="hist" id="mv-list" style="margin-top:.75rem"></ul>` : ''}`);
   const f = $('#prod-form');
@@ -96,12 +115,24 @@ async function openProduct(p) {
   };
   f.purchase.oninput = f.price.oninput = f.vat_rate.onchange = showMargin;
   showMargin();
+  const verfToggle = () => {
+    const v = f.consumable.checked;
+    $('#verf-box').style.display = v ? '' : 'none';
+    $('#prod-price-l').style.display = v ? 'none' : '';
+    $('#prod-active-l').style.display = v ? 'none' : '';
+    $('#prod-margin').style.display = v ? 'none' : '';
+    $('#prod-buy-l').textContent = v ? 'Inkoop per stuk excl. btw (€)' : 'Inkoop excl. btw (€)';
+    if ($('#prod-stock-l')) $('#prod-stock-l').textContent = v ? `Beginvoorraad (${f.unit.value === 'ml' ? 'flessen' : 'tubes'})` : 'Beginvoorraad';
+  };
+  f.consumable.onchange = f.unit.onchange = verfToggle;
+  verfToggle();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = {
       sku: f.sku.value, barcode: f.barcode.value, name: f.name.value, category: f.category.value, size: f.size.value,
       purchase_price_cents: f.purchase.value.trim() ? parseEuro(f.purchase.value) : null,
       price_cents: parseEuro(f.price.value), vat_rate: Number(f.vat_rate.value), sort: Number(f.sort.value), active: f.active.checked,
+      consumable: f.consumable.checked, code: f.code.value.trim(), pack_amount: Number(f.pack_amount.value), unit: f.unit.value,
     };
     if (!p.id) body.stock = Number(f.stock.value) || 0;
     try {
@@ -114,15 +145,15 @@ async function openProduct(p) {
   if (!p.id) return;
   const loadMoves = async () => {
     const moves = await api(`/api/admin/products/${p.id}/moves`);
-    $('#mv-list').innerHTML = moves.map((m) => `<li><span style="width:8.5rem">${fmtStamp(m.created_at)}</span><span class="grow">${esc(m.reason)}${m.sale_number ? ` (bon ${esc(m.sale_number)})` : ''}</span><strong>${m.delta > 0 ? '+' : ''}${m.delta}</strong></li>`).join('') || '<li class="empty">Nog geen mutaties.</li>';
+    $('#mv-list').innerHTML = moves.map((m) => `<li><span style="width:8.5rem">${fmtStamp(m.created_at)}</span><span class="grow">${esc(m.reason)}${m.sale_number ? ` (bon ${esc(m.sale_number)})` : ''}</span><strong>${m.delta > 0 ? '+' : ''}${m.delta}${p.consumable ? ` ${esc(p.unit || 'g')}` : ''}</strong></li>`).join('') || '<li class="empty">Nog geen mutaties.</li>';
   };
   loadMoves();
   $('#mv-save').onclick = async () => {
     try {
-      const np = await api(`/api/admin/products/${p.id}/stock`, { method: 'POST', body: { delta: Number($('#mv-delta').value), reason: $('#mv-reason').value } });
+      const np = await api(`/api/admin/products/${p.id}/stock`, { method: 'POST', body: { delta: Number($('#mv-delta').value) * ($('#mv-unit')?.value === 'pack' ? p.pack_amount : 1), reason: $('#mv-reason').value } });
       await loadBoot();
       renderProducts();
-      toast(`Voorraad ${np.name}: ${np.stock}`);
+      toast(`Voorraad ${np.name}: ${np.consumable ? verfStockTxt(np) : np.stock}`);
       openProduct(np);
     } catch (err) { $('#prod-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };

@@ -65,7 +65,7 @@ function openInvoiceEditor({ customer = null, lines = [], invoice = null }) {
   const startDate = inv ? (inv.date < today ? today : inv.date) : today;
   const dueDays = inv ? Math.max(0, Math.round((new Date(inv.due_date) - new Date(inv.date)) / 864e5)) : (st.invoice_due_days ?? 14);
   const svcs = S.boot.services.filter((s) => s.active !== 0 && !s.variant_count);
-  const prods = (S.boot.products || []).filter((p) => p.active !== 0);
+  const prods = (S.boot.products || []).filter((p) => p.active !== 0 && !p.consumable);
   openModal(inv ? 'Conceptfactuur' : 'Nieuwe factuur', `
     <form id="inv-form" class="inv-form">
       ${inv ? `<p class="inv-draftnote">✎ Concept van ${dmyDate(inv.date)}. Het krijgt pas een factuurnummer als je op <em>Factuur maken</em> klikt; daarna kun je hem versturen.</p>` : ''}

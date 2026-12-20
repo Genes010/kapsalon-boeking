@@ -8,6 +8,7 @@ import {
 import {
   VAT_RATES, computeSale, localStamp, randomCode, randomToken, settle, vatBreakdown,
 } from './checkout.js';
+import { parseMix } from './verf.js';
 import {
   REPEATS, cleanTimes, dayFor, dutchHolidays, shiftsFromWorkDays, loadRoster, mergeRanges, minutesOf, occursOn, parseTimes, skipList,
 } from './roster.js';
@@ -1083,7 +1084,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       WHERE (s.customer_id = ? AND (a.customer_id IS NULL OR a.customer_id = ?)) OR a.customer_id = ?
       ORDER BY s.id DESC, l.id LIMIT 500`).all(c.id, c.id, c.id);
     const notes = db.prepare('SELECT * FROM customer_notes WHERE customer_id = ? ORDER BY id DESC').all(c.id);
-    const recipes = db.prepare('SELECT r.*, st.name AS staff_name FROM color_recipes r LEFT JOIN staff st ON st.id = r.staff_id WHERE r.customer_id = ? ORDER BY r.date DESC, r.id DESC').all(c.id);
+    const recipes = db.prepare('SELECT r.*, st.name AS staff_name FROM color_recipes r LEFT JOIN staff st ON st.id = r.staff_id WHERE r.customer_id = ? ORDER BY r.date DESC, r.id DESC').all(c.id).map(presentRecipe);
     const events = db.prepare('SELECT * FROM events WHERE customer_id = ? ORDER BY created_at DESC, id DESC LIMIT 300').all(c.id);
     const count = (st) => appts.filter((a) => a.status === st).length;
     const stats = {
@@ -1171,10 +1172,42 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   // Kleurrecepten
+  const recipeRow = (id) => db.prepare('SELECT * FROM color_recipes WHERE id = ?').get(Number(id));
+  const recipeWho = (r) => { const c = customerRow(r.customer_id); return c ? `${c.first_name} ${c.last_name}`.trim() : ''; };
+  /** Verbruik bijwerken: verschil tussen oude en nieuwe regels ({product_id, amount}) */
+  function verfStock(oldLines, newLines, reason, saleId, ts) {
+    const d = new Map();
+    for (const l of oldLines) d.set(l.product_id, (d.get(l.product_id) || 0) + l.amount);
+    for (const l of newLines) d.set(l.product_id, (d.get(l.product_id) || 0) - l.amount);
+    for (const [pid, back] of d) {
+      if (!back || !product(pid)) continue;
+      db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(back, pid);
+      insertMove.run(pid, back, reason, saleId, ts);
+    }
+  }
+  function deductRecipe(r, saleId, ts) {
+    const lines = JSON.parse(r.mix_lines || '[]');
+    if (!lines.length || r.deducted_at) return;
+    verfStock([], lines, `Kleurrecept ${recipeWho(r)}`, saleId, ts);
+    db.prepare('UPDATE color_recipes SET deducted_sale_id = ?, deducted_at = ? WHERE id = ?').run(saleId, ts, r.id);
+  }
+  function presentRecipe(r) {
+    const lines = JSON.parse(r.mix_lines || '[]');
+    const sale = r.deducted_sale_id ? db.prepare('SELECT number FROM sales WHERE id = ?').get(r.deducted_sale_id) : null;
+    return {
+      ...r, mix_lines: lines.map((l) => { const p = product(l.product_id); return { ...l, name: p?.name || '?', code: p?.code || '', unit: p?.unit || 'g' }; }),
+      deducted_sale_number: sale?.number || null,
+    };
+  }
+  const verfProducts = () => db.prepare("SELECT id, name, code, unit, pack_amount FROM products WHERE consumable = 1 AND code != ''").all();
   function readRecipe(b) {
-    const v = { date: b.date || now().date, staff_id: b.staff_id ? Number(b.staff_id) : null, title: str(b.title, 120), formula: str(b.formula, 4000), notes: str(b.notes, 2000) };
+    const v = { date: b.date || now().date, staff_id: b.staff_id ? Number(b.staff_id) : null, title: str(b.title, 120), formula: str(b.formula, 4000), notes: str(b.notes, 2000), mix: str(b.mix, 1000) };
     if (!isValidDate(v.date)) throw bad('Ongeldige datum');
-    if (!v.formula && !v.title) throw bad('Vul het recept in');
+    if (!v.formula && !v.title && !v.mix) throw bad('Vul het recept in');
+    const parsed = parseMix(v.mix, verfProducts());
+    // Alles moet herkend zijn, tenzij bewust zonder afboeken (dan wordt er niets van de voorraad gehaald)
+    if (parsed.errors && b.deduct !== false) throw bad(`Verf niet herkend: ${parsed.parts.filter((x) => x.error).map((x) => `${x.text} (${x.error})`).join(', ')}`);
+    v.mix_lines = JSON.stringify(b.deduct === false ? [] : parsed.lines);
     if (v.staff_id && !staffMember(v.staff_id)) throw bad('Onbekende medewerker');
     return v;
   }
@@ -1183,23 +1216,46 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!c) throw notFound('Klant');
     const v = readRecipe(b);
     const id = tx(db, () => {
-      const id = db.prepare('INSERT INTO color_recipes (customer_id, date, staff_id, title, formula, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(c.id, v.date, v.staff_id, v.title, v.formula, v.notes, stamp()).lastInsertRowid;
+      const id = Number(db.prepare('INSERT INTO color_recipes (customer_id, date, staff_id, title, formula, notes, mix, mix_lines, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(c.id, v.date, v.staff_id, v.title, v.formula, v.notes, v.mix, v.mix_lines, stamp()).lastInsertRowid);
       logEvent({ customer_id: c.id, kind: 'recipe', text: `Kleurrecept toegevoegd${v.title ? `: ${v.title}` : ''} (${dmy(v.date)})`, actor });
+      // Al afgerekend op die dag? Dan meteen van de voorraad
+      const sale = db.prepare('SELECT id FROM sales WHERE customer_id = ? AND date = ? AND credit_of IS NULL ORDER BY id DESC').get(c.id, v.date);
+      if (sale) deductRecipe(recipeRow(id), sale.id, stamp());
       return id;
     });
-    return created(db.prepare('SELECT * FROM color_recipes WHERE id = ?').get(id));
+    return created(presentRecipe(recipeRow(id)));
   });
   admin('PUT', 'recipes/(\\d+)', ({ b, m }) => {
+    const r = recipeRow(m[1]);
+    if (!r) throw notFound('Kleurrecept');
     const v = readRecipe(b);
-    if (!db.prepare('UPDATE color_recipes SET date = ?, staff_id = ?, title = ?, formula = ?, notes = ? WHERE id = ?')
-      .run(v.date, v.staff_id, v.title, v.formula, v.notes, Number(m[1])).changes) throw notFound('Kleurrecept');
-    return { ok: true };
+    tx(db, () => {
+      db.prepare('UPDATE color_recipes SET date = ?, staff_id = ?, title = ?, formula = ?, notes = ?, mix = ?, mix_lines = ? WHERE id = ?')
+        .run(v.date, v.staff_id, v.title, v.formula, v.notes, v.mix, v.mix_lines, r.id);
+      const ts = stamp();
+      if (r.deducted_at) {
+        // Al afgeboekt: alleen het verschil met wat er eerder af ging
+        verfStock(JSON.parse(r.mix_lines || '[]'), JSON.parse(v.mix_lines), `Kleurrecept ${recipeWho(r)} aangepast`, r.deducted_sale_id, ts);
+      } else {
+        const sale = db.prepare('SELECT id FROM sales WHERE customer_id = ? AND date = ? AND credit_of IS NULL ORDER BY id DESC').get(r.customer_id, v.date);
+        if (sale) deductRecipe(recipeRow(r.id), sale.id, ts);
+      }
+    });
+    return presentRecipe(recipeRow(r.id));
   });
   admin('DELETE', 'recipes/(\\d+)', ({ m }) => {
-    if (!db.prepare('DELETE FROM color_recipes WHERE id = ?').run(Number(m[1])).changes) throw notFound('Kleurrecept');
+    const r = recipeRow(m[1]);
+    if (!r) throw notFound('Kleurrecept');
+    tx(db, () => {
+      // Verkeerd ingevoerd recept weg: wat het van de voorraad haalde komt terug
+      if (r.deducted_at) verfStock(JSON.parse(r.mix_lines || '[]'), [], `Kleurrecept ${recipeWho(r)} verwijderd`, null, stamp());
+      db.prepare('DELETE FROM color_recipes WHERE id = ?').run(r.id);
+    });
     return { ok: true };
   });
+  /** Voorbeeld voor het invulveld: wat de site van de notering begrijpt */
+  admin('POST', 'recipes/parse', ({ b }) => parseMix(str(b.mix, 1000), verfProducts()));
 
   // WhatsApp: het bericht wordt in WhatsApp zelf verstuurd; hier alleen vastleggen dat het is klaargezet
   admin('POST', 'customers/(\\d+)/whatsapp', ({ b, m, actor }) => {
@@ -1756,22 +1812,43 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   const logMove = (productId, delta, reason, ts, importId = null) =>
     db.prepare('INSERT INTO stock_moves (product_id, delta, reason, created_at, import_id) VALUES (?, ?, ?, ?, ?)').run(productId, delta, reason, ts, importId);
 
+  /** Verf/oxidant: code (voor het kleurrecept), inhoud per verpakking en eenheid */
+  function readVerf(b, id = 0) {
+    if (!b.consumable) return { consumable: 0, code: '', pack_amount: 0, unit: 'g' };
+    const code = str(b.code, 20);
+    if (!code) throw bad('Geef de verf een korte code, bijvoorbeeld 7.1 of OX6');
+    if (/[\s+;]/.test(code)) throw bad('De code mag geen spaties, + of ; bevatten');
+    if (/^\d+(?:[.,]\d+)?(g|gr|ml)$/i.test(code)) throw bad('Kies een code die niet op een hoeveelheid lijkt');
+    const dup = db.prepare("SELECT name FROM products WHERE consumable = 1 AND lower(code) = lower(?) AND id != ?").get(code, id);
+    if (dup) throw bad(`Code ${code} is al in gebruik bij ${dup.name}`);
+    const pack = Number(b.pack_amount);
+    if (!Number.isInteger(pack) || pack < 1 || pack > 100000) throw bad('Vul de inhoud per tube of fles in (bijvoorbeeld 60)');
+    return { consumable: 1, code, pack_amount: pack, unit: b.unit === 'ml' ? 'ml' : 'g' };
+  }
+  const saveVerf = (id, f) => db.prepare('UPDATE products SET consumable = ?, code = ?, pack_amount = ?, unit = ? WHERE id = ?').run(f.consumable, f.code, f.pack_amount, f.unit, id);
   admin('GET', 'products', () => db.prepare('SELECT * FROM products ORDER BY sort, id').all());
   admin('POST', 'products', ({ b }) => {
-    const v = readProduct(b);
-    const stock = Number.isInteger(Number(b.stock)) ? Number(b.stock) : 0;
+    const v = readProduct({ ...b, price_cents: b.consumable ? 0 : b.price_cents });
+    const f = readVerf(b);
+    // Verf: beginvoorraad in tubes/flessen, opgeslagen in gram/ml
+    let stock = Number.isInteger(Number(b.stock)) ? Number(b.stock) : 0;
+    if (f.consumable) stock *= f.pack_amount;
     const id = tx(db, () => {
       const id = insertProduct(v, stock);
+      saveVerf(id, f);
       if (stock) logMove(id, stock, 'Beginvoorraad', stamp());
       return id;
     });
     return created(product(id));
   });
   admin('PUT', 'products/(\\d+)', ({ b, m }) => {
-    const v = readProduct(b);
-    const r = updateProduct(m[1], v);
-    if (!r.changes) throw notFound('Product');
-    return product(m[1]);
+    const old = product(m[1]);
+    if (!old) throw notFound('Product');
+    const f = readVerf(b, old.id);
+    if (f.consumable !== old.consumable && old.stock) throw bad('Zet de voorraad eerst op 0 voordat je wisselt tussen verkoop en verbruik (stuks en grammen tellen anders)');
+    const v = readProduct({ ...b, price_cents: f.consumable ? 0 : b.price_cents });
+    tx(db, () => { updateProduct(old.id, v); saveVerf(old.id, f); });
+    return product(old.id);
   });
 
   // Import uit Excel: producten toevoegen of bijwerken. Met dry_run alleen een voorbeeld.
@@ -1955,7 +2032,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const p = product(m[1]);
     if (!p) throw notFound('Product');
     const delta = Number(b.delta);
-    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 10000) throw bad('Ongeldig aantal');
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > (p.consumable ? 10000000 : 10000)) throw bad('Ongeldig aantal');
     tx(db, () => {
       db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(delta, p.id);
       db.prepare('INSERT INTO stock_moves (product_id, delta, reason, created_at) VALUES (?, ?, ?, ?)')
@@ -2796,6 +2873,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (l.kind === 'product') {
         const p = product(l.ref_id);
         if (!p) throw bad('Onbekend product');
+        if (p.consumable) throw bad(`${p.name} is verbruik (gaat via het kleurrecept van de voorraad) en kun je niet verkopen`);
         return { kind: 'product', ref_id: p.id, description: p.size ? `${p.name} ${p.size}` : p.name, qty, unit_price_cents: unit ?? p.price_cents, discount_cents, vat_rate: p.vat_rate, staff_id, appointment_id };
       }
       if (l.kind === 'giftcard') {
@@ -2922,6 +3000,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         insertPayment.run(saleId, p.method, p.amount_cents, gp ? gp.g.id : null);
       }
       for (const a of appts) db.prepare('UPDATE appointments SET sale_id = ? WHERE id = ?').run(saleId, a.id);
+      // Kleurrecepten van de klant(en) op deze bon: de gebruikte verf gaat nu van de voorraad
+      // (recepten van vandaag of de twee weken ervoor die nog niet zijn afgeboekt)
+      if (calc.total_cents >= 0) {
+        for (const cid of new Set([customerId, ...appts.map((a) => a.customer_id)].filter(Boolean))) {
+          for (const r of db.prepare("SELECT * FROM color_recipes WHERE customer_id = ? AND deducted_at IS NULL AND mix_lines != '[]' AND date BETWEEN ? AND ?").all(cid, addDays(date, -14), date)) {
+            deductRecipe(r, saleId, ts);
+          }
+        }
+      }
       for (const op of onlinePays) db.prepare('UPDATE online_payments SET used_sale_id = ? WHERE id = ?').run(saleId, op.id);
       return saleId;
     });

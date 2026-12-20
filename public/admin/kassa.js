@@ -153,7 +153,7 @@ function renderCatalog() {
     qi.onkeydown = (e) => {
       if (e.key !== 'Enter') return;
       // Barcodescanner: exacte barcode toevoegen
-      const p = S.boot.products.find((x) => x.barcode && x.barcode === qi.value.trim());
+      const p = S.boot.products.find((x) => x.barcode && x.barcode === qi.value.trim() && !x.consumable);
       if (p) { addLine(lineFrom('product', p)); qi.value = ''; qi.dispatchEvent(new Event('input')); renderCatalog(); }
     };
     $$('[data-cat]', box).forEach((b) => (b.onclick = () => { K.cat = b.dataset.cat; renderCatalog(); }));
@@ -175,7 +175,7 @@ function renderCatalog() {
     </div>`;
   } else {
     const list = (K.cat === 'service' ? S.boot.services : S.boot.products)
-      .filter((x) => x.active && !x.variant_count)
+      .filter((x) => x.active && !x.variant_count && !x.consumable)
       .filter((x) => !q || x.name.toLowerCase().includes(q) || (x.barcode && x.barcode === q) || (x.sku && x.sku.toLowerCase() === q) || x.category.toLowerCase().includes(q));
     const groups = {};
     for (const x of list) (groups[x.category] ||= []).push(x);

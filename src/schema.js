@@ -388,6 +388,16 @@ export function migrate(db) {
   addColumn(db, 'products', 'sku', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'products', 'size', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'products', 'purchase_price_cents', 'INTEGER');
+  // Verbruik (verf, oxidant): niet te koop, voorraad in gram/ml, met een korte code voor het kleurrecept
+  addColumn(db, 'products', 'consumable', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'products', 'code', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'products', 'pack_amount', 'INTEGER NOT NULL DEFAULT 0'); // inhoud per tube/fles
+  addColumn(db, 'products', 'unit', "TEXT NOT NULL DEFAULT 'g'");
+  // Kleurrecept: verf in vaste notering (mix), gelezen regels (JSON) en of het al van de voorraad is
+  addColumn(db, 'color_recipes', 'mix', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'color_recipes', 'mix_lines', "TEXT NOT NULL DEFAULT '[]'");
+  addColumn(db, 'color_recipes', 'deducted_sale_id', 'INTEGER');
+  addColumn(db, 'color_recipes', 'deducted_at', 'TEXT');
   addColumn(db, 'stock_moves', 'import_id', 'INTEGER');
   // Uitgebreide klantgegevens
   for (const c of ['address', 'postcode', 'city', 'birthday', 'photo']) addColumn(db, 'customers', c, "TEXT NOT NULL DEFAULT ''");
@@ -474,6 +484,13 @@ function seedIfEmpty(db) {
       'INSERT INTO products (sku, name, category, size, purchase_price_cents, price_cents, vat_rate, stock, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     for (const r of SEED_PRODUCTS) ins.run(...r);
+    // Voorbeeld: verf en oxidant als verbruik (voorraad in gram/ml)
+    const insV = db.prepare("INSERT INTO products (sku, name, category, size, purchase_price_cents, price_cents, vat_rate, stock, sort, active, consumable, code, pack_amount, unit) VALUES (?, ?, 'Kleuring', ?, ?, 0, 21, ?, ?, 1, 1, ?, ?, ?)");
+    [['KL-616', 'Kleurcrème 6.16', '60 g', 690, 6 * 60, '6.16', 60, 'g'], ['KL-619', 'Kleurcrème 6.19', '60 g', 690, 4 * 60 + 20, '6.19', 60, 'g'],
+      ['KL-710', 'Kleurcrème 7.1', '60 g', 690, 5 * 60, '7.1', 60, 'g'], ['KL-700', 'Kleurcrème 7.0', '60 g', 690, 8 * 60, '7.0', 60, 'g'],
+      ['KL-830', 'Kleurcrème 8.3', '60 g', 690, 60 + 15, '8.3', 60, 'g'],
+      ['OX-6', 'Oxidant 6% (20 vol)', '1000 ml', 950, 3 * 1000 + 400, 'OX6', 1000, 'ml'], ['OX-9', 'Oxidant 9% (30 vol)', '1000 ml', 950, 2 * 1000, 'OX9', 1000, 'ml']]
+      .forEach(([sku, n, size, buy, stock, code, pack, unit], i) => insV.run(sku, n, size, buy, stock, 100 + i, code, pack, unit));
   }
   // Eenmalig: werkdagen per medewerker omzetten naar een wekelijks rooster met de openingstijden
   if (!db.prepare("SELECT 1 FROM settings WHERE key = 'roster_migrated'").get()) {

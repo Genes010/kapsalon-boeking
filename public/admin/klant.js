@@ -432,11 +432,25 @@ function renderCustRecipes(body, c) {
     <div class="toolbar" style="padding:0"><span class="grow"></span><button class="btn small" id="rc-add">+ Kleurrecept</button></div>
     ${c.recipes.length ? c.recipes.map((r) => `<div class="card recipe" data-recipe="${r.id}">
       <div class="recipe-head"><strong>${esc(r.title || 'Kleurrecept')}</strong><span class="meta-line" style="margin:0">${dmyDate(r.date)}${r.staff_name ? ` · ${esc(r.staff_name)}` : ''}</span></div>
-      <pre class="recipe-formula">${esc(r.formula)}</pre>
+      ${recipeMixHtml(r)}
+      ${r.formula ? `<pre class="recipe-formula">${esc(r.formula)}</pre>` : ''}
       ${r.notes ? `<div class="recipe-notes">${esc(r.notes)}</div>` : ''}</div>`).join('')
       : '<div class="card"><p class="muted-txt">Nog geen kleurrecepten. Leg vast welke kleuren, verhoudingen en inwerktijd je gebruikt hebt, zodat je het de volgende keer precies zo kunt doen.</p></div>'}`;
   $('#rc-add').onclick = () => openRecipe(c, {});
   $$('[data-recipe]', body).forEach((el) => (el.onclick = () => openRecipe(c, c.recipes.find((r) => r.id === Number(el.dataset.recipe)))));
+}
+
+/** Verf op een recept: gelezen regels en of het al van de voorraad is */
+function recipeMixHtml(r) {
+  if (!r.mix) return '';
+  const lines = r.mix_lines || [];
+  const chips = lines.length
+    ? lines.map((l) => `<span class="mixchip"><code>${esc(l.code)}</code> ${l.amount} ${esc(l.unit)}</span>`).join('')
+    : `<span class="mixchip">${esc(r.mix)}</span>`;
+  const st = !lines.length ? '<span class="muted-txt">niet van de voorraad afgeboekt</span>'
+    : r.deducted_at ? `<span class="mix-ok">✓ van de voorraad${r.deducted_sale_number ? ` (bon ${esc(r.deducted_sale_number)})` : ''}</span>`
+    : '<span class="mix-wait">⏳ gaat bij afrekenen van de voorraad</span>';
+  return `<div class="recipe-mix">🎨 ${chips} ${st}</div>`;
 }
 
 function openRecipe(c, r) {
@@ -451,17 +465,73 @@ function openRecipe(c, r) {
         <label><span>Medewerker</span><select name="staff_id"><option value="">—</option>${staff.map((s) => `<option value="${s.id}" ${s.id === r.staff_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
       </div>
       <label><span>Omschrijving</span><input name="title" value="${esc(r.title || '')}" placeholder="Bijv. uitgroei, highlights, toner"></label>
-      <label><span>Recept *</span><textarea name="formula" rows="6" placeholder="Bijv. 30 gr 6.16 + 30 gr 6.19, 6% 1:1, 35 min">${esc(r.formula || '')}</textarea></label>
+      <label><span>Verf en oxidant <small class="muted-txt">(code en gram/ml, gescheiden door +)</small></span>
+        <textarea name="mix" id="rc-mix" rows="2" autocomplete="off" spellcheck="false" placeholder="Bijv. 7.1 30 + 7.0 30 + OX6 60">${esc(r.mix || '')}</textarea></label>
+      <div id="rc-sugg" class="rc-sugg"></div>
+      <div id="rc-parse" class="rc-parse"></div>
+      ${r.deducted_at ? `<p class="meta-line">✓ Al van de voorraad afgeboekt${r.deducted_sale_number ? ` bij bon ${esc(r.deducted_sale_number)}` : ''}. Pas je de verf aan, dan wordt alleen het verschil bijgewerkt.</p>` : ''}
+      <label><span>Werkwijze</span><textarea name="formula" rows="4" placeholder="Bijv. 1:1, 35 min inwerken, eerst de uitgroei">${esc(r.formula || '')}</textarea></label>
       ${!edit && last ? '<button type="button" class="linkish" id="rc-copy">Vorig recept overnemen</button>' : ''}
       <label style="margin-top:.6rem"><span>Notities</span><textarea name="notes" rows="3" placeholder="Bijv. resultaat, volgende keer anders">${esc(r.notes || '')}</textarea></label>
       <div id="rc-msg"></div>
       <div class="actions">${edit ? '<button type="button" class="btn ghost danger-ghost" id="rc-del">Verwijderen</button>' : '<span></span>'}<button class="btn">Opslaan</button></div>
     </form>`);
   const f = $('#rc-form');
-  if ($('#rc-copy')) $('#rc-copy').onclick = () => { f.title.value = last.title; f.formula.value = last.formula; };
+  // Live lezen wat er staat, en codes voorstellen tijdens het typen
+  let parsed = { parts: [], errors: 0 };
+  const verf = S.boot.products.filter((p) => p.consumable && p.code);
+  const readMix = async () => {
+    try { parsed = await api('/api/admin/recipes/parse', { method: 'POST', body: { mix: f.mix.value } }); } catch { return parsed; }
+    drawParse();
+    return parsed;
+  };
+  const drawParse = () => {
+    if (!$('#rc-parse')) return;
+    // Het deel waar je nog aan typt (laatste, cursor erin) nog niet als fout tonen
+    const typing = document.activeElement === f.mix && !/[+\n;]\s*$/.test(f.mix.value);
+    const parts = parsed.parts.filter((x, i) => !(typing && x.error && i === parsed.parts.length - 1));
+    $('#rc-parse').innerHTML = parts.map((x) => x.error
+      ? `<span class="mixchip bad">⚠️ ${esc(x.text)} <small>${esc(x.error)}</small></span>`
+      : `<span class="mixchip good">✓ <code>${esc(x.code)}</code> ${esc(x.name)} · ${x.amount} ${esc(x.unit)}</span>`).join('')
+      + (!verf.length && f.mix.value.trim() ? '<p class="meta-line">Nog geen verf met een code. Zet bij Producten een product op <em>Verf of oxidant</em> met een code.</p>' : '');
+  };
+  const suggest = () => {
+    const ta = f.mix;
+    const before = ta.value.slice(0, ta.selectionStart);
+    const seg = before.split(/[+\n;]/).pop();
+    const word = seg.trimStart().split(/\s+/)[0] || '';
+    const typingFirst = !/\s/.test(seg.trimStart());
+    const w = word.toLowerCase();
+    const hits = w && typingFirst ? verf.filter((p) => (p.code.toLowerCase().startsWith(w) || p.name.toLowerCase().includes(w)) && p.code.toLowerCase() !== w).slice(0, 6) : [];
+    $('#rc-sugg').innerHTML = hits.map((p) => `<button type="button" class="chip" data-code="${esc(p.code)}"><code>${esc(p.code)}</code> ${esc(p.name)} <small class="muted-txt">${verfStockTxt(p)}</small></button>`).join('');
+    $$('#rc-sugg [data-code]').forEach((b) => (b.onmousedown = (e) => {
+      e.preventDefault();
+      const start = before.length - seg.trimStart().length;
+      ta.value = ta.value.slice(0, start) + b.dataset.code + ' ' + ta.value.slice(ta.selectionStart);
+      const pos = start + b.dataset.code.length + 1;
+      ta.setSelectionRange(pos, pos);
+      ta.focus();
+      $('#rc-sugg').innerHTML = '';
+      readMix();
+    }));
+  };
+  const readSoon = debounce(readMix, 150);
+  f.mix.oninput = () => { suggest(); readSoon(); };
+  f.mix.onclick = f.mix.onkeyup = (e) => { if (!e.key || e.key.startsWith('Arrow')) suggest(); };
+  f.mix.onblur = () => setTimeout(() => { if ($('#rc-sugg')) $('#rc-sugg').innerHTML = ''; drawParse(); }, 150);
+  if (f.mix.value) readMix();
+  if ($('#rc-copy')) $('#rc-copy').onclick = () => { f.title.value = last.title; f.formula.value = last.formula; f.mix.value = last.mix || ''; readMix(); };
+  let deduct = true;
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
+    if (deduct && body.mix.trim() && (await readMix()).errors) {
+      $('#rc-msg').innerHTML = `<div class="msg err">Niet alle verf is herkend (zie ⚠️ hierboven). Pas de code aan, of
+        <button type="button" class="linkish" id="rc-nodeduct">toch opslaan zonder van de voorraad af te boeken</button>.</div>`;
+      $('#rc-nodeduct').onclick = () => { deduct = false; f.requestSubmit(); };
+      return;
+    }
+    body.deduct = deduct;
     try {
       await api(edit ? `/api/admin/recipes/${r.id}` : `/api/admin/customers/${c.id}/recipes`, { method: edit ? 'PUT' : 'POST', body });
       closeModal();
