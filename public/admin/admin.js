@@ -59,7 +59,11 @@ function bindApp() {
     openAppt({ date: S.date, start: defaultStart(), staff_id: staffId });
   };
   $('#overlay').addEventListener('click', (e) => { if (e.target.id === 'overlay') closeModal(); });
-  $('#modal-close').onclick = closeModal;
+  $('#modal-close').onclick = () => closeModal();
+  // Pagina sluiten of herladen terwijl er nog iets niet is opgeslagen (bv. een factuur in de maak): de browser vraagt het eerst
+  window.addEventListener('beforeunload', (e) => {
+    if (!$('#overlay').classList.contains('hidden') && S.modalDirty?.()) { e.preventDefault(); e.returnValue = ''; }
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeModal();
     if (S.tab !== 'agenda' || !$('#overlay').classList.contains('hidden') || e.target.matches('input,textarea,select')) return;
@@ -1133,9 +1137,16 @@ function openModal(title, html, { wide = false } = {}) {
   $('#modal-title').textContent = title;
   $('#modal-title').closest('.modal').classList.toggle('wide', wide);
   $('#modal-body').innerHTML = html;
+  S.modalGuard = S.modalDirty = null; // een nieuw venster heeft (nog) geen "niet opgeslagen"-bewaking
   $('#overlay').classList.remove('hidden');
 }
-function closeModal() { $('#overlay').classList.add('hidden'); }
+/** Sluiten. Een venster kan S.modalGuard zetten: geeft die false terug, dan blijft het open (bv. om eerst te vragen of je wilt opslaan).
+ *  closeModal(true) sluit altijd. */
+function closeModal(force) {
+  if (force !== true && S.modalGuard && S.modalGuard() === false) return;
+  S.modalGuard = S.modalDirty = null;
+  $('#overlay').classList.add('hidden');
+}
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 function toast(msg) {
   $$('.toast').forEach((t) => t.remove());

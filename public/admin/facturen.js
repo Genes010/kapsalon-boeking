@@ -2,7 +2,7 @@
 // betaald zetten en crediteren. De factuur zelf staat op factuur.html (ook voor de klant, via een link).
 
 const INV = { status: 'open', q: '' };
-const INV_STATUS = { open: 'open', paid: 'betaald', credited: 'gecrediteerd' };
+const INV_STATUS = { draft: 'concept', open: 'open', paid: 'betaald', credited: 'gecrediteerd' };
 const INV_METHOD = { bank: 'Bankoverschrijving', pin: 'Pin', cash: 'Contant', link: 'Betaallink (bank-app / Tikkie)', online: 'Online (Mollie)' };
 const invUrl = (inv, print) => `${new URL('../factuur.html', location.href).href}?t=${encodeURIComponent(inv.token)}${print ? '&print=1' : ''}`;
 
@@ -23,35 +23,52 @@ async function loadInvoices() {
   bindInvoices();
   try {
     const r = await api(`/api/admin/invoices?status=${INV.status}&q=${encodeURIComponent(INV.q)}`);
-    $('#inv-sum').innerHTML = r.open_count
+    $('#inv-sum').innerHTML = (r.open_count
       ? `${r.open_count} openstaand${r.open_count === 1 ? 'e factuur' : 'e facturen'}: <strong>${euro(r.open_cents)}</strong>${r.overdue_count ? ` · <span class="inv-late">${r.overdue_count} over de vervaldatum</span>` : ''}`
-      : 'Geen openstaande facturen.';
+      : 'Geen openstaande facturen.')
+      + (r.draft_count && INV.status !== 'draft' ? ` · <button class="linkish" id="inv-drafts">${r.draft_count} concept${r.draft_count === 1 ? '' : 'en'} nog af te maken</button>` : '');
+    $('#inv-drafts')?.addEventListener('click', () => $('#inv-filter [data-st="draft"]').click());
+    const cnt = $('#inv-filter [data-st="draft"] .cnt');
+    if (cnt) cnt.textContent = r.draft_count ? ` (${r.draft_count})` : '';
     $('#inv-list').innerHTML = r.invoices.length ? `<table class="tbl">
       <tr><th>Nummer</th><th>Datum</th><th>Klant</th><th class="num">Bedrag</th><th>Vervaldatum</th><th>Status</th></tr>
       ${r.invoices.map((x) => `<tr data-inv="${x.id}" class="clickable">
-        <td><strong>${esc(x.number)}</strong>${x.credit_of ? ' <small class="muted-txt">credit</small>' : ''}</td><td>${dmyDate(x.date)}</td>
-        <td>${esc(x.to_company || x.to_name)}${x.to_company ? ` <small class="muted-txt">${esc(x.to_name)}</small>` : ''}</td>
-        <td class="num">${euro(x.total_cents)}</td><td>${x.total_cents > 0 ? dmyDate(x.due_date) : ''}</td>
+        <td>${x.status === 'draft' ? '<em class="muted-txt">Concept</em> <small class="muted-txt">✎ verder bewerken</small>' : `<strong>${esc(x.number)}</strong>`}${x.credit_of ? ' <small class="muted-txt">credit</small>' : ''}</td><td>${dmyDate(x.date)}</td>
+        <td>${esc(x.to_company || x.to_name) || '<span class="muted-txt">(nog geen naam)</span>'}${x.to_company ? ` <small class="muted-txt">${esc(x.to_name)}</small>` : ''}</td>
+        <td class="num">${euro(x.total_cents)}</td><td>${x.total_cents > 0 && x.status !== 'draft' ? dmyDate(x.due_date) : ''}</td>
         <td>${invPill(x)}</td></tr>`).join('')}</table>`
-      : `<div class="empty">${INV.status === 'open' ? 'Geen openstaande facturen.' : 'Nog geen facturen.'} Maak er een met <em>+ Nieuwe factuur</em>.</div>`;
+      : `<div class="empty">${INV.status === 'open' ? 'Geen openstaande facturen.' : INV.status === 'draft' ? 'Geen concepten. Met <em>Concept opslaan</em> bewaar je een factuur om later af te maken.' : 'Nog geen facturen.'} Maak er een met <em>+ Nieuwe factuur</em>.</div>`;
     $$('#inv-list [data-inv]').forEach((tr) => (tr.onclick = () => openInvoice(Number(tr.dataset.inv))));
   } catch (e) { toast(e.message); }
 }
 
 function invPill(x) {
+  if (x.status === 'draft') return '<span class="pill inv-st draft">concept</span>';
   if (x.overdue) return '<span class="pill inv-st late">te laat</span>';
   if (x.total_cents < 0) return '<span class="pill inv-st credited">creditfactuur</span>';
   return `<span class="pill inv-st ${x.status}">${INV_STATUS[x.status] || x.status}</span>${x.sent_at ? ' <small class="muted-txt" title="Gemaild">✉</small>' : ''}`;
 }
 
 // ---------- Factuur maken ----------
-function openInvoiceEditor({ customer = null, lines = [] }) {
+/** Nieuwe factuur, of (met invoice) een opgeslagen concept verder bewerken */
+function openInvoiceEditor({ customer = null, lines = [], invoice = null }) {
   const st = S.boot.settings;
-  const data = { customer, lines: lines.map((l) => ({ ...l })) };
+  const inv = invoice;
+  const pick = (l) => ({ kind: l.kind, ref_id: l.ref_id ?? null, description: l.description, qty: l.qty, unit_price_cents: l.unit_price_cents, discount_cents: l.discount_cents || 0, vat_rate: l.vat_rate });
+  const data = {
+    id: inv?.id || null,
+    customer: inv ? (inv.customer_id ? { id: inv.customer_id, first_name: inv.to_name, last_name: '' } : null) : customer,
+    lines: (inv ? inv.lines : lines).map(pick),
+  };
+  const today = S.boot.today;
+  // Een concept van een eerdere dag krijgt bij afmaken de datum van vandaag
+  const startDate = inv ? (inv.date < today ? today : inv.date) : today;
+  const dueDays = inv ? Math.max(0, Math.round((new Date(inv.due_date) - new Date(inv.date)) / 864e5)) : (st.invoice_due_days ?? 14);
   const svcs = S.boot.services.filter((s) => s.active !== 0 && !s.variant_count);
   const prods = (S.boot.products || []).filter((p) => p.active !== 0);
-  openModal('Nieuwe factuur', `
+  openModal(inv ? 'Conceptfactuur' : 'Nieuwe factuur', `
     <form id="inv-form" class="inv-form">
+      ${inv ? `<p class="inv-draftnote">✎ Concept van ${dmyDate(inv.date)}. Het krijgt pas een factuurnummer als je op <em>Factuur maken</em> klikt; daarna kun je hem versturen.</p>` : ''}
       <h3 style="margin-top:0">Aan</h3>
       <div id="inv-cust"></div>
       <div class="row2">
@@ -75,15 +92,22 @@ function openInvoiceEditor({ customer = null, lines = [] }) {
       <div id="inv-total" class="inv-total"></div>
       <h3>Betaling</h3>
       <div class="row3">
-        <label><span>Factuurdatum</span><input type="date" name="date" value="${S.boot.today}"></label>
-        <label><span>Betalen binnen (dagen)</span><input type="number" name="due_days" min="0" max="120" value="${st.invoice_due_days ?? 14}"></label>
+        <label><span>Factuurdatum</span><input type="date" name="date" value="${startDate}"></label>
+        <label><span>Betalen binnen (dagen)</span><input type="number" name="due_days" min="0" max="120" value="${dueDays}"></label>
         <label><span>Eigen betaallink (optioneel)</span><input name="pay_url" placeholder="https://… (Rabo Smart Pay, Tikkie)"></label>
       </div>
       <p class="meta-line" style="margin-top:-.4rem">${st.iban ? `Op de factuur staat: overmaken naar ${esc(st.iban)} o.v.v. het factuurnummer.` : 'Tip: vul bij Instellingen → Kassa je IBAN in, dan staat dat op de factuur.'}${S.boot.channels?.mollie || S.boot.channels?.demo ? ' De klant kan ook online betalen (iDEAL) via de link in de factuur.' : ''}</p>
       <label><span>Opmerking op de factuur (optioneel)</span><textarea name="note" rows="2"></textarea></label>
       <label class="radio"><input type="checkbox" name="ask_save" ${localStorage.getItem('inv_ask_save') === '0' ? '' : 'checked'}> Na het maken vragen waar ik de pdf wil opslaan</label>
       <div id="inv-msg"></div>
-      <div class="actions"><button type="button" class="btn ghost" onclick="closeModal()">Annuleren</button><button class="btn" id="inv-save">Factuur maken</button></div>
+      <div class="actions inv-edacts">
+        ${inv ? '<button type="button" class="linkish" style="color:var(--err)" id="inv-del">Concept verwijderen</button>' : ''}
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" onclick="closeModal()">Annuleren</button>
+        <button type="button" class="btn ghost" id="inv-draft" title="Bewaren en later verder gaan">Concept opslaan</button>
+        <button class="btn" id="inv-save">Factuur maken</button>
+      </div>
+      <p class="meta-line">Een concept kun je later afmaken via Facturen → Concepten. Producten op een concept gaan wel meteen van de voorraad.</p>
     </form>`, { wide: true });
   const f = $('#inv-form');
   const fillFrom = (c) => {
@@ -147,26 +171,89 @@ function openInvoiceEditor({ customer = null, lines = [] }) {
     const last = $$('#inv-lines [data-k="description"]').pop();
     if (v === 'custom' && last) last.focus();
   };
-  if (customer) fillFrom(customer);
+  if (inv) {
+    for (const k of ['to_company', 'to_name', 'to_address', 'to_email', 'to_extra', 'pay_url', 'note']) f[k].value = inv[k] || '';
+  } else if (customer) fillFrom(customer);
   drawCust();
   drawLines();
+  const body = () => ({
+    customer_id: data.customer?.id ?? null, to_company: f.to_company.value, to_name: f.to_name.value, to_address: f.to_address.value,
+    to_email: f.to_email.value, to_extra: f.to_extra.value, date: f.date.value, due_days: Number(f.due_days.value), pay_url: f.pay_url.value.trim(), note: f.note.value,
+    lines: data.lines.map(pick),
+  });
+  // Bewaking: niet zomaar weg als je naast het venster klikt, op × of Esc drukt of op Annuleren
+  let snapshot = JSON.stringify(body());
+  const dirty = () => JSON.stringify(body()) !== snapshot || (!data.id && data.lines.length > 0);
+  const refresh = () => { if (S.tab === 'kassa' && K.sub === 'facturen') loadInvoices(); if (S.tab === 'klanten' && CU.id) showCustomer(CU.id); };
+  const showErr = (t) => { $('#inv-msg').innerHTML = `<div class="msg err">${esc(t)}</div>`; };
+  const saveDraft = async () => {
+    const r = data.id
+      ? await api(`/api/admin/invoices/${data.id}`, { method: 'PUT', body: body() })
+      : await api('/api/admin/invoices', { method: 'POST', body: { ...body(), draft: true } });
+    data.id = r.invoice.id;
+    snapshot = JSON.stringify(body());
+    toast('Concept opgeslagen. Je vindt hem onder Facturen → Concepten');
+    refresh();
+    loadBoot(); // voorraad
+    return r;
+  };
+  $('#inv-draft').onclick = async () => {
+    try { await saveDraft(); closeModal(true); } catch (err) { showErr(err.message); }
+  };
+  $('#inv-del')?.addEventListener('click', async () => {
+    if (!confirm('Dit concept verwijderen? De producten erop gaan terug op voorraad.')) return;
+    try {
+      await api(`/api/admin/invoices/${data.id}`, { method: 'DELETE' });
+      toast('Concept verwijderd');
+      closeModal(true);
+      refresh();
+      loadBoot();
+    } catch (err) { showErr(err.message); }
+  });
+  S.modalDirty = dirty;
+  S.modalGuard = () => {
+    if (!dirty()) return true;
+    const open = $('#inv-leave');
+    if (open) { open.remove(); return false; } // nog een keer Esc: gewoon verder bewerken
+    const box = document.createElement('div');
+    box.id = 'inv-leave';
+    box.className = 'inv-leave';
+    box.innerHTML = `<div class="inv-leave-card" role="dialog" aria-modal="true">
+      <h3>${data.id ? 'Wijzigingen opslaan?' : 'Factuur opslaan?'}</h3>
+      <p>${data.id ? 'Je hebt dit concept aangepast.' : 'Deze factuur is nog niet gemaakt of opgeslagen.'} Wat wil je ermee doen?</p>
+      <div class="inv-leave-btns">
+        <button type="button" class="btn" data-a="save">Opslaan als concept</button>
+        <button type="button" class="btn ghost danger-ghost" data-a="drop">${data.id ? 'Wijzigingen weggooien' : 'Weggooien'}</button>
+        <button type="button" class="btn ghost" data-a="stay">Verder bewerken</button>
+      </div></div>`;
+    $('#modal-body').appendChild(box);
+    box.onclick = async (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (e.target === box || a === 'stay') return box.remove();
+      if (a === 'drop') return closeModal(true);
+      if (a === 'save') {
+        try { await saveDraft(); closeModal(true); } catch (err) { box.remove(); showErr(err.message); }
+      }
+    };
+    $('[data-a="save"]', box).focus();
+    return false;
+  };
   f.onsubmit = async (e) => {
     e.preventDefault();
     try {
-      const r = await api('/api/admin/invoices', { method: 'POST', body: {
-        customer_id: data.customer?.id ?? null, to_company: f.to_company.value, to_name: f.to_name.value, to_address: f.to_address.value,
-        to_email: f.to_email.value, to_extra: f.to_extra.value, date: f.date.value, due_days: Number(f.due_days.value), pay_url: f.pay_url.value.trim(), note: f.note.value,
-        lines: data.lines.map(({ kind, ref_id, description, qty, unit_price_cents, discount_cents, vat_rate }) => ({ kind, ref_id, description, qty, unit_price_cents, discount_cents, vat_rate })),
-      } });
+      const r = data.id
+        ? await api(`/api/admin/invoices/${data.id}/finalize`, { method: 'POST', body: body() })
+        : await api('/api/admin/invoices', { method: 'POST', body: body() });
+      S.modalGuard = S.modalDirty = null;
       toast(`Factuur ${r.invoice.number} gemaakt`);
       localStorage.setItem('inv_ask_save', f.ask_save.checked ? '1' : '0');
       // Meteen het "Opslaan als"-venster (lukt alleen vlak na de klik; anders staat de knop klaar in het venster)
       const saved = f.ask_save.checked ? await saveInvoicePdf(r, { fallback: false }).catch(() => 'needclick') : 'skip';
       if (saved === 'saved') toast(`Factuur ${r.invoice.number} opgeslagen als pdf`);
-      if (S.tab === 'kassa' && K.sub === 'facturen') loadInvoices();
+      refresh();
       await loadBoot(); // voorraad
       openInvoice(r.invoice.id, { askSave: saved === 'needclick' || saved === 'cancelled' });
-    } catch (err) { $('#inv-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+    } catch (err) { showErr(err.message); }
   };
 }
 
@@ -175,6 +262,7 @@ async function openInvoice(id, { askSave = false } = {}) {
   let r;
   try { r = await api(`/api/admin/invoices/${id}`); } catch (e) { return toast(e.message); }
   const inv = r.invoice;
+  if (inv.status === 'draft') return openInvoiceEditor({ invoice: inv });
   const credit = inv.total_cents < 0;
   const open = inv.status === 'open' && !credit;
   openModal(`${credit ? 'Creditfactuur' : 'Factuur'} ${inv.number}`, `
@@ -205,7 +293,7 @@ async function openInvoice(id, { askSave = false } = {}) {
       <div id="inv-dmsg"></div>
       <div class="actions">
         ${inv.status === 'paid' && !credit && inv.paid_method !== 'online' ? '<button class="linkish" id="inv-unpaid">Toch niet betaald</button>' : '<span></span>'}
-        ${!credit && inv.status !== 'credited' ? '<button class="btn ghost danger" id="inv-credit">Creditfactuur maken</button>' : ''}
+        ${!credit && inv.status !== 'credited' ? '<button class="btn ghost danger-ghost" id="inv-credit">Creditfactuur maken</button>' : ''}
       </div>
     </div>`);
   const msg = (t, cls = 'err') => { $('#inv-dmsg').innerHTML = `<div class="msg ${cls}">${esc(t)}</div>`; };

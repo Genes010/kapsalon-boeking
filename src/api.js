@@ -2481,7 +2481,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   const invoiceRow = (id) => db.prepare('SELECT * FROM invoices WHERE id = ?').get(Number(id));
   function nextInvoiceNumber(date) {
     const year = date.slice(0, 4);
-    const last = db.prepare('SELECT number FROM invoices WHERE number LIKE ? ORDER BY id DESC LIMIT 1').get(`F${year}-%`);
+    // Op nummer sorteren: een concept dat later definitief wordt, krijgt een hoger id dan facturen die al bestonden
+    const last = db.prepare('SELECT number FROM invoices WHERE number LIKE ? ORDER BY number DESC LIMIT 1').get(`F${year}-%`);
     const n = last ? Number(last.number.split('-')[1]) + 1 : 1;
     return `F${year}-${String(n).padStart(4, '0')}`;
   }
@@ -2510,8 +2511,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       pay_token: pay && pay.status !== 'paid' ? pay.token : null,
     };
   }
-  function readInvoice(b) {
-    const lines = readLines(b.lines).map((l) => {
+  /** Met draft mogen naam en regels nog leeg zijn (concept) */
+  function readInvoice(b, draft = false) {
+    const raw = Array.isArray(b.lines) ? b.lines : [];
+    if (!raw.length && !draft) throw bad('Zet minstens één regel op de factuur');
+    const lines = (raw.length ? readLines(raw) : []).map((l) => {
       if (l.kind === 'giftcard') throw bad('Een cadeaubon verkoop je in de kassa');
       return l;
     });
@@ -2524,7 +2528,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const c = customerId ? customerRow(customerId) : null;
     if (customerId && !c) throw notFound('Klant');
     const to_name = str(b.to_name, 200) || (c ? [c.first_name, c.last_name].filter(Boolean).join(' ') : '');
-    if (!to_name) throw bad('Vul in aan wie de factuur is');
+    if (!to_name && !draft) throw bad('Vul in aan wie de factuur is');
     const to_email = str(b.to_email, 200) || c?.email || '';
     if (to_email && !isEmail(to_email)) throw bad('Ongeldig e-mailadres');
     const addr = c ? [c.address, [c.postcode, c.city].filter(Boolean).join(' ')].filter(Boolean).join('\n') : '';
@@ -2543,6 +2547,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const st = q.get('status');
     if (st === 'open') where.push("status = 'open' AND total_cents > 0");
     else if (st === 'paid') where.push("status = 'paid'");
+    else if (st === 'draft') where.push("status = 'draft'");
     const cid = int(q.get('customer_id'));
     if (cid) { where.push('customer_id = ?'); args.push(cid); }
     const term = (q.get('q') || '').trim();
@@ -2550,36 +2555,104 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const rows = db.prepare(`SELECT * FROM invoices ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY date DESC, id DESC LIMIT 300`).all(...args);
     const list = rows.map((r) => presentInvoice(r, false));
     const open = db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS t FROM invoices WHERE status = 'open' AND total_cents > 0").get();
-    return { invoices: list, open_count: open.n, open_cents: open.t, overdue_count: list.filter((x) => x.overdue).length };
+    const drafts = db.prepare("SELECT COUNT(*) AS n FROM invoices WHERE status = 'draft'").get().n;
+    return { invoices: list, open_count: open.n, open_cents: open.t, overdue_count: list.filter((x) => x.overdue).length, draft_count: drafts };
   });
   admin('GET', 'invoices/(\\d+)', ({ m }) => {
     const inv = invoiceRow(m[1]);
     if (!inv) throw notFound('Factuur');
-    return { ...invoiceView(inv), url: invoiceUrl(inv) };
+    return invoiceOut(inv);
   });
   const invoiceUrl = (inv) => `${siteBase()}factuur.html?t=${inv.token}`;
+  /** Voorraad bijwerken voor de productregels van een factuur: alleen het verschil tussen oud en nieuw */
+  function invoiceStock(oldLines, newLines, label, ts) {
+    const qty = new Map();
+    for (const l of oldLines) if (l.kind === 'product') qty.set(l.ref_id, (qty.get(l.ref_id) || 0) + l.qty);
+    for (const l of newLines) if (l.kind === 'product') qty.set(l.ref_id, (qty.get(l.ref_id) || 0) - l.qty);
+    for (const [pid, back] of qty) {
+      if (!back) continue;
+      db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(back, pid);
+      insertMove.run(pid, back, label, null, ts);
+    }
+  }
+  const invLines = (id) => db.prepare('SELECT * FROM invoice_lines WHERE invoice_id = ? ORDER BY id').all(id);
+  function writeInvLines(iid, lines) {
+    db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').run(iid);
+    for (const l of lines) insInvLine.run(iid, l.kind, l.ref_id, l.description, l.qty, l.unit_price_cents, l.discount_cents, l.total_cents, l.vat_rate);
+  }
+  function finalizeInvoice(iid, actor) {
+    const inv = invoiceRow(iid);
+    db.prepare("UPDATE invoices SET number = ?, status = 'open', created_at = ? WHERE id = ?").run(nextInvoiceNumber(inv.date), stamp(), iid);
+    const done = invoiceRow(iid);
+    logEvent({ customer_id: done.customer_id, kind: 'invoice', text: `Factuur ${done.number} van ${euroTxt(done.total_cents)} gemaakt`, actor });
+  }
+  const invoiceOut = (inv) => ({ ...invoiceView(inv), url: inv.status === 'draft' ? '' : invoiceUrl(inv) });
+  /** Nieuwe factuur; met draft: true wordt het een concept (producten gaan wel meteen van de voorraad) */
   admin('POST', 'invoices', ({ b, actor }) => {
-    const v = readInvoice(b);
+    const draft = b.draft === true;
+    const v = readInvoice(b, draft);
     const id = tx(db, () => {
       const ts = stamp();
       let token;
       do token = randomToken(); while (db.prepare('SELECT 1 FROM invoices WHERE token = ?').get(token));
-      const iid = Number(db.prepare(`INSERT INTO invoices (number, date, due_date, customer_id, to_name, to_company, to_address, to_email, to_extra, note, subtotal_cents, total_cents, pay_url, token, created_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(nextInvoiceNumber(v.date), v.date, v.due_date, v.customer_id, v.to_name, v.to_company, v.to_address, v.to_email, v.to_extra, v.note,
+      const iid = Number(db.prepare(`INSERT INTO invoices (number, date, due_date, customer_id, to_name, to_company, to_address, to_email, to_extra, note, subtotal_cents, total_cents, pay_url, status, token, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`).run(`CONCEPT-${token}`, v.date, v.due_date, v.customer_id, v.to_name, v.to_company, v.to_address, v.to_email, v.to_extra, v.note,
         v.calc.subtotal_cents, v.calc.total_cents, v.pay_url, token, actor || '', ts).lastInsertRowid);
-      for (const l of v.calc.lines) {
-        insInvLine.run(iid, l.kind, l.ref_id, l.description, l.qty, l.unit_price_cents, l.discount_cents, l.total_cents, l.vat_rate);
-        if (l.kind === 'product') {
-          db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(l.qty, l.ref_id);
-          insertMove.run(l.ref_id, -l.qty, `Factuur ${invoiceRow(iid).number}`, null, ts);
-        }
+      db.prepare('UPDATE invoices SET number = ? WHERE id = ?').run(`CONCEPT-${iid}`, iid);
+      writeInvLines(iid, v.calc.lines);
+      if (draft) {
+        invoiceStock([], v.calc.lines, `Conceptfactuur${v.to_name ? ` voor ${v.to_name}` : ''}`, ts);
+        logEvent({ customer_id: v.customer_id, kind: 'invoice', text: `Conceptfactuur van ${euroTxt(v.calc.total_cents)} opgeslagen`, actor });
+      } else {
+        finalizeInvoice(iid, actor);
+        invoiceStock([], v.calc.lines, `Factuur ${invoiceRow(iid).number}`, ts);
       }
-      const inv = invoiceRow(iid);
-      logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Factuur ${inv.number} van ${euroTxt(inv.total_cents)} gemaakt`, actor });
       return iid;
     });
+    return created(invoiceOut(invoiceRow(id)));
+  });
+  const draftRow = (id) => {
     const inv = invoiceRow(id);
-    return created({ ...invoiceView(inv), url: invoiceUrl(inv) });
+    if (!inv) throw notFound('Factuur');
+    if (inv.status !== 'draft') throw bad('Alleen een concept kun je nog wijzigen; een definitieve factuur corrigeer je met een creditfactuur');
+    return inv;
+  };
+  function updateDraft(inv, b, draft = true) {
+    const v = readInvoice(b, draft);
+    const ts = stamp();
+    invoiceStock(invLines(inv.id), v.calc.lines, `Conceptfactuur${v.to_name ? ` voor ${v.to_name}` : ''} aangepast`, ts);
+    db.prepare(`UPDATE invoices SET date = ?, due_date = ?, customer_id = ?, to_name = ?, to_company = ?, to_address = ?, to_email = ?, to_extra = ?, note = ?,
+      subtotal_cents = ?, total_cents = ?, pay_url = ? WHERE id = ?`).run(v.date, v.due_date, v.customer_id, v.to_name, v.to_company, v.to_address, v.to_email, v.to_extra, v.note,
+      v.calc.subtotal_cents, v.calc.total_cents, v.pay_url, inv.id);
+    writeInvLines(inv.id, v.calc.lines);
+  }
+  /** Concept bijwerken (de voorraad schuift mee met wat er op het concept staat) */
+  admin('PUT', 'invoices/(\\d+)', ({ m, b }) => {
+    const inv = draftRow(m[1]);
+    tx(db, () => updateDraft(inv, b, true));
+    return invoiceOut(invoiceRow(inv.id));
+  });
+  /** Concept definitief maken: krijgt nu pas een factuurnummer. Met regels in de body wordt het concept eerst bijgewerkt */
+  admin('POST', 'invoices/(\\d+)/finalize', ({ m, b, actor }) => {
+    const inv = draftRow(m[1]);
+    tx(db, () => {
+      if (b && Array.isArray(b.lines)) updateDraft(inv, b, false);
+      if (!invLines(inv.id).length) throw bad('Zet minstens één regel op de factuur');
+      if (!invoiceRow(inv.id).to_name) throw bad('Vul in aan wie de factuur is');
+      finalizeInvoice(inv.id, actor);
+    });
+    return invoiceOut(invoiceRow(inv.id));
+  });
+  /** Concept weggooien: de producten gaan terug op voorraad */
+  admin('DELETE', 'invoices/(\\d+)', ({ m, actor }) => {
+    const inv = draftRow(m[1]);
+    tx(db, () => {
+      invoiceStock(invLines(inv.id), [], `Conceptfactuur${inv.to_name ? ` voor ${inv.to_name}` : ''} verwijderd`, stamp());
+      db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').run(inv.id);
+      db.prepare('DELETE FROM invoices WHERE id = ?').run(inv.id);
+      logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Conceptfactuur van ${euroTxt(inv.total_cents)} verwijderd`, actor });
+    });
+    return { ok: true };
   });
   function markInvoicePaid(inv, method, actor, date) {
     db.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, paid_method = ? WHERE id = ?").run(date || now().date, method, inv.id);
@@ -2608,6 +2681,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   admin('POST', 'invoices/(\\d+)/credit', ({ m, b, actor }) => {
     const inv = invoiceRow(m[1]);
     if (!inv) throw notFound('Factuur');
+    if (inv.status === 'draft') throw bad('Een concept kun je gewoon verwijderen');
     if (inv.credit_of) throw bad('Dit is al een creditfactuur');
     if (inv.status === 'credited') throw bad('Deze factuur is al gecrediteerd');
     const reason = str(b.reason, 300);
@@ -2638,6 +2712,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   admin('POST', 'invoices/(\\d+)/send', ({ m, b, actor }) => {
     const inv = invoiceRow(m[1]);
     if (!inv) throw notFound('Factuur');
+    if (inv.status === 'draft') throw bad('Maak het concept eerst definitief');
     const to = str(b.to, 200) || inv.to_email;
     if (!to || !isEmail(to)) throw bad('Vul een e-mailadres in');
     const s = getSettings(db);
@@ -2651,12 +2726,12 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   // Klant bekijkt de factuur via de link (en kan, met Mollie, meteen betalen)
   on('GET', 'invoice/([\\w-]+)', ({ m }) => {
     const inv = db.prepare('SELECT * FROM invoices WHERE token = ?').get(String(m[1]));
-    if (!inv) throw notFound('Factuur');
+    if (!inv || inv.status === 'draft') throw notFound('Factuur');
     return invoiceView(inv);
   });
   on('POST', 'invoice/([\\w-]+)/pay', ({ m }) => {
     const inv = db.prepare('SELECT * FROM invoices WHERE token = ?').get(String(m[1]));
-    if (!inv) throw notFound('Factuur');
+    if (!inv || inv.status === 'draft') throw notFound('Factuur');
     if (inv.status !== 'open' || inv.total_cents <= 0) throw bad('Deze factuur staat niet meer open');
     if (!canPayOnline()) throw bad('Online betalen is niet ingesteld');
     let p = db.prepare("SELECT * FROM online_payments WHERE invoice_id = ? AND kind = 'invoice' AND status IN ('open', 'failed', 'canceled') ORDER BY id DESC").get(inv.id);
@@ -3015,7 +3090,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       vat: vatBreakdown(lines),
       closings: db.prepare('SELECT date, float_cents, expected_cash_cents, counted_cash_cents, expected_pin_cents, counted_pin_cents, notes FROM closings WHERE date BETWEEN ? AND ? ORDER BY date').all(from, to),
       // Facturen (los van de kassa): per factuur totaal, btw en of hij betaald is
-      invoices: db.prepare('SELECT * FROM invoices WHERE date BETWEEN ? AND ? ORDER BY date, id').all(from, to).map((inv) => {
+      invoices: db.prepare("SELECT * FROM invoices WHERE date BETWEEN ? AND ? AND status != 'draft' ORDER BY date, id").all(from, to).map((inv) => {
         const vat = vatBreakdown(db.prepare('SELECT * FROM invoice_lines WHERE invoice_id = ?').all(inv.id));
         return {
           number: inv.number, date: inv.date, due_date: inv.due_date, customer: inv.to_company ? `${inv.to_company} (${inv.to_name})` : inv.to_name,
@@ -3038,7 +3113,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         giftcards_cents: lines.filter((l) => l.kind === 'giftcard').reduce((t, l) => t + l.total_cents, 0) });
     }
     const invQ = db.prepare('SELECT kind, total_cents, vat_rate FROM invoice_lines WHERE invoice_id = ?');
-    for (const inv of db.prepare('SELECT id, date FROM invoices WHERE date BETWEEN ? AND ?').all(from, to)) {
+    for (const inv of db.prepare("SELECT id, date FROM invoices WHERE date BETWEEN ? AND ? AND status != 'draft'").all(from, to)) {
       docs.push({ kind: 'invoice', date: inv.date, vat: vatBreakdown(invQ.all(inv.id)), tip_cents: 0, giftcards_cents: 0 });
     }
     return docs;
@@ -3048,7 +3123,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   admin('GET', 'reports/revenue', ({ q }) => {
     const group = ['month', 'quarter', 'year'].includes(q.get('group')) ? q.get('group') : 'month';
     const year = Number(q.get('year')) || Number(now().date.slice(0, 4));
-    const firstSale = db.prepare('SELECT MIN(d) AS d FROM (SELECT MIN(date) AS d FROM sales UNION SELECT MIN(date) FROM invoices)').get().d;
+    const firstSale = db.prepare("SELECT MIN(d) AS d FROM (SELECT MIN(date) AS d FROM sales UNION SELECT MIN(date) FROM invoices WHERE status != 'draft')").get().d;
     const firstYear = firstSale ? Number(firstSale.slice(0, 4)) : year;
     const thisYear = Number(now().date.slice(0, 4));
     const from = group === 'year' ? `${Math.min(firstYear, thisYear)}-01-01` : `${year}-01-01`;
@@ -3104,7 +3179,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     // Verkoop (kassa en facturen)
     const lines = [
       ...db.prepare(`SELECT l.kind, l.ref_id, l.description, l.qty, l.total_cents, l.staff_id, s.customer_id, s.id AS doc FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE s.date BETWEEN ? AND ?`).all(from, to),
-      ...db.prepare(`SELECT l.kind, l.ref_id, l.description, l.qty, l.total_cents, NULL AS staff_id, i.customer_id, -i.id AS doc FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id WHERE i.date BETWEEN ? AND ?`).all(from, to),
+      ...db.prepare(`SELECT l.kind, l.ref_id, l.description, l.qty, l.total_cents, NULL AS staff_id, i.customer_id, -i.id AS doc FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id WHERE i.date BETWEEN ? AND ? AND i.status != 'draft'`).all(from, to),
     ].filter((l) => l.kind !== 'giftcard');
     const svcName = new Map(db.prepare('SELECT s.id, coalesce(p.id, s.id) AS top_id, coalesce(p.name, s.name) AS top_name FROM services s LEFT JOIN services p ON p.id = s.parent_id').all().map((r) => [r.id, r]));
     const svcRev = new Map(), prods = new Map(), staffRev = new Map(), custRev = new Map();

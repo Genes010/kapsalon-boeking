@@ -320,7 +320,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   note           TEXT NOT NULL DEFAULT '',
   subtotal_cents INTEGER NOT NULL,
   total_cents    INTEGER NOT NULL,
-  status         TEXT NOT NULL DEFAULT 'open',      -- open | paid | credited
+  status         TEXT NOT NULL DEFAULT 'open',      -- draft (concept) | open | paid | credited
   paid_at        TEXT,
   paid_method    TEXT,                              -- bank | pin | cash | online | link
   pay_url        TEXT NOT NULL DEFAULT '',          -- eigen betaallink (bv. Rabo Smart Pay, Tikkie)

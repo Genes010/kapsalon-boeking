@@ -608,6 +608,17 @@ body.moving .cal-col .appt { opacity: .55; }
 .inv-st.open { background: #fff3d6; color: #8a5a00; }
 .inv-st.paid { background: #dcf5e3; color: #1f7a3d; }
 .inv-st.credited { background: #eee; color: #666; }
+.inv-st.draft { background: #e8eefc; color: #3451a8; border: 1px dashed #9db0e6; }
+:root[data-theme="dark"] .inv-st.draft { background: #1f2a4a; color: #a9bdf5; border-color: #4a5f9e; }
+.inv-draftnote { background: var(--bg2, #f2eee9); border: 1px dashed var(--line); border-radius: 8px; padding: .5rem .7rem; margin: 0 0 .8rem; font-size: .9rem; }
+.inv-edacts { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.inv-edacts .spacer { flex: 1; }
+.inv-leave { position: fixed; inset: 0; z-index: 60; background: rgba(30,22,18,.35); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.inv-leave-card { background: var(--card); border-radius: 14px; padding: 1.2rem 1.3rem; max-width: 380px; width: 100%; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.inv-leave-card h3 { margin: 0 0 .4rem; }
+.inv-leave-card p { margin: 0 0 1rem; }
+.inv-leave-btns { display: flex; flex-direction: column; gap: .5rem; }
+.inv-leave-btns .btn { width: 100%; }
 .inv-st.late, .inv-late { background: #ffe0e0; color: #b42318; }
 .inv-late { padding: 0 .35rem; border-radius: 6px; }
 .inv-dhead { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
