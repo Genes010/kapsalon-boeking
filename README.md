@@ -40,6 +40,16 @@ Website voor een kapsalon met twee delen:
 
 - **Online boeken voor terugkerende klanten**: de boekingspagina begint met de vraag *Ben je al eerder bij ons geweest?* Een nieuwe klant gaat meteen door naar de behandelingen. Een bekende klant vult alleen zijn e-mailadres in. Let op: wie andermans e-mailadres kent, kan zo diens voornaam, achternaam en behandelingen zien (het telefoonnummer wordt niet getoond; dat vult de klant zelf in). Dan staat bovenaan *Welkom terug* met de vorige behandeling, bij wie en wanneer, de volgende afspraak en eerdere behandelingen; met *Dezelfde behandeling boeken* ga je meteen naar de kalender, en de gegevens zijn al ingevuld. Niet gevonden? Dan kan de klant verder als nieuwe klant; de afspraak komt toch bij het juiste klantprofiel als het e-mailadres bekend is. Na een online boeking onthoudt de browser de klant (alleen op dat apparaat), dan komt de vraag niet meer; met *Vergeet mij* wist de klant dit.
 
+- **Berichten aan klanten**: alle teksten pas je aan bij *Instellingen → Berichten aan klanten* (met woorden als {voornaam}, {datum}, {tijd}, {behandeling}, {link}).
+  - **Herinneringen**: automatisch een e-mail 2 dagen en een WhatsApp 1 dag voor de afspraak (aantal dagen zelf te kiezen, of uit te zetten). Elke afspraak krijgt per kanaal één herinnering; wordt de afspraak verplaatst, dan komt er een nieuwe. Klanten op de zwarte lijst, en afspraken die vandaag voor vandaag gemaakt zijn, krijgen er geen. De server kijkt elke 5 minuten en bij het openen van de agenda. Automatisch versturen kan alleen als e-mail en/of WhatsApp is ingesteld (zie *Berichten instellen*); anders staan de herinneringen klaar onder *Wachtlijst → Berichten* om met één klik zelf te versturen (uit te zetten in de instellingen).
+  - **No-show**: zet je een afspraak op no-show, dan opent meteen een mail aan de klant met het no-show-sjabloon, die je nog kunt aanpassen of niet versturen. Later kan het ook via *Mail sturen* bij de no-show in het afspraakvenster.
+  - **Uitloop**: met **⏱ Uitloop** in de agenda kies je de dag, de medewerker (of iedereen), vanaf welke tijd en hoeveel minuten later. Je ziet wie er nog komt en hoe laat ongeveer; vink aan wie bericht krijgt. Met de WhatsApp-koppeling gaat het in één keer; zonder koppeling open je de berichten één voor één in WhatsApp (één klik per klant). Bij één bericht aan iedereen tegelijk via de gewone WhatsApp-app helpt een *verzendlijst* in WhatsApp zelf.
+  - **Afsprakenoverzicht**: op de klantpagina en in het afspraakvenster staat *📋 Afsprakenoverzicht*: alle komende afspraken van de klant in één bericht, via e-mail of WhatsApp.
+  - Alles wat verstuurd of klaargezet is, staat onder *Wachtlijst → Berichten* (met het soort bericht), en in de geschiedenis van de klant.
+- **Mailing** (*Klanten → ✉ Mailing*): kies wie de mail krijgt, bijvoorbeeld: laatste bezoek langer geleden dan 8 weken, minimaal een aantal bezoeken, een behandeling gehad, en alleen klanten zonder geplande afspraak. Je ziet meteen hoeveel klanten en wie. Het onderwerp en de tekst komen uit de instellingen en kun je per mailing aanpassen. Met e-mail ingesteld gaat de mailing automatisch, elke klant een eigen mail met naam. Zonder e-mail kun je de adressen kopiëren of je mailprogramma openen met iedereen in BCC (dan zonder naam in de tekst), of per klant een mail klaarzetten. Bij een klant kun je *Geen mailings sturen* aanvinken (Gegevens). Stuur mailings alleen aan klanten die daar toestemming voor gaven (AVG); zet in de mail hoe ze zich kunnen afmelden.
+- **Zwarte lijst**: op de klantpagina *🚫 Op de zwarte lijst* (met een reden, alleen voor de salon). Die klant kan dan niet meer online boeken of zich op de wachtlijst zetten (herkend aan het e-mailadres of het mobiele nummer) en krijgt de melding om de salon te bellen. In de klantenlijst en bij het kiezen van een klant staat *zwarte lijst*; maak je zelf een afspraak voor zo'n klant, dan krijg je een waarschuwing. Opheffen kan op de klantpagina.
+- **Slepen in de weekweergave**: een afspraak kun je over de hele week slepen, naar elke dag.
+
 **Medewerker verwijderen**: in het formulier van de medewerker. Zonder afspraken of bonnen wordt de medewerker echt verwijderd, samen met het rooster. Met historie wordt de medewerker op inactief gezet en stopt het rooster, zodat de agenda en de bonnen blijven kloppen. Staan er nog afspraken vanaf vandaag, dan moeten die eerst verzet of geannuleerd worden.
 
 **Donkere modus**: met de knop ☾ / ☀ rechtsboven (in de agenda en op de boekingspagina). De keuze wordt per apparaat onthouden; zonder keuze volgt de site de instelling van het apparaat.
@@ -76,7 +86,7 @@ Kopieer `.env.example` naar `.env` en vul in:
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Wachtlijstberichten automatisch per e-mail versturen (zie hieronder) |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_LANG` | Wachtlijstberichten automatisch via WhatsApp versturen (zie hieronder) |
 
-### Berichten instellen (wachtlijst)
+### Berichten instellen (wachtlijst, herinneringen, mailing)
 
 Zonder instellingen werkt de wachtlijst ook: berichten staan dan klaar om met één klik zelf te versturen.
 
@@ -124,7 +134,8 @@ Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.i
 
 ## Nog niet gebouwd
 
-- Bevestigings- en herinneringsmails of sms bij gewone afspraken (de wachtlijst verstuurt wel automatisch)
+- Sms (berichten gaan via e-mail of WhatsApp)
+- Afmeldlink in mailings (nu zet je zelf *Geen mailings sturen* aan bij de klant)
 - Meerdere inlogaccounts (nu één gedeeld wachtwoord)
 - Welke medewerker welke behandeling doet (nu doet iedereen alles)
 - Online betalen bij het boeken

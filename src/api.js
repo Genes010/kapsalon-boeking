@@ -37,6 +37,7 @@ const isCents = (n) => Number.isInteger(n) && Math.abs(n) <= 100_000_00;
 export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp(), channels = {} } = {}) {
   const routes = [];
   let reqBase = ''; // adres van de site (voor links in berichten), per verzoek gezet
+  let knownBase = '';
   const on = (method, pattern, fn, { admin = false } = {}) =>
     routes.push({ method, re: new RegExp(`^${pattern}$`), fn, admin });
 
@@ -82,7 +83,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   };
 
   const APPT_SELECT = `
-    SELECT a.*, c.first_name, c.last_name, c.email, c.phone, c.rebook_weeks,
+    SELECT a.*, c.first_name, c.last_name, c.email, c.phone, c.rebook_weeks, c.blocked AS customer_blocked, c.blocked_reason AS customer_blocked_reason,
            s.name AS service_name, s.price_cents, st.name AS staff_name, st.color AS staff_color,
            sa.number AS sale_number
     FROM appointments a
@@ -100,6 +101,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       customer_id: a.customer_id, customer_name: [a.first_name, a.last_name].filter(Boolean).join(' '),
       email: a.email, phone: a.phone, notes: a.notes, source: a.source, status: a.status,
       gap_start: a.gap_min ? a.gap_start : null, gap_min: a.gap_min || 0,
+      customer_blocked: !!a.customer_blocked, customer_blocked_reason: a.customer_blocked_reason || '',
       created_at: a.created_at, created_by: a.created_by ?? '', series_id: a.series_id ?? null, rebook_weeks: a.rebook_weeks ?? null, sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
     };
 
@@ -140,6 +142,18 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     );
     findOrCreateCustomer.last = { id, created: true, changed: false };
     return id;
+  }
+
+  /** Staat deze klant (zelfde e-mailadres of telefoonnummer) op de zwarte lijst? Dan niet online. */
+  function refuseBlocked(email, phone) {
+    const digits = String(phone || '').replace(/\D/g, '').slice(-9);
+    const mail = String(email || '').toLowerCase();
+    const hit = (mail && db.prepare('SELECT phone FROM customers WHERE blocked = 1 AND lower(email) = ?').get(mail))
+      || (digits.length >= 9 && db.prepare('SELECT phone FROM customers WHERE blocked = 1').all().find((c) => String(c.phone).replace(/\D/g, '').slice(-9) === digits));
+    if (hit) {
+      const tel = getSettings(db).phone;
+      throw new HttpError(403, `Online een afspraak maken is voor jou helaas niet mogelijk. Neem contact op met de salon${tel ? ` (${tel})` : ''}.`);
+    }
   }
 
   // =====================================================================
@@ -211,6 +225,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (phone.replace(/\D/g, '').length < 8) throw bad('Vul een geldig telefoonnummer in');
     if (!isValidDate(b.date) || !isTime(b.time)) throw bad('Kies een datum en tijd');
     const svc = svcFromQuery(b.service_id);
+    refuseBlocked(email, phone);
 
     const result = tx(db, () => {
       // Opnieuw controleren binnen de transactie: is het slot nog vrij?
@@ -342,6 +357,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   }));
 
   admin('GET', 'calendar', ({ q }) => {
+    queueReminders();
     const from = q.get('from');
     const days = Math.min(Math.max(Number(q.get('days')) || 1, 1), 31);
     if (!isValidDate(from)) throw bad('Ongeldige datum');
@@ -483,6 +499,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         `UPDATE appointments SET customer_id = ?, staff_id = ?, service_id = ?, date = ?, start_min = ?, end_min = ?, notes = ?, gap_start = ?, gap_min = ?
          WHERE id = ?`
       ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, v.gap?.start ?? null, v.gap?.min ?? 0, existing.id);
+      if (v.date !== existing.date || v.start_min !== existing.start_min) {
+        db.prepare('UPDATE appointments SET reminded_email_at = NULL, reminded_wa_at = NULL WHERE id = ?').run(existing.id);
+      }
       const gapMore = (v.gap?.min || 0) > (existing.gap_min || 0);
       const freed = gapMore || v.date !== existing.date || v.staff.id !== existing.staff_id || v.start_min > existing.start_min || v.end_min < existing.end_min;
       if (freed && existing.status === 'booked') afterFreed(existing);
@@ -695,7 +714,18 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const changed = [...CUSTOMER_FIELDS, 'photo'].filter((k) => (v[k] ?? '') !== (c[k] ?? ''));
     const rebook = 'rebook_weeks' in b ? readWeeks(b.rebook_weeks, true) : c.rebook_weeks;
     if (rebook !== c.rebook_weeks) changed.push('rebook_weeks');
+    const noMailing = 'no_mailing' in b ? (b.no_mailing ? 1 : 0) : c.no_mailing;
+    if (noMailing !== c.no_mailing) db.prepare('UPDATE customers SET no_mailing = ? WHERE id = ?').run(noMailing, c.id);
+    const blocked = 'blocked' in b ? (b.blocked ? 1 : 0) : c.blocked;
+    const blockedReason = blocked ? ('blocked_reason' in b ? str(b.blocked_reason, 300) : c.blocked_reason) : '';
     tx(db, () => {
+      if (blocked !== c.blocked || blockedReason !== c.blocked_reason) {
+        db.prepare('UPDATE customers SET blocked = ?, blocked_reason = ? WHERE id = ?').run(blocked, blockedReason, c.id);
+        if (blocked !== c.blocked) {
+          logEvent({ customer_id: c.id, kind: 'customer_updated', actor,
+            text: blocked ? `Op de zwarte lijst gezet${blockedReason ? `: ${blockedReason}` : ''} (kan niet meer online boeken)` : 'Van de zwarte lijst gehaald' });
+        }
+      }
       db.prepare('UPDATE customers SET rebook_weeks = ? WHERE id = ?').run(rebook, c.id);
       db.prepare(`UPDATE customers SET ${CUSTOMER_FIELDS.map((k) => `${k} = ?`).join(', ')}, photo = ? WHERE id = ?`)
         .run(...CUSTOMER_FIELDS.map((k) => v[k]), v.photo, c.id);
@@ -1152,10 +1182,23 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     for (const k of ['salon_name', 'address', 'phone', 'kvk_number', 'vat_number', 'receipt_footer']) {
       if (k in b) patch[k] = str(b[k], 300);
     }
-    if ('whatsapp_template' in b) patch.whatsapp_template = str(b.whatsapp_template, 1000);
+    if ('whatsapp_template' in b) patch.whatsapp_template = String(b.whatsapp_template ?? '').replace(/\r\n/g, '\n').slice(0, 1000);
     if ('waitlist_template' in b) { patch.waitlist_template = str(b.waitlist_template, 1000); if (!patch.waitlist_template.includes('{link}')) throw bad('Zet {link} in het wachtlijstbericht, anders kan de klant niet boeken'); }
     if ('waitlist_subject' in b) patch.waitlist_subject = str(b.waitlist_subject, 200);
-    for (const k of ['waitlist_enabled', 'waitlist_auto']) if (k in b) patch[k] = !!b[k];
+    for (const k of ['waitlist_enabled', 'waitlist_auto', 'reminders_manual', 'reminder_email_enabled', 'reminder_wa_enabled']) if (k in b) patch[k] = !!b[k];
+    for (const k of ['noshow_subject', 'reminder_email_subject', 'overview_subject', 'mailing_subject']) if (k in b) patch[k] = str(b[k], 200);
+    for (const k of ['noshow_template', 'reminder_email_template', 'delay_template', 'overview_template', 'mailing_template']) {
+      if (!(k in b)) continue;
+      patch[k] = String(b[k] ?? '').replace(/\r\n/g, '\n').slice(0, 5000);
+      if (!patch[k].trim()) throw bad('Een berichttekst mag niet leeg zijn');
+    }
+    if ('overview_template' in patch && !patch.overview_template.includes('{afspraken}')) throw bad('Zet {afspraken} in het afsprakenoverzicht');
+    for (const k of ['reminder_email_days', 'reminder_wa_days']) {
+      if (!(k in b)) continue;
+      const n = Number(b[k]);
+      if (!Number.isInteger(n) || n < 1 || n > 14) throw bad('Herinneringen kunnen 1 tot 14 dagen van tevoren');
+      patch[k] = n;
+    }
     for (const k of ['slot_step_min', 'min_notice_min', 'max_days_ahead', 'cash_float_cents']) {
       if (!(k in b)) continue;
       const n = Number(b[k]);
@@ -1605,6 +1648,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (phone.replace(/\D/g, '').length < 8) throw bad('Vul een geldig telefoonnummer in');
     const v = readWaitlist(b);
     if (v.channel !== 'email' && !intlPhone(phone)) throw bad('Vul een mobiel nummer in voor WhatsApp');
+    refuseBlocked(email, phone);
     const w = tx(db, () => {
       const customerId = findOrCreateCustomer({ first_name, last_name, email, phone });
       const fc = findOrCreateCustomer.last;
@@ -1691,9 +1735,237 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       db.prepare("UPDATE messages SET status = 'pending', attempts = 0, error = '' WHERE id = ?").run(msg.id);
     } else {
       db.prepare('UPDATE messages SET status = ?, sent_at = ? WHERE id = ?').run(m[2] === 'sent' ? 'sent' : 'skipped', m[2] === 'sent' ? stamp() : null, msg.id);
-      if (m[2] === 'sent') logEvent({ customer_id: msg.customer_id, kind: 'waitlist', text: `Wachtlijstbericht verstuurd via ${msg.channel === 'email' ? 'e-mail' : 'WhatsApp'}`, actor });
+      if (m[2] === 'sent') logEvent({ customer_id: msg.customer_id, appointment_id: msg.appointment_id, kind: msg.kind === 'waitlist' ? 'waitlist' : 'whatsapp', text: `${KIND_LABEL[msg.kind] || 'Bericht'}: zelf verstuurd via ${msg.channel === 'email' ? 'e-mail' : 'WhatsApp'}`, actor });
     }
     return db.prepare('SELECT * FROM messages WHERE id = ?').get(msg.id);
+  });
+
+  // =====================================================================
+  // Berichten aan klanten: no-show, herinneringen, uitloop, afsprakenoverzicht, mailing
+  // Alles gaat via de tabel messages: automatisch (server met SMTP / WhatsApp API) of
+  // 'manual': de salon verstuurt het zelf met één klik (WhatsApp of het eigen mailprogramma).
+  // =====================================================================
+  const KIND_LABEL = {
+    waitlist: 'Wachtlijst', noshow: 'No-show', reminder: 'Herinnering', delay: 'Uitloop', overview: 'Afsprakenoverzicht', mailing: 'Mailing', message: 'Bericht',
+  };
+  const chanNl = (ch) => (ch === 'email' ? 'e-mail' : 'WhatsApp');
+  const siteBase = () => reqBase || getSettings(db).site_url || '';
+  const fillVars = (tpl, vars) => String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+  const apptRow = (id) => db.prepare(`${APPT_SELECT} WHERE a.id = ?`).get(Number(id));
+
+  /** Waarden voor {voornaam}, {datum} enz. */
+  function msgVars(c, a, extra = {}) {
+    const s = getSettings(db);
+    const base = siteBase();
+    return {
+      voornaam: c?.first_name || '', achternaam: c?.last_name || '', naam: [c?.first_name, c?.last_name].filter(Boolean).join(' '),
+      salon: s.salon_name, telefoon: s.phone, boeken: base || s.salon_name,
+      datum: a ? longNl(a.date) : '', tijd: a ? toHHMM(a.start_min) : '',
+      behandeling: a?.service_name || 'je afspraak', medewerker: a?.staff_name || '',
+      link: a?.token && base ? `${base}afspraak.html?t=${encodeURIComponent(a.token)}` : base,
+      ...extra,
+    };
+  }
+
+  /** Bericht in de wachtrij: automatisch als het kanaal is ingesteld (en auto), anders klaar om zelf te sturen */
+  function queueMessage({ customer_id = null, appointment_id = null, waitlist_id = null, kind, channel, to, subject = '', body, auto = true }) {
+    const status = auto && channels[channel] ? 'pending' : 'manual';
+    const id = Number(db.prepare(
+      'INSERT INTO messages (customer_id, appointment_id, waitlist_id, kind, channel, to_addr, subject, body, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(customer_id, appointment_id, waitlist_id, kind, channel, to, subject, body, status, stamp()).lastInsertRowid);
+    return db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
+  }
+  const addrFor = (c, ch) => (ch === 'email' ? (c?.email || '') : intlPhone(c?.phone));
+
+  /** Afspraken van een klant vanaf vandaag, als lijst voor in een bericht */
+  function upcomingOf(customerId) {
+    const n = now();
+    return db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? AND a.status = 'booked' AND (a.date > ? OR (a.date = ? AND a.start_min >= ?)) ORDER BY a.date, a.start_min`)
+      .all(customerId, n.date, n.date, n.minutes);
+  }
+  const apptLine = (a) => `- ${longNl(a.date)} om ${toHHMM(a.start_min)}: ${a.service_name || 'afspraak'}${a.staff_name ? ` bij ${a.staff_name}` : ''}`;
+
+  /**
+   * Een bericht opstellen (nog niet versturen).
+   * kind: noshow | overview | reminder | delay | message
+   */
+  function composeMessage({ kind, appointment_id, customer_id, channel, minutes }) {
+    const s = getSettings(db);
+    const a = appointment_id ? apptRow(appointment_id) : null;
+    if (appointment_id && !a) throw notFound('Afspraak');
+    const cid = a?.customer_id ?? int(customer_id);
+    const c = cid ? customerRow(cid) : null;
+    if (!c) throw bad('Deze afspraak heeft geen klant');
+    let ch = channel === 'email' || channel === 'whatsapp' ? channel : null;
+    let subject = '', body = '';
+    if (kind === 'noshow') {
+      if (!a) throw bad('Kies een afspraak');
+      ch ||= 'email';
+      subject = fillVars(s.noshow_subject, msgVars(c, a));
+      body = fillVars(s.noshow_template, msgVars(c, a));
+    } else if (kind === 'overview') {
+      const list = upcomingOf(c.id);
+      if (!list.length) throw bad('Deze klant heeft geen afspraken meer staan');
+      ch ||= c.email ? 'email' : 'whatsapp';
+      const vars = msgVars(c, list[0], { afspraken: list.map(apptLine).join('\n'), aantal: list.length });
+      subject = fillVars(s.overview_subject, vars);
+      body = fillVars(s.overview_template, vars);
+    } else if (kind === 'reminder') {
+      if (!a) throw bad('Kies een afspraak');
+      ch ||= 'whatsapp';
+      subject = fillVars(s.reminder_email_subject, msgVars(c, a));
+      body = fillVars(ch === 'email' ? s.reminder_email_template : s.whatsapp_template, msgVars(c, a));
+    } else if (kind === 'delay') {
+      if (!a) throw bad('Kies een afspraak');
+      const min = Number(minutes) || 15;
+      ch ||= 'whatsapp';
+      body = fillVars(s.delay_template, msgVars(c, a, { minuten: min, nieuwe_tijd: toHHMM(Math.min(a.start_min + min, 1439)) }));
+      subject = `Je afspraak bij ${s.salon_name} begint later`;
+    } else throw bad('Onbekend soort bericht');
+    return { kind, channel: ch, to: addrFor(c, ch), subject, body, customer_id: c.id, appointment_id: a?.id ?? null, auto: !!channels[ch] };
+  }
+
+  admin('GET', 'messages/compose', ({ q }) => composeMessage(Object.fromEntries(q)));
+
+  /** Bericht versturen (of klaarzetten); body en subject mogen aangepast zijn */
+  admin('POST', 'messages/compose', ({ b, actor }) => {
+    const d = composeMessage(b);
+    const body = b.body !== undefined ? str(b.body, 5000) : d.body;
+    const subject = b.subject !== undefined ? str(b.subject, 200) : d.subject;
+    if (!body) throw bad('Het bericht is leeg');
+    if (!d.to) throw bad(d.channel === 'email' ? 'Van deze klant is geen e-mailadres bekend' : 'Van deze klant is geen mobiel nummer bekend');
+    const msg = queueMessage({ ...d, subject, body });
+    logEvent({
+      customer_id: d.customer_id, appointment_id: d.appointment_id, kind: d.kind === 'noshow' ? 'no_show' : 'whatsapp', actor,
+      text: `${KIND_LABEL[d.kind]}: bericht via ${chanNl(d.channel)} ${msg.status === 'pending' ? 'verstuurd' : 'klaargezet om zelf te versturen'}`,
+    });
+    return created(msg);
+  });
+
+  /**
+   * Uitloop: iedereen met een afspraak later op de dag (bij één medewerker of iedereen) een bericht.
+   * b: { date, staff_id (leeg = iedereen), from: 'HH:MM', minutes, body (sjabloon, optioneel), dry_run }
+   */
+  admin('POST', 'messages/delay', ({ b, actor }) => {
+    const n = now();
+    const date = b.date || n.date;
+    if (!isValidDate(date)) throw bad('Ongeldige datum');
+    const minutes = Number(b.minutes);
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 240) throw bad('Kies een uitloop van 5 tot 240 minuten');
+    const from = isTime(b.from) ? toMin(b.from) : (date === n.date ? n.minutes : 0);
+    const staffId = int(b.staff_id);
+    const tpl = b.body !== undefined && str(b.body, 2000) ? str(b.body, 2000) : getSettings(db).delay_template;
+    const rows = db.prepare(`${APPT_SELECT} WHERE a.date = ? AND a.status = 'booked' AND a.customer_id IS NOT NULL AND a.start_min >= ? ${staffId ? 'AND a.staff_id = ?' : ''} ORDER BY a.start_min`)
+      .all(...[date, from, ...(staffId ? [staffId] : [])]);
+    const list = rows.map((a) => {
+      const c = customerRow(a.customer_id);
+      const to = intlPhone(c.phone);
+      return {
+        appointment_id: a.id, customer_id: c.id, name: [c.first_name, c.last_name].filter(Boolean).join(' '), staff_name: a.staff_name,
+        time: toHHMM(a.start_min), new_time: toHHMM(Math.min(a.start_min + minutes, 1439)), to,
+        body: fillVars(tpl, msgVars(c, a, { minuten: minutes, nieuwe_tijd: toHHMM(Math.min(a.start_min + minutes, 1439)) })),
+      };
+    });
+    if (b.dry_run) return { minutes, auto: !!channels.whatsapp, list };
+    const chosen = Array.isArray(b.appointment_ids) ? list.filter((x) => b.appointment_ids.includes(x.appointment_id)) : list;
+    const out = tx(db, () => chosen.filter((x) => x.to).map((x) => {
+      const msg = queueMessage({ customer_id: x.customer_id, appointment_id: x.appointment_id, kind: 'delay', channel: 'whatsapp', to: x.to, body: x.body });
+      logEvent({ customer_id: x.customer_id, appointment_id: x.appointment_id, kind: 'whatsapp', actor, text: `Uitloop gemeld (${minutes} min later, rond ${x.new_time}) via WhatsApp${msg.status === 'pending' ? '' : ' (klaargezet)'}` });
+      return { ...msg, customer_name: x.name };
+    }));
+    return created({ messages: out, skipped: chosen.filter((x) => !x.to).map((x) => x.name) });
+  });
+
+  /**
+   * Herinneringen klaarzetten: e-mail X dagen en WhatsApp Y dagen voor de afspraak.
+   * Draait bij het openen van de agenda en op de server elke paar minuten. Elke afspraak krijgt
+   * per kanaal maar één herinnering; bij verplaatsen opnieuw.
+   */
+  function queueReminders() {
+    const s = getSettings(db);
+    const n = now();
+    let count = 0;
+    const kinds = [
+      ['email', s.reminder_email_enabled, s.reminder_email_days, 'reminded_email_at'],
+      ['whatsapp', s.reminder_wa_enabled, s.reminder_wa_days, 'reminded_wa_at'],
+    ];
+    for (const [ch, on, days, col] of kinds) {
+      if (!on) continue;
+      const auto = !!channels[ch];
+      if (!auto && !s.reminders_manual) continue;
+      const until = addDays(n.date, Math.max(0, Number(days) || 0));
+      const rows = db.prepare(`${APPT_SELECT} WHERE a.status = 'booked' AND a.customer_id IS NOT NULL AND a.${col} IS NULL
+        AND a.date <= ? AND (a.date > ? OR (a.date = ? AND a.start_min > ?)) ORDER BY a.date, a.start_min LIMIT 200`).all(until, n.date, n.date, n.minutes);
+      for (const a of rows) {
+        const c = customerRow(a.customer_id);
+        const to = addrFor(c, ch);
+        if (!to || c.blocked) { db.prepare(`UPDATE appointments SET ${col} = ? WHERE id = ?`).run('-', a.id); continue; }
+        // Net (vandaag) geboekt voor vandaag: geen herinnering nodig
+        if (a.date === n.date && String(a.created_at).slice(0, 10) === n.date) { db.prepare(`UPDATE appointments SET ${col} = ? WHERE id = ?`).run('-', a.id); continue; }
+        const vars = msgVars(c, a);
+        queueMessage({
+          customer_id: c.id, appointment_id: a.id, kind: 'reminder', channel: ch, to,
+          subject: ch === 'email' ? fillVars(s.reminder_email_subject, vars) : '',
+          body: fillVars(ch === 'email' ? s.reminder_email_template : s.whatsapp_template, vars),
+        });
+        db.prepare(`UPDATE appointments SET ${col} = ? WHERE id = ?`).run(stamp(), a.id);
+        count++;
+      }
+    }
+    return count;
+  }
+  admin('POST', 'messages/reminders', () => ({ queued: queueReminders() }));
+
+  // ---------- Mailing ----------
+  /**
+   * Klanten selecteren voor een mailing.
+   * f: { last: 'any'|'before'|'within'|'never', weeks, min_visits, no_upcoming, service_id }
+   */
+  function mailingSelect(f = {}) {
+    const n = now();
+    const weeks = Math.max(1, Math.min(520, Number(f.weeks) || 8));
+    const cutoff = addDays(n.date, -7 * weeks);
+    const minVisits = Math.max(0, Number(f.min_visits) || 0);
+    const svcId = int(f.service_id);
+    const rows = db.prepare(`SELECT c.id, c.first_name, c.last_name, c.email, c.no_mailing, c.blocked,
+        (SELECT MAX(date) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked' AND a.date <= ?) AS last_visit,
+        (SELECT COUNT(*) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked' AND a.date <= ?) AS visits,
+        (SELECT COUNT(*) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked' AND a.date > ?) AS upcoming
+        ${svcId ? ', (SELECT COUNT(*) FROM appointments a JOIN services s ON s.id = a.service_id WHERE a.customer_id = c.id AND a.status = \'booked\' AND (s.id = ? OR s.parent_id = ?)) AS had' : ''}
+      FROM customers c ORDER BY c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE`).all(...[n.date, n.date, n.date, ...(svcId ? [svcId, svcId] : [])]);
+    const out = rows.filter((c) => {
+      if (f.last === 'before' && !(c.last_visit && c.last_visit < cutoff)) return false;
+      if (f.last === 'within' && !(c.last_visit && c.last_visit >= cutoff)) return false;
+      if (f.last === 'never' && c.last_visit) return false;
+      if (c.visits < minVisits) return false;
+      if (f.no_upcoming && c.upcoming) return false;
+      if (svcId && !c.had) return false;
+      return true;
+    });
+    const ok = out.filter((c) => c.email && !c.no_mailing && !c.blocked);
+    return {
+      total: out.length, with_email: ok.length, without_email: out.filter((c) => !c.email).length,
+      opted_out: out.filter((c) => c.email && (c.no_mailing || c.blocked)).length, customers: ok,
+    };
+  }
+  admin('POST', 'mailing/preview', ({ b }) => {
+    const r = mailingSelect(b.filter || {});
+    return { ...r, customers: r.customers.slice(0, 500).map(({ id, first_name, last_name, email, last_visit, visits }) => ({ id, name: [first_name, last_name].filter(Boolean).join(' '), email, last_visit, visits })) };
+  });
+  admin('POST', 'mailing/send', ({ b, actor }) => {
+    const subject = str(b.subject, 200);
+    const body = str(b.body, 10000);
+    if (!subject || !body) throw bad('Vul een onderwerp en een tekst in');
+    const r = mailingSelect(b.filter || {});
+    if (!r.customers.length) throw bad('Er zijn geen klanten (met e-mailadres) in deze selectie');
+    if (r.customers.length > 2000) throw bad('Maximaal 2000 klanten per mailing');
+    const out = tx(db, () => r.customers.map((c) => {
+      const vars = msgVars(c, null);
+      const msg = queueMessage({ customer_id: c.id, kind: 'mailing', channel: 'email', to: c.email, subject: fillVars(subject, vars), body: fillVars(body, vars) });
+      logEvent({ customer_id: c.id, kind: 'customer_updated', actor, text: `Mailing "${subject}" ${msg.status === 'pending' ? 'verstuurd' : 'klaargezet'} per e-mail` });
+      return msg;
+    }));
+    return created({ queued: out.length, auto: !!channels.email, ids: out.map((m) => m.id) });
   });
 
   // =====================================================================
@@ -2034,6 +2306,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (r.method !== method) continue;
       if (r.admin && !ctx.admin) return { status: 401, body: { error: 'Niet ingelogd' } };
       reqBase = ctx.base || '';
+      if (reqBase && reqBase !== knownBase) {
+        knownBase = reqBase;
+        if (getSettings(db).site_url !== reqBase) setSettings(db, { site_url: reqBase });
+      }
       try {
         const out = r.fn({ q, b: body && typeof body === 'object' ? body : {}, m, actor: str(ctx.actor, 60) });
         return out instanceof Created ? { status: 201, body: out.body } : { status: 200, body: out };
@@ -2045,5 +2321,5 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { status: matchedPath ? 405 : 404, body: { error: 'Niet gevonden' } };
   }
 
-  return { handle };
+  return { handle, queueReminders };
 }

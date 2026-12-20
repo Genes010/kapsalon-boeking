@@ -55,6 +55,7 @@ function bindCustomers() {
   $('#cust-add').onclick = () => openCustomerForm({});
   $('#cust-import').onclick = () => $('#cust-file').click();
   $('#cust-imports').onclick = openCustomerImportHistory;
+  $('#cust-mailing').onclick = openMailing;
   $('#cust-file').onchange = (e) => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -71,7 +72,7 @@ function showCustomerList() {
 const CUST_PAGE = 100;
 const custRow = (c) => `<tr data-id="${c.id}">
         <td style="width:40px">${avatarHtml(c, 30)}</td>
-        <td><strong>${esc(fullName(c))}</strong>${c.no_shows ? ` <span class="tag noshow-tag">${c.no_shows} no-show</span>` : ''}</td>
+        <td><strong>${esc(fullName(c))}</strong>${c.blocked ? ' <span class="tag blocked-tag">zwarte lijst</span>' : ''}${c.no_shows ? ` <span class="tag noshow-tag">${c.no_shows} no-show</span>` : ''}</td>
         <td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td>${esc(c.city || '')}</td>
         <td style="text-align:right">${c.visits}</td><td>${c.last_visit ? dmyDate(c.last_visit) : ''}</td></tr>`;
 
@@ -152,11 +153,13 @@ function renderCustomerPage() {
   $('#cust-head').innerHTML = `
     <button class="cust-photo-btn" id="cust-photo-btn" title="Foto toevoegen of wijzigen">${avatarHtml(c, 56)}<span class="cam">📷</span></button>
     <div><h2>${esc(fullName(c))}</h2>
-      <div class="meta-line" style="margin:0">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</div></div>
+      <div class="meta-line" style="margin:0">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</div>
+      ${c.blocked ? `<div class="blocked-banner">🚫 Zwarte lijst${c.blocked_reason ? `: ${esc(c.blocked_reason)}` : ''} · kan niet online boeken <button class="linkish" id="cust-unblock">opheffen</button></div>` : ''}</div>
     <input type="file" id="cust-photo-file" accept="image/*" hidden>`;
   $('#cust-tabs').innerHTML = CUST_TABS.map(([k, l]) => `<button data-ctab="${k}" class="${k === CU.tab ? 'on' : ''}">${l}${count[k] ? ` <small>${count[k]}</small>` : ''}</button>`).join('');
   $$('#cust-tabs [data-ctab]').forEach((b) => (b.onclick = () => { CU.tab = b.dataset.ctab; renderCustomerPage(); }));
   $('#cust-photo-btn').onclick = () => $('#cust-photo-file').click();
+  if ($('#cust-unblock')) $('#cust-unblock').onclick = () => toggleBlocked(c);
   $('#cust-photo-file').onchange = async (e) => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -193,6 +196,7 @@ function resizePhoto(file, size) {
   });
 }
 
+const upcomingCount = (c) => c.appointments.filter((a) => a.status === 'booked' && a.date >= S.boot.today).length;
 const nextAppt = (c) => c.appointments.filter((a) => a.status === 'booked' && (a.date > S.boot.today || (a.date === S.boot.today))).sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start))[0];
 
 function renderCustOverview(body, c) {
@@ -210,7 +214,9 @@ function renderCustOverview(body, c) {
           ${wa && next ? `<button data-act="wa-remind">⏰ Herinnering via WhatsApp<small>${esc(longDate(next.date))} ${next.start}</small></button>` : ''}
           ${c.rebook_weeks && lastApptOf(c) ? `<button data-act="next">🔁 Volgende afspraak over ${weeksTxt(c.rebook_weeks)}<small>zelfde tijd en behandeling als ${dmyDate(lastApptOf(c).date)}</small></button>` : ''}
           ${lastApptOf(c) ? '<button data-act="repeat">🔁 Afspraken herhalen…</button>' : ''}
+          ${next ? `<button data-act="overview">📋 Afsprakenoverzicht sturen<small>${upcomingCount(c)} komende afspra${upcomingCount(c) === 1 ? 'ak' : 'ken'}</small></button>` : ''}
           <button data-act="recipe">🎨 Kleurrecept toevoegen</button>
+          <button data-act="block" class="${c.blocked ? '' : 'danger-act'}">${c.blocked ? '✅ Van de zwarte lijst halen' : '🚫 Op de zwarte lijst'}</button>
         </div>
         <div class="card cust-details">
           <h3>Details</h3>
@@ -262,6 +268,8 @@ function bindCustActions(body, c, next) {
     wa: () => openWhatsApp(c.id, c.phone, '', 'bericht'),
     'wa-remind': () => openWhatsApp(c.id, c.phone, reminderText(next, c.first_name), `afspraakherinnering ${dmyDate(next.date)} ${next.start}`, next.id),
     recipe: () => openRecipe(c, {}),
+    overview: () => openCompose({ kind: 'overview', customer_id: c.id }),
+    block: () => toggleBlocked(c),
     next: () => quickNextAppt(lastApptOf(c), c.rebook_weeks),
     repeat: () => openRepeat({ ...lastApptOf(c), rebook_weeks: c.rebook_weeks }),
     edit: () => { CU.tab = 'gegevens'; renderCustomerPage(); },
@@ -325,17 +333,24 @@ function renderCustDetails(body, c) {
     <div class="row2">
       <label><span>Geboortedatum</span><input name="birthday" type="date" value="${esc(c.birthday || '')}"></label>
       <label><span>Vaste tussenperiode (weken)</span><input name="rebook_weeks" type="number" min="1" max="52" value="${c.rebook_weeks || ''}" placeholder="bv. 6"></label></div>
+    <label class="radio"><input type="checkbox" name="no_mailing" ${c.no_mailing ? 'checked' : ''}> Geen mailings sturen (de klant wil geen nieuwsbrief of aanbiedingen)</label>
+    <label class="radio"><input type="checkbox" name="blocked" ${c.blocked ? 'checked' : ''}> Zwarte lijst: kan niet online boeken</label>
+    <label class="${c.blocked ? '' : 'hidden'}" id="cf-reason"><span>Reden zwarte lijst (alleen voor de salon)</span><input name="blocked_reason" value="${esc(c.blocked_reason || '')}"></label>
     <label><span>Foto</span></label>
     <div class="photo-row">${avatarHtml(c, 64)}<button type="button" class="btn small ghost" id="cf-photo">${c.photo ? 'Andere foto' : 'Foto kiezen'}</button>${c.photo ? '<button type="button" class="btn small ghost danger-ghost" id="cf-photo-del">Foto verwijderen</button>' : ''}</div>
     <div id="cust-msg"></div>
     <div class="actions"><button type="button" class="btn ghost danger-ghost" id="cust-del">Klant verwijderen</button><button class="btn">Opslaan</button></div>
   </form>`;
   $('#cf-photo').onclick = () => $('#cust-photo-file').click();
+  $('#cust-form').blocked.onchange = (e) => $('#cf-reason').classList.toggle('hidden', !e.target.checked);
   if ($('#cf-photo-del')) $('#cf-photo-del').onclick = async () => { await api(`/api/admin/customers/${c.id}`, { method: 'PUT', body: { photo: '' } }); showCustomer(c.id); };
   $('#cust-form').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api(`/api/admin/customers/${c.id}`, { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) });
+      const body = Object.fromEntries(new FormData(e.target));
+      body.no_mailing = e.target.no_mailing.checked;
+      body.blocked = e.target.blocked.checked;
+      await api(`/api/admin/customers/${c.id}`, { method: 'PUT', body });
       toast('Klant opgeslagen');
       showCustomer(c.id);
     } catch (err) { $('#cust-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }

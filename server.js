@@ -22,7 +22,7 @@ if (!password || !secret) {
 const db = openDb();
 const channels = channelsFromEnv();
 const app = createApp(db, { password, secret, channels });
-startNotifier(db);
+startNotifier(db, { before: app.locals.queueReminders });
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, () => {
   console.log(`Kapsalon draait op http://localhost:${port}`);

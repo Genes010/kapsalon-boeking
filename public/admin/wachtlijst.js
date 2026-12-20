@@ -5,6 +5,7 @@ const WL = { tab: 'list', counts: { waiting: 0, manual: 0 } };
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const PART_LABEL = { morning: 'Ochtend (tot 12:00)', afternoon: 'Middag (12:00–17:00)', evening: 'Avond (vanaf 17:00)' };
 const CHANNEL_LABEL = { email: 'E-mail', whatsapp: 'WhatsApp', both: 'E-mail en WhatsApp' };
+const MSG_KIND = { waitlist: 'Wachtlijst', reminder: 'Herinnering', noshow: 'No-show', delay: 'Uitloop', overview: 'Overzicht', mailing: 'Mailing' };
 const MSG_STATUS = { pending: 'wordt verstuurd', sent: 'verstuurd', failed: 'mislukt', manual: 'zelf versturen', skipped: 'overgeslagen' };
 
 function updateWlBadge(c) {
@@ -97,9 +98,11 @@ async function renderWlMessages(box) {
   box.innerHTML = `
     <div class="meta-line" style="margin-top:0">Automatisch versturen: e-mail <strong>${ch.email ? 'aan' : 'uit'}</strong>, WhatsApp <strong>${ch.whatsapp ? 'aan' : 'uit'}</strong>.
       ${ch.email && ch.whatsapp ? '' : 'Wat niet automatisch kan, staat hier klaar om zelf te versturen met één klik (zie README: berichten instellen).'}</div>
-    ${rows.length ? `<table class="tbl wl-msgs"><tr><th>Klant</th><th>Via</th><th>Bericht</th><th>Status</th><th></th></tr>
+    ${rows.some((m) => ['manual', 'failed'].includes(m.status)) ? '<div style="text-align:right;margin-bottom:.4rem"><button class="linkish" id="msg-skip-all">alles wat klaarstaat overslaan</button></div>' : ''}
+    ${rows.length ? `<table class="tbl wl-msgs"><tr><th>Klant</th><th>Soort</th><th>Via</th><th>Bericht</th><th>Status</th><th></th></tr>
       ${rows.map((m) => `<tr class="st-${m.status}">
         <td>${esc(m.customer_name || '')}<div class="meta-line">${dmyTime(m.created_at)}</div></td>
+        <td>${esc(MSG_KIND[m.kind] || m.kind)}</td>
         <td>${m.channel === 'email' ? 'E-mail' : 'WhatsApp'}<div class="meta-line">${esc(m.to_addr)}</div></td>
         <td class="wl-msg-body">${esc(m.body)}</td>
         <td><span class="pill ms-${m.status}">${MSG_STATUS[m.status] || m.status}</span>${m.error ? `<div class="meta-line neg">${esc(m.error)}</div>` : ''}${m.sent_at ? `<div class="meta-line">${dmyTime(m.sent_at)}</div>` : ''}</td>
@@ -110,13 +113,15 @@ async function renderWlMessages(box) {
       : '<div class="empty">Nog geen berichten.</div>'}`;
   const done = async (id, what) => { await api(`/api/admin/messages/${id}/${what}`, { method: 'POST' }); loadCalendar(true); renderWlTab(); };
   $$('[data-msg-send]', box).forEach((b) => (b.onclick = () => {
-    const m = rows.find((x) => x.id === Number(b.dataset.msgSend));
-    const url = m.channel === 'whatsapp'
-      ? `https://wa.me/${m.to_addr}?text=${encodeURIComponent(m.body)}`
-      : `mailto:${encodeURIComponent(m.to_addr)}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
-    window.open(url, '_blank', 'noopener');
-    done(m.id, 'sent');
+    sendManual(rows.find((x) => x.id === Number(b.dataset.msgSend))).then(() => { loadCalendar(true); renderWlTab(); });
   }));
+  if ($('#msg-skip-all')) $('#msg-skip-all').onclick = async () => {
+    const open = rows.filter((m) => ['manual', 'failed'].includes(m.status));
+    if (!confirm(`${open.length} bericht${open.length === 1 ? '' : 'en'} overslaan? Ze worden dan niet meer verstuurd.`)) return;
+    for (const m of open) await api(`/api/admin/messages/${m.id}/skip`, { method: 'POST' });
+    loadCalendar(true);
+    renderWlTab();
+  };
   $$('[data-msg-skip]', box).forEach((b) => (b.onclick = () => done(b.dataset.msgSkip, 'skip')));
   $$('[data-msg-retry]', box).forEach((b) => (b.onclick = () => done(b.dataset.msgRetry, 'retry')));
 }

@@ -55,6 +55,7 @@
           <button data-mode="day" class="on">Dag</button>
           <button data-mode="week">Week</button>
         </div>
+        <button class="btn small ghost" id="delay-btn" title="Klanten laten weten dat je uitloopt">⏱ Uitloop</button>
         <button class="btn small ghost" id="wl-btn" title="Klanten die wachten op een plek">Wachtlijst</button>
         <button class="btn small" id="new-appt">+ Afspraak</button>
       </div>
@@ -124,6 +125,7 @@
             <button class="btn small ghost" id="cust-import" title="Excel (.xlsx of .xls), CSV of pdf">Importeren</button>
             <button class="btn small ghost" id="cust-imports" title="Eerdere klantimports bekijken en terugdraaien">Imports</button>
             <input type="file" id="cust-file" accept=".xlsx,.xls,.csv,.txt,.pdf" hidden>
+            <button class="btn small ghost" id="cust-mailing" title="Een e-mail sturen aan een selectie van klanten">✉ Mailing</button>
             <button class="btn small" id="cust-add">+ Klant</button>
           </div>
           <div id="cust-last-import"></div>
@@ -203,8 +205,39 @@
             <label><span>Wisselgeld per dag (€)</span><input name="cash_float" inputmode="decimal"></label>
           </div>
           <label><span>Tekst onderaan de bon</span><input name="receipt_footer"></label>
-          <label><span>WhatsApp-herinnering</span><textarea name="whatsapp_template" rows="3"></textarea></label>
-          <p class="meta-line" style="margin-top:-.4rem">Tekst die klaarstaat als je op <em>WhatsApp</em> klikt bij een afspraak. Je kunt gebruiken: {voornaam} {naam} {datum} {tijd} {behandeling} {medewerker} {salon}. Je verstuurt het bericht zelf in WhatsApp.</p>
+          <h2 style="margin-top:1.5rem">Berichten aan klanten</h2>
+          <p class="meta-line" id="msg-channels" style="margin-top:0"></p>
+          <details class="tpl-help"><summary>Welke woorden tussen { } kan ik gebruiken?</summary>
+            <p class="meta-line">{voornaam} {achternaam} {naam} · {datum} {tijd} {behandeling} {medewerker} · {salon} {telefoon} · {link} (afspraak bekijken of annuleren) · {boeken} (de boekingspagina).
+            Bij uitloop ook {minuten} en {nieuwe_tijd}; bij het afsprakenoverzicht {afspraken} (de lijst) en {aantal}.</p></details>
+          <h3>Herinnering per e-mail</h3>
+          <div class="row-inline">
+            <label class="radio"><input type="checkbox" name="reminder_email_enabled"> Automatisch een herinnering mailen</label>
+            <label class="inline-num"><input name="reminder_email_days" type="number" min="1" max="14"> dag(en) voor de afspraak</label>
+          </div>
+          <label><span>Onderwerp</span><input name="reminder_email_subject"></label>
+          <label><span>Bericht</span><textarea name="reminder_email_template" rows="5"></textarea></label>
+          <h3>Herinnering via WhatsApp</h3>
+          <div class="row-inline">
+            <label class="radio"><input type="checkbox" name="reminder_wa_enabled"> Automatisch een WhatsApp-herinnering</label>
+            <label class="inline-num"><input name="reminder_wa_days" type="number" min="1" max="14"> dag(en) voor de afspraak</label>
+          </div>
+          <label><span>Bericht</span><textarea name="whatsapp_template" rows="3"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Deze tekst staat ook klaar als je bij een afspraak of klant op <em>Herinnering via WhatsApp</em> klikt.</p>
+          <label class="radio"><input type="checkbox" name="reminders_manual"> Herinneringen die niet automatisch verstuurd kunnen worden klaarzetten om zelf te versturen (Agenda → Berichten)</label>
+          <h3>No-show</h3>
+          <label><span>Onderwerp</span><input name="noshow_subject"></label>
+          <label><span>Bericht</span><textarea name="noshow_template" rows="5"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Deze mail kun je sturen als je een afspraak op no-show zet. Je ziet hem eerst en kunt hem dan nog aanpassen.</p>
+          <h3>Uitloop</h3>
+          <label><span>WhatsApp-bericht</span><textarea name="delay_template" rows="3"></textarea></label>
+          <h3>Afsprakenoverzicht</h3>
+          <label><span>Onderwerp</span><input name="overview_subject"></label>
+          <label><span>Bericht</span><textarea name="overview_template" rows="5"></textarea></label>
+          <h3>Mailing</h3>
+          <label><span>Onderwerp</span><input name="mailing_subject"></label>
+          <label><span>Bericht</span><textarea name="mailing_template" rows="5"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Standaardtekst voor een mailing vanuit Klanten → Mailing. Je kunt hem per mailing nog aanpassen.</p>
           <h2 style="margin-top:1.5rem">Wachtlijst</h2>
           <label class="radio"><input type="checkbox" name="waitlist_enabled"> Klanten kunnen zich online op de wachtlijst zetten als er geen geschikte tijd is</label>
           <label class="radio"><input type="checkbox" name="waitlist_auto"> Automatisch een bericht sturen als er een passende plek vrijkomt</label>
@@ -244,6 +277,7 @@
   <script src="klant.js"></script>
   <script src="herhalen.js"></script>
   <script src="wachtlijst.js"></script>
+  <script src="berichten.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>
   <script src="admin.js"></script>
 </body>

@@ -70,10 +70,15 @@ export async function sendPending(db, { env = process.env, fetchFn = fetch, tran
 /** Elke 20 seconden kijken of er iets te versturen is */
 export function startNotifier(db, opts = {}) {
   let busy = false;
+  let lastBefore = 0;
   const tick = async () => {
     if (busy) return;
     busy = true;
-    try { await sendPending(db, opts); } catch (e) { console.error(e); } finally { busy = false; }
+    try {
+      // Herinneringen klaarzetten (hooguit eens per 5 minuten), daarna alles versturen wat klaarstaat
+      if (opts.before && Date.now() - lastBefore > 5 * 60_000) { lastBefore = Date.now(); opts.before(); }
+      await sendPending(db, opts);
+    } catch (e) { console.error(e); } finally { busy = false; }
   };
   const t = setInterval(tick, opts.intervalMs || 20_000);
   t.unref?.();

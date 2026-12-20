@@ -12,6 +12,22 @@ export const DEFAULT_SETTINGS = {
   waitlist_auto: true,     // bericht sturen zodra een passende plek vrijkomt
   waitlist_subject: 'Er is een plek vrij bij {salon}',
   waitlist_template: 'Hoi {voornaam}, er is een plek vrijgekomen bij {salon} voor {behandeling} op {datum} ({tijden}). Wie het eerst boekt, krijgt de plek. Boeken kan hier: {link}',
+  // Berichten aan klanten. Te gebruiken: {voornaam} {naam} {datum} {tijd} {behandeling} {medewerker} {salon} {telefoon} {link} {boeken}
+  site_url: '', // adres van de site, voor links in berichten (wordt vanzelf onthouden)
+  noshow_subject: 'We hebben je gemist bij {salon}',
+  noshow_template: 'Hoi {voornaam},\n\nWe hadden je verwacht op {datum} om {tijd} voor {behandeling}, maar je was er helaas niet. Jammer! Wil je een nieuwe afspraak maken? Dat kan via {boeken} of bel ons op {telefoon}.\n\nGroet,\n{salon}',
+  reminders_manual: true, // herinneringen klaarzetten om zelf te sturen als automatisch versturen niet is ingesteld
+  reminder_email_enabled: true,
+  reminder_email_days: 2,
+  reminder_email_subject: 'Herinnering: je afspraak bij {salon} op {datum}',
+  reminder_email_template: 'Hoi {voornaam},\n\nEen herinnering aan je afspraak bij {salon}:\n{datum} om {tijd}, {behandeling} bij {medewerker}.\n\nKun je niet? Bekijk of annuleer je afspraak hier: {link}\n\nTot dan!\n{salon}',
+  reminder_wa_enabled: true,
+  reminder_wa_days: 1,
+  delay_template: 'Hoi {voornaam}, het loopt vandaag helaas wat uit bij {salon}. Je afspraak van {tijd} begint ongeveer {minuten} minuten later, rond {nieuwe_tijd}. Je mag dus gerust wat later komen. Sorry voor het wachten!',
+  overview_subject: 'Je afspraken bij {salon}',
+  overview_template: 'Hoi {voornaam},\n\nHierbij een overzicht van je afspraken bij {salon}:\n{afspraken}\n\nKun je een keer niet? Laat het ons op tijd weten.\n\nGroet,\n{salon}',
+  mailing_subject: 'Tijd voor een nieuwe afspraak bij {salon}?',
+  mailing_template: 'Hoi {voornaam},\n\nHet is alweer even geleden dat je bij ons was. Zin om je haar weer te laten doen? Je maakt makkelijk een afspraak via {boeken}.\n\nGroet,\n{salon}',
   cash_float_cents: 10000,  // standaard wisselgeld in de kassa: € 100
   slot_step_min: 15,
   min_notice_min: 120,     // minimaal 2 uur van tevoren online boeken

@@ -16,6 +16,7 @@ export function createApp(db, { password, secret, now = () => nowLocal(), stamp 
   const app = express();
   const auth = createAuth({ password, secret });
   const api = createApi(db, { now, stamp, channels });
+  app.locals.queueReminders = api.queueReminders;
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);

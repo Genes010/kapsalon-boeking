@@ -317,6 +317,14 @@ export function migrate(db) {
   // name van een variatie = "<naam groep> · <variant_name>" (blijft bij hernoemen bijgewerkt).
   addColumn(db, 'services', 'parent_id', 'INTEGER REFERENCES services(id)');
   addColumn(db, 'services', 'variant_name', "TEXT NOT NULL DEFAULT ''");
+  // Zwarte lijst: geen online afspraken of wachtlijst meer
+  addColumn(db, 'customers', 'blocked', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'customers', 'blocked_reason', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'customers', 'no_mailing', 'INTEGER NOT NULL DEFAULT 0'); // wil geen mailings
+  // Berichten bij een afspraak en verstuurde herinneringen
+  addColumn(db, 'messages', 'appointment_id', 'INTEGER');
+  addColumn(db, 'appointments', 'reminded_email_at', 'TEXT');
+  addColumn(db, 'appointments', 'reminded_wa_at', 'TEXT');
   addColumn(db, 'customers', 'rebook_weeks', 'INTEGER');
   seedIfEmpty(db);
   backfillCustomerHistory(db);

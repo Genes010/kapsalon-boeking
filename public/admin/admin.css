@@ -434,3 +434,30 @@ label.radio input[type=radio], label.radio input[type=checkbox] { width: auto; m
 .var-row { display: flex; gap: .7rem; align-items: center; text-align: left; width: 100%; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
 .var-row:hover { border-color: var(--accent); }
 .var-row.inactive { opacity: .6; }
+
+/* Klant kiezen: scrollbare lijst */
+.suggest.cust-browse { max-height: 260px; }
+.cust-count-line { margin: -.4rem 0 .3rem; }
+.tag.blocked-tag { background: #2b2420; color: #fff; }
+
+/* Berichten, mailing, zwarte lijst */
+.blocked-banner { margin-top: .35rem; display: inline-block; background: #2b2420; color: #fff; padding: .2rem .6rem; border-radius: 6px; font-size: .85rem; }
+.blocked-banner .linkish { color: #fff; text-decoration: underline; }
+.blocked-warn { margin: .5rem 0 0; }
+.cust-actions button.danger-act { color: var(--err); }
+.tpl-help { margin: 0 0 .8rem; }
+.tpl-help summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+#settings-form h3 { margin: 1.1rem 0 .5rem; font-size: 1rem; }
+.row-inline { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: .6rem; }
+.row-inline .radio { margin: 0; }
+.inline-num { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: .9rem; }
+.inline-num input { width: 4.2rem; }
+#dl-mins input { margin: 0; padding: .3rem .4rem; }
+.dl-tbl td, .dl-tbl th { vertical-align: middle; }
+.ml-preview { border: 1px solid var(--line); border-radius: 10px; padding: .7rem .9rem; margin: .2rem 0 .6rem; }
+.ml-count { display: flex; gap: .7rem; align-items: baseline; flex-wrap: wrap; }
+.ml-count strong { font-size: 1.3rem; }
+.ml-list { max-height: 200px; overflow: auto; margin-top: .5rem; }
+.ml-list > div { display: flex; justify-content: space-between; gap: 1rem; padding: .25rem 0; border-top: 1px solid var(--line); font-size: .9rem; }
+.ml-list .meta-line { margin: 0; }
+.ml-actions { flex-wrap: wrap; gap: .5rem; }
