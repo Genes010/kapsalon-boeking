@@ -2,7 +2,7 @@
 
 Website voor een kapsalon met twee delen:
 
-- **Boekingspagina voor klanten** (`/`): kies een behandeling, een medewerker (of "geen voorkeur"), een dag en tijd, vul je gegevens in en klaar. De klant krijgt een eigen link (`/afspraak/...`) om de afspraak te bekijken of te annuleren.
+- **Boekingspagina voor klanten** (`/`): kies een behandeling, een medewerker (of "geen voorkeur"), een dag en tijd, vul je gegevens in en klaar. De klant krijgt een eigen link (`/afspraak/...`) om de afspraak te bekijken, te verzetten of te annuleren.
 - **Agenda voor de salon** (`/admin`): dag- en weekoverzicht per medewerker, zoals in Salonized. Klik in een leeg vak om een afspraak in te plannen, sleep een afspraak naar een andere tijd of medewerker, en klik erop om hem te wijzigen of te annuleren. Verder: klantenbestand (zie hieronder), behandelingen (duur en prijs), medewerkers (naam en kleur) en instellingen (openingstijden en regels voor online boeken).
 
 - **Kassa** (`/admin` → Kassa): afrekenen vanuit een afspraak of los, met behandelingen, producten, cadeaubonnen en vrije regels. Korting per regel of op de hele bon, als bedrag of als percentage (typ bij een regel bv. `10%`, of kies bij de bon 5–25%). Betalen met pin, contant (met wisselgeld) of cadeaubon, ook gecombineerd. Pinnen gebeurt op je eigen pinautomaat; de kassa registreert alleen dat er gepind is.
@@ -92,6 +92,10 @@ Website voor een kapsalon met twee delen:
 Btw-tarieven staan standaard op 9% voor behandelingen (kappersdiensten) en 21% voor producten. Dat is per behandeling en per product aan te passen. Laat je boekhouder dit even nakijken.
 
 Online boekingen en afspraken van de salon zitten in dezelfde agenda, dus een tijd die de salon vult is online niet meer te boeken. Een afspraak zonder klant werkt als blokkade (eenmalig); voor een vaste pauze gebruik je een *terugkerende pauze* (in het rooster).
+
+- **Mijn afspraken** (`/mijn-afspraken.html`, link bovenaan de boekingspagina): de klant ziet alle komende afspraken en de laatste 5 eerdere, en kan ze zelf **verzetten** (andere dag/tijd, standaard bij dezelfde medewerker) of **annuleren**. Dat kan tot **48 uur** van tevoren (instelbaar bij *Instellingen → Online boeken*); daarna staat er dat de klant moet bellen, met het telefoonnummer. Inloggen gaat zonder wachtwoord: de klant vult het e-mailadres in en krijgt een persoonlijke link per mail (max. 3 per uur). Die link staat ook in de **bevestigingsmail** na het boeken (`{mijn_afspraken}`). Om veiligheidsredenen gaat de link alleen per mail; de pagina laat nooit zien of een e-mailadres bekend is. In de demo (geen mail) wordt de link direct getoond.
+- **Bevestigingsmail**: na online boeken automatisch (als SMTP is ingesteld, *Instellingen → Berichten → Bevestiging per e-mail*). In de agenda zet je bij een nieuwe afspraak het vinkje *Bevestiging mailen*.
+- **Afspraak verplaatst**: sleep je een afspraak in de agenda naar een andere dag/tijd (of wijzig je die in het venster), dan vraagt de site of de klant een bericht krijgt. Je ziet eerst de mail (was/nu, nieuwe datum en tijd, link naar Mijn afspraken), kunt hem aanpassen en hij gaat pas weg als je op *Versturen* klikt. Zonder SMTP open je hem in je mailprogramma of via WhatsApp.
 
 ## Starten
 

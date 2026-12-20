@@ -394,6 +394,7 @@ export function migrate(db) {
   addColumn(db, 'products', 'pack_amount', 'INTEGER NOT NULL DEFAULT 0'); // inhoud per tube/fles
   addColumn(db, 'products', 'unit', "TEXT NOT NULL DEFAULT 'g'");
   // Kleurrecept: verf in vaste notering (mix), gelezen regels (JSON) en of het al van de voorraad is
+  addColumn(db, 'customers', 'portal_token', 'TEXT'); // link naar Mijn afspraken
   addColumn(db, 'color_recipes', 'mix', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'color_recipes', 'mix_lines', "TEXT NOT NULL DEFAULT '[]'");
   addColumn(db, 'color_recipes', 'deducted_sale_id', 'INTEGER');

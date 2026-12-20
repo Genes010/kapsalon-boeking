@@ -66,8 +66,14 @@ test('validatie van klantgegevens', async () => {
   assert.equal(r.status, 400);
 });
 
-test('klant kan via token bekijken en annuleren', async () => {
-  const a = await call('POST', '/api/bookings', booking({ time: '14:00' }));
+test('klant kan via token bekijken en annuleren (tot 48 uur van tevoren)', async () => {
+  // Morgen: te laat om zelf te annuleren
+  const late = await call('POST', '/api/bookings', booking({ time: '15:00' }));
+  const lv = await call('GET', `/api/bookings/${late.body.token}`);
+  assert.equal(lv.body.can_cancel, false);
+  assert.match(lv.body.why_not, /48 uur/);
+  assert.equal((await call('POST', `/api/bookings/${late.body.token}/cancel`)).status, 400);
+  const a = await call('POST', '/api/bookings', booking({ date: '2026-12-29', time: '14:00' }));
   const t = a.body.token;
   const v = await call('GET', `/api/bookings/${t}`);
   assert.equal(v.body.can_cancel, true);

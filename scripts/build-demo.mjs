@@ -21,7 +21,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) fs.copyFileSync(path.join(sqlj
 
 // Demo-scripts vóór common.js invoegen in elke pagina
 let pages = 0;
-for (const rel of ['index.html', 'afspraak.html', 'wachtlijst.html', 'betalen.html', 'factuur.html', 'admin/index.html', 'admin/bon.html']) {
+for (const rel of ['index.html', 'afspraak.html', 'mijn-afspraken.html', 'wachtlijst.html', 'betalen.html', 'factuur.html', 'admin/index.html', 'admin/bon.html']) {
   const file = path.join(out, rel);
   const up = rel.includes('/') ? '../' : '';
   const html = fs.readFileSync(file, 'utf8');

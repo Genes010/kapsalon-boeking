@@ -182,3 +182,19 @@ label.check:has(input:checked) { border-color: var(--accent); background: var(--
 [data-theme="dark"] .btn:not(.ghost):not(.danger) { box-shadow: 0 2px 10px rgba(238, 95, 134, .3); }
 [data-theme="dark"] .site-header, [data-theme="dark"] .topbar { background: linear-gradient(90deg, #0a1024, #1a1440 60%, #2a1640); }
 :root[data-theme="dark"] { background: var(--bg); }
+
+/* Mijn afspraken en verzetten */
+.appt-card { margin-bottom: 1rem; }
+.appt-when { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .6rem; font-size: 1.1rem; }
+.appt-when strong::first-letter { text-transform: uppercase; }
+.danger-text { color: var(--err) !important; border-color: var(--err) !important; }
+.past-list { padding-left: 1.1rem; color: var(--muted); }
+.past-list li::first-letter { text-transform: uppercase; }
+.resched { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.resched h3 { margin: 0 0 .3rem; }
+.seg-choice { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: .5rem 0 1rem; }
+.seg-choice label { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+.seg-choice input { width: auto; margin: 0; }
+p.small, .small { font-size: .9rem; }
+.site-header .my-link { margin-left: auto; align-self: center; color: inherit; font-size: .95rem; }
+.site-header .my-link + .theme-toggle { margin-left: .5rem; }

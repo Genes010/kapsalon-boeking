@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Mijn afspraken</title>
+  <link rel="stylesheet" href="style.css">
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t})()</script>
+</head>
+<body>
+  <header class="site-header"><div class="wrap"><h1 id="salon-name">Mijn afspraken</h1><div class="meta" id="salon-meta"></div><button class="theme-toggle" data-theme-toggle></button></div></header>
+  <main class="wrap" style="padding-top:1.5rem">
+    <div id="box"><div class="card"><div class="empty">Laden…</div></div></div>
+  </main>
+  <script src="common.js"></script>
+  <script src="verzetten.js"></script>
+  <script>
+    const KEY = 'kapsalon-portal';
+    const fromUrl = new URLSearchParams(location.search).get('k');
+    let key = fromUrl || '';
+    try {
+      if (fromUrl) localStorage.setItem(KEY, fromUrl);
+      else key = localStorage.getItem(KEY) || '';
+    } catch { /* privé-modus */ }
+    // De persoonlijke link niet in de adresbalk laten staan
+    if (fromUrl) history.replaceState(null, '', location.pathname);
+    let info = null;
+    let flash = '';
+
+    function loginForm(note = '') {
+      $('#box').innerHTML = `<section class="card" style="max-width:520px">
+        <h2>Mijn afspraken</h2>
+        <p class="lead">Vul het e-mailadres in waarmee je bij ons bekend bent. Je krijgt een mail met een persoonlijke link naar je afspraken. Daar kun je ze bekijken, verzetten of annuleren.</p>
+        ${note}
+        <form id="login" novalidate><label><span>E-mailadres</span><input name="email" type="email" autocomplete="email" required></label>
+          <div id="lmsg"></div>
+          <div class="actions"><a href="./">Afspraak maken</a><button class="btn">Stuur mij de link</button></div></form>
+      </section>`;
+      $('#login').onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = $('#login .btn');
+        btn.disabled = true;
+        try {
+          const r = await api('/api/portal/login', { method: 'POST', body: { email: e.target.email.value } });
+          if (r.demo) {
+            $('#lmsg').innerHTML = r.found
+              ? `<div class="msg info"><strong>Demo:</strong> normaal krijg je nu een mail. Hier de link meteen: <a href="${esc(r.portal_url)}">naar mijn afspraken</a></div>`
+              : '<div class="msg err">Demo: dit e-mailadres is niet bekend. Maak eerst een afspraak met dit adres.</div>';
+          } else if (r.no_email) {
+            $('#lmsg').innerHTML = `<div class="msg err">We kunnen op dit moment geen e-mail sturen. Bel ons${r.phone ? ` op ${esc(r.phone)}` : ''}, dan helpen we je verder.</div>`;
+          } else {
+            $('#lmsg').innerHTML = '<div class="msg ok">Als dit e-mailadres bij ons bekend is, ontvang je binnen een paar minuten een mail met de link. Kijk ook even in je spam.</div>';
+          }
+        } catch (err) { $('#lmsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+        btn.disabled = false;
+      };
+    }
+
+    async function load() {
+      info = info || await api('/api/info');
+      setSalonHeader(info);
+      if (!key) return loginForm();
+      let r;
+      try { r = await api(`/api/portal/${encodeURIComponent(key)}`); } catch (e) {
+        if (e.status === 404) { try { localStorage.removeItem(KEY); } catch { /* */ } key = ''; return loginForm(`<div class="msg err">${esc(e.message)}</div>`); }
+        throw e;
+      }
+      const card = (a, i) => `<section class="card appt-card" data-i="${i}">
+        <div class="appt-when"><strong>${longDate(a.date)}</strong><span>${a.start} – ${a.end}</span></div>
+        <div class="summary"><dl>
+          <dt>Behandeling</dt><dd>${esc(a.service_name || '-')}</dd>
+          <dt>Bij</dt><dd>${esc(a.staff_name)}</dd>
+          ${a.price_cents != null ? `<dt>Prijs</dt><dd>${euro(a.price_cents)}</dd>` : ''}
+          ${a.deposit_status === 'paid' ? `<dt>Aanbetaling</dt><dd>✓ ${euro(a.deposit_cents)} betaald</dd>` : ''}
+        </dl></div>
+        ${a.deposit_status === 'open' && a.pay_token ? `<div class="msg info">Nog te betalen: aanbetaling ${euro(a.deposit_cents)}. <a href="betalen.html?t=${encodeURIComponent(a.pay_token)}">Nu betalen</a></div>` : ''}
+        <div data-msg></div>
+        ${a.can_change || a.can_cancel ? `<div class="actions">
+            ${a.can_cancel ? '<button class="btn ghost danger-text" data-act="cancel">Annuleren</button>' : '<span></span>'}
+            ${a.can_change ? '<button class="btn" data-act="move">Verzetten</button>' : ''}</div>`
+          : a.why_not ? `<p class="muted small">${esc(a.why_not)}</p>` : ''}
+        <div data-resched></div>
+      </section>`;
+      $('#box').innerHTML = `
+        <h2 style="margin-top:0">Hoi ${esc(r.first_name)}, je afspraken</h2>
+        ${flash}
+        ${r.upcoming.length ? r.upcoming.map(card).join('') : '<section class="card"><p class="empty">Je hebt op dit moment geen afspraken gepland.</p></section>'}
+        <p class="muted small">Verzetten en annuleren kan online tot ${r.cancel_hours} uur van tevoren${r.phone ? `; daarna graag even bellen: ${esc(r.phone)}` : ''}.</p>
+        <div class="actions" style="justify-content:flex-start"><a class="btn" href="./">+ Nieuwe afspraak maken</a></div>
+        ${r.past.length ? `<h3>Eerder</h3><ul class="past-list">${r.past.map((p) => `<li>${longDate(p.date)} · ${esc(p.service_name || 'afspraak')}${p.staff_name ? ` bij ${esc(p.staff_name)}` : ''}</li>`).join('')}</ul>` : ''}
+        <p class="small" style="margin-top:2rem"><button class="linkish" id="logout">Uitloggen op dit apparaat</button></p>`;
+      flash = '';
+      $$('.appt-card').forEach((el) => {
+        const a = r.upcoming[Number(el.dataset.i)];
+        const msg = (t, cls = 'err') => { $('[data-msg]', el).innerHTML = `<div class="msg ${cls}">${esc(t)}</div>`; };
+        $('[data-act="cancel"]', el)?.addEventListener('click', async () => {
+          if (!confirm(`Je afspraak op ${longDate(a.date)} om ${a.start} annuleren?`)) return;
+          try {
+            await api(`/api/bookings/${encodeURIComponent(a.token)}/cancel`, { method: 'POST' });
+            flash = `<div class="msg ok">Je afspraak van ${longDate(a.date)} om ${a.start} is geannuleerd.</div>`;
+            load();
+          } catch (e) { msg(e.message); }
+        });
+        $('[data-act="move"]', el)?.addEventListener('click', () => {
+          openReschedule($('[data-resched]', el), a, info, (res) => {
+            flash = `<div class="msg ok">Verzet! Je afspraak is nu op ${longDate(res.appointment.date)} om ${res.appointment.start} bij ${esc(res.appointment.staff_name)}.</div>`;
+            load();
+          });
+        });
+      });
+      $('#logout').onclick = () => { try { localStorage.removeItem(KEY); } catch { /* */ } key = ''; loginForm('<div class="msg ok">Je bent uitgelogd op dit apparaat.</div>'); };
+    }
+    load().catch((e) => { $('#box').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; });
+  </script>
+</body>
+</html>

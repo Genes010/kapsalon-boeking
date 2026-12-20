@@ -462,6 +462,7 @@ function startDrag(e, el, cols, lo, stepMin) {
     try {
       await saveWithOverlap((allow) => api(`/api/admin/appointments/${a.id}`, { method: 'PUT', body: { ...patch, allow_overlap: allow } }));
       toast(`Verplaatst naar ${patch.start}${c.staff && c.staff.id !== a.staff_id ? ` bij ${c.staff.name}` : ''}`);
+      askMovedMessage(a, patch);
     } catch (err) {
       if (err.message !== 'cancelled') toast(err.message);
     }
@@ -519,6 +520,7 @@ function openAppt(a) {
       </div>
       <div class="meta-line hidden" id="appt-gap-info" style="margin:-.4rem 0 .9rem"></div>
       <label><span>Notitie</span><textarea name="notes" rows="3">${esc(a.notes || '')}</textarea></label>
+      ${isNew && S.boot.channels?.email && S.boot.settings.confirm_email_enabled !== false ? '<label class="radio"><input type="checkbox" name="send_confirm" checked> Bevestiging mailen (met de link naar Mijn afspraken), als de klant een e-mailadres heeft</label>' : ''}
       <div id="appt-msg"></div>
       <div class="actions">
         ${isNew || a.sale_id ? '<span></span>' : '<button type="button" class="btn ghost" id="appt-cancel" style="color:var(--err);border-color:var(--err)">Afspraak annuleren</button>'}
@@ -634,6 +636,7 @@ function openAppt(a) {
       gap_min: f.has_gap.checked ? Number(f.gap_min.value) || 0 : 0,
     };
     if (a.waitlist_id) body.waitlist_id = a.waitlist_id;
+    if (f.send_confirm?.checked) body.send_confirm = true;
     if (customer) body.customer_id = customer.id;
     else if (newCustomer) {
       body.customer = {
@@ -651,6 +654,7 @@ function openAppt(a) {
         }));
       closeModal();
       toast(isNew ? 'Afspraak ingepland' : 'Afspraak opgeslagen');
+      if (!isNew) askMovedMessage(a, saved);
       if (S.tab === 'agenda') {
         if (saved.date !== S.date && S.mode === 'day') { S.date = saved.date; syncToolbar(); }
         loadCalendar();
@@ -1071,7 +1075,7 @@ function openStaff(s) {
 function renderSettings() {
   const s = S.boot.settings;
   const f = $('#settings-form');
-  for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead', 'kvk_number', 'vat_number', 'receipt_footer', ...MSG_TEXT_KEYS]) f[k].value = s[k] ?? '';
+  for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead', 'cancel_hours', 'kvk_number', 'vat_number', 'receipt_footer', ...MSG_TEXT_KEYS]) f[k].value = s[k] ?? '';
   for (const k of MSG_BOOL_KEYS) f[k].checked = !!s[k];
   const chs = S.boot.channels || {};
   $('#msg-channels').innerHTML = `Automatisch versturen: e-mail <strong>${chs.email ? 'ingesteld' : 'niet ingesteld'}</strong>, WhatsApp <strong>${chs.whatsapp ? 'ingesteld' : 'niet ingesteld'}</strong>. ${chs.email && chs.whatsapp ? '' : 'Wat niet ingesteld is, zet de site klaar onder Agenda → Wachtlijst → Berichten; daar verstuur je het met één klik zelf.'}`;
@@ -1102,8 +1106,9 @@ function renderSettings() {
 }
 
 const MSG_TEXT_KEYS = ['whatsapp_template', 'reminder_email_days', 'reminder_email_subject', 'reminder_email_template', 'reminder_wa_days',
-  'noshow_subject', 'noshow_template', 'delay_template', 'overview_subject', 'overview_template', 'mailing_subject', 'mailing_template'];
-const MSG_BOOL_KEYS = ['reminder_email_enabled', 'reminder_wa_enabled', 'reminders_manual'];
+  'noshow_subject', 'noshow_template', 'delay_template', 'overview_subject', 'overview_template', 'mailing_subject', 'mailing_template',
+  'confirm_subject', 'confirm_template', 'portal_subject', 'portal_template', 'moved_subject', 'moved_template'];
+const MSG_BOOL_KEYS = ['reminder_email_enabled', 'reminder_wa_enabled', 'reminders_manual', 'confirm_email_enabled'];
 
 async function saveSettings(e) {
   e.preventDefault();
@@ -1118,7 +1123,7 @@ async function saveSettings(e) {
       body: {
         salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value,
         slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value), agenda_color: f.agenda_color.value,
-        max_days_ahead: Number(f.max_days_ahead.value), opening_hours,
+        max_days_ahead: Number(f.max_days_ahead.value), cancel_hours: Number(f.cancel_hours.value), opening_hours,
         kvk_number: f.kvk_number.value, vat_number: f.vat_number.value, receipt_footer: f.receipt_footer.value,
         ...Object.fromEntries(MSG_TEXT_KEYS.map((k) => [k, /_days$/.test(k) ? Number(f[k].value) : f[k].value])),
         ...Object.fromEntries(MSG_BOOL_KEYS.map((k) => [k, f[k].checked])),

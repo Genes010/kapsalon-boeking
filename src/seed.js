@@ -49,6 +49,14 @@ export const DEFAULT_SETTINGS = {
   cash_float_cents: 10000,  // standaard wisselgeld in de kassa: € 100
   slot_step_min: 15,
   agenda_color: 'service', // kleur van afspraken in de agenda: 'service' (behandeling) of 'staff' (medewerker)
+  cancel_hours: 48,        // klanten kunnen tot zoveel uur van tevoren zelf annuleren of verzetten
+  confirm_email_enabled: true,
+  confirm_subject: 'Je afspraak bij {salon} op {datum}',
+  confirm_template: 'Hoi {voornaam},\n\nBedankt! Je afspraak bij {salon} staat vast:\n{datum} om {tijd}, {behandeling} bij {medewerker}.\n\nJe afspraken bekijken, verzetten of annuleren doe je via Mijn afspraken:\n{mijn_afspraken}\n\nAnnuleren of verzetten kan tot {annuleren_uren} uur van tevoren. Daarna graag even bellen: {telefoon}.\n\nTot dan!\n{salon}',
+  moved_subject: 'Je afspraak bij {salon} is verplaatst',
+  moved_template: 'Hoi {voornaam},\n\nJe afspraak bij {salon} is verplaatst.\nWas: {oude_datum} om {oude_tijd}\nNu: {datum} om {tijd}, {behandeling} bij {medewerker}.\n\nKomt dit niet uit? Bekijk, verzet of annuleer je afspraak via Mijn afspraken:\n{mijn_afspraken}\n\nOf bel ons: {telefoon}.\n\nGroet,\n{salon}',
+  portal_subject: 'Je link naar Mijn afspraken bij {salon}',
+  portal_template: 'Hoi {voornaam},\n\nMet deze link zie je je afspraken bij {salon} en kun je ze verzetten of annuleren:\n{mijn_afspraken}\n\nBewaar deze mail, dan heb je de link altijd bij de hand.\n\nGroet,\n{salon}',
   min_notice_min: 120,     // minimaal 2 uur van tevoren online boeken
   max_days_ahead: 60,
   // 0 = zondag ... 6 = zaterdag. null = gesloten

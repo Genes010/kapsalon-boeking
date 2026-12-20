@@ -123,6 +123,7 @@ async function moveHere(c, minute) {
     S.moving = null;
     renderMoveBar();
     toast(`Verplaatst naar ${longDate(c.date)} ${toHHMM(minute)}`);
+    askMovedMessage(a, { date: c.date, start: toHHMM(minute) });
   } catch (err) {
     if (err.message !== 'cancelled') toast(err.message);
   }

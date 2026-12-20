@@ -12,9 +12,10 @@
   <header class="site-header"><div class="wrap"><h1 id="salon-name">Je afspraak</h1><button class="theme-toggle" data-theme-toggle></button></div></header>
   <main class="wrap" style="padding-top:1.5rem">
     <section class="card" id="box"><div class="empty">Laden…</div></section>
-    <p><a href="./">Nieuwe afspraak maken</a> · <a href="./" id="again-link">Dezelfde behandeling opnieuw boeken</a></p>
+    <p><a href="./">Nieuwe afspraak maken</a> · <a href="./" id="again-link">Dezelfde behandeling opnieuw boeken</a> · <a href="mijn-afspraken.html">Al mijn afspraken</a></p>
   </main>
   <script src="common.js"></script>
+  <script src="verzetten.js"></script>
   <script>
     const token = new URLSearchParams(location.search).get('t') || '';
     async function load() {
@@ -37,8 +38,12 @@
           ${a.pay_token ? `<div class="actions" style="justify-content:flex-start;margin-top:.5rem"><a class="btn" href="betalen.html?t=${encodeURIComponent(a.pay_token)}">Nu betalen</a></div>` : ''}</div>` : ''}
         ${cancelled && a.deposit_status === 'expired' ? '<div class="msg err">De afspraak is vervallen, omdat de aanbetaling niet op tijd binnen was.</div>' : ''}
         <div id="msg"></div>
-        ${r.can_cancel ? '<div class="actions"><span></span><button class="btn danger" id="cancel">Afspraak annuleren</button></div>'
-          : cancelled ? '' : `<p class="empty">Annuleren of verzetten? Bel de salon: ${esc(r.phone)}</p>`}`;
+        ${r.can_cancel || r.can_change ? `<div class="actions">${r.can_cancel ? '<button class="btn ghost danger-text" id="cancel">Afspraak annuleren</button>' : '<span></span>'}${r.can_change ? '<button class="btn" id="move">Verzetten</button>' : ''}</div>`
+          : cancelled ? '' : `<p class="empty">${esc(r.why_not || `Annuleren of verzetten? Bel de salon: ${r.phone}`)}</p>`}
+        <div id="resched"></div>`;
+      $('#move')?.addEventListener('click', () => openReschedule($('#resched'), { ...a, token, service_id: r.service_id, staff_id: r.staff_id }, info, (res) => {
+        load().then(() => { $('#msg').innerHTML = `<div class="msg ok">Verzet naar ${longDate(res.appointment.date)} om ${res.appointment.start}.</div>`; });
+      }));
       $('#cancel')?.addEventListener('click', async () => {
         if (!confirm('Weet je zeker dat je deze afspraak wilt annuleren?')) return;
         try {

@@ -509,6 +509,9 @@ async function submit(e) {
     const url = new URL(`afspraak.html?t=${encodeURIComponent(r.token)}`, APP_BASE).href;
     $('#manage-link').href = url;
     $('#manage-link').textContent = url;
+    $('#portal-note').innerHTML = r.confirm_sent
+      ? 'Je krijgt een bevestiging per mail, met een link naar <strong>Mijn afspraken</strong>. Daar kun je je afspraken bekijken, verzetten of annuleren.'
+      : r.portal_url ? `Demo: normaal staat de link naar <strong>Mijn afspraken</strong> in de bevestigingsmail. <a href="${esc(r.portal_url)}">Naar mijn afspraken</a>` : '';
     show(5);
   } catch (err) {
     $('#form-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;

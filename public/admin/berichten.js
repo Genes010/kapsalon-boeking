@@ -3,7 +3,7 @@
 // eigen mailprogramma of WhatsApp. Gebruikt helpers uit common.js, admin.js en klant.js.
 
 const CH_NL = { email: 'e-mail', whatsapp: 'WhatsApp' };
-const KIND_TITLE = { noshow: 'No-show mail', overview: 'Afsprakenoverzicht sturen', reminder: 'Herinnering sturen', delay: 'Uitloop melden', mailing: 'Mailing' };
+const KIND_TITLE = { moved: 'Klant laten weten dat de afspraak is verplaatst', noshow: 'No-show mail', overview: 'Afsprakenoverzicht sturen', reminder: 'Herinnering sturen', delay: 'Uitloop melden', mailing: 'Mailing' };
 
 /** Eén klaargezet bericht zelf versturen: mail of WhatsApp openen met de tekst erin, en als verstuurd markeren */
 function sendManual(m) {
@@ -28,7 +28,8 @@ async function openCompose(opts) {
   const manualLabel = d.channel === 'email' ? '✉ Open in je mail' : '💬 Open WhatsApp';
   openModal(KIND_TITLE[d.kind] || 'Bericht', `
     <form id="cm-form">
-      ${opts.kind === 'overview' ? `<div class="seg" id="cm-ch" style="margin-bottom:.8rem">
+      ${opts.kind === 'moved' ? '<p style="margin-top:0"><strong>De afspraak is verplaatst.</strong> Wil je de klant dit bericht sturen? Je kunt het eerst nog aanpassen.</p>' : ''}
+      ${opts.kind === 'overview' || opts.kind === 'moved' ? `<div class="seg" id="cm-ch" style="margin-bottom:.8rem">
         <button type="button" data-ch="email" class="${d.channel === 'email' ? 'on' : ''}">E-mail</button>
         <button type="button" data-ch="whatsapp" class="${d.channel === 'whatsapp' ? 'on' : ''}">WhatsApp</button></div>` : ''}
       <div class="meta-line" style="margin-top:0">Aan: <strong>${esc(d.to || '—')}</strong> via ${CH_NL[d.channel]}</div>
@@ -56,6 +57,17 @@ async function openCompose(opts) {
       afterMessage();
     } catch (err) { $('#cm-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
+}
+
+/**
+ * Na verplaatsen in de agenda (slepen, kalender of het afspraakvenster): vragen of de klant bericht krijgt.
+ * Alleen bij een geplande afspraak met klant die nog moet komen, en als datum of tijd echt veranderd is.
+ */
+function askMovedMessage(before, after) {
+  if (!before?.customer_id || before.status !== 'booked') return;
+  if (after.date === before.date && after.start === before.start) return;
+  if (after.date < S.boot.today) return;
+  openCompose({ kind: 'moved', appointment_id: before.id, old_date: before.date, old_start: before.start });
 }
 
 // ---------- Uitloop ----------

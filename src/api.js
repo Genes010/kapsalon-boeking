@@ -200,11 +200,16 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return svc;
   };
 
+  /** Bij verzetten: de eigen afspraak telt niet als bezet */
+  const busyMoving = (moveToken) => {
+    const row = moveToken ? db.prepare('SELECT id FROM appointments WHERE token = ?').get(String(moveToken)) : null;
+    return row ? (staffId, date) => busyFor(db, staffId, date, row.id) : getBusy;
+  };
   on('GET', 'slots', ({ q }) => {
     const date = q.get('date');
     if (!isValidDate(date)) throw bad('Ongeldige datum');
     const svc = svcFromQuery(q.get('service_id'));
-    const slots = onlineSlots(getBusy, getSettings(db), { date, service: svc, staffList: staffFor(q.get('staff_id')), now: now(), getWork: workGetter(date, date) });
+    const slots = onlineSlots(busyMoving(q.get('move')), getSettings(db), { date, service: svc, staffList: staffFor(q.get('staff_id')), now: now(), getWork: workGetter(date, date) });
     return { date, slots };
   });
 
@@ -218,9 +223,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const n = now();
     const available = [];
     const getWork = workGetter(from, addDays(from, days - 1));
+    const busy = busyMoving(q.get('move'));
     for (let i = 0; i < days; i++) {
       const d = addDays(from, i);
-      if (onlineSlots(getBusy, settings, { date: d, service: svc, staffList, now: n, getWork }).length) available.push(d);
+      if (onlineSlots(busy, settings, { date: d, service: svc, staffList, now: n, getWork }).length) available.push(d);
     }
     return { available };
   });
@@ -288,7 +294,14 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       }
       return { id: Number(id), token, payToken };
     });
-    return created({ token: result.token, appointment: publicAppt(getAppt(result.id)), payment_url: result.payToken ? payUrl(result.payToken) : null });
+    sendConfirm(result.id);
+    const custId = getAppt(result.id).customer_id;
+    return created({
+      token: result.token, appointment: publicAppt(getAppt(result.id)), payment_url: result.payToken ? payUrl(result.payToken) : null,
+      // Mijn afspraken: de link gaat per mail (anders kan iemand met andermans e-mailadres meekijken); in de demo meteen
+      confirm_sent: !!channels.email && getSettings(db).confirm_email_enabled !== false,
+      ...(demo ? { portal_url: portalUrl(custId) } : {}),
+    });
   });
 
   const byToken = (token) => {
@@ -296,17 +309,115 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!row) throw notFound('Afspraak');
     return getAppt(row.id);
   };
-  const canCancel = (a) => {
+  /** Minuten tot het begin van de afspraak */
+  const minutesUntil = (a) => {
     const n = now();
-    const s = getSettings(db);
-    if (a.status !== 'booked' || a.sale_id) return false;
-    if (a.date < n.date) return false;
-    return !(a.date === n.date && a.start_min - n.minutes < s.min_notice_min);
+    const days = Math.round((Date.UTC(...a.date.split('-').map((x, i) => Number(x) - (i === 1 ? 1 : 0))) - Date.UTC(...n.date.split('-').map((x, i) => Number(x) - (i === 1 ? 1 : 0)))) / 864e5);
+    return days * 1440 + a.start_min - n.minutes;
   };
+  const cancelHours = () => { const h = Number(getSettings(db).cancel_hours); return Number.isFinite(h) && h >= 0 ? h : 48; };
+  /** Zelf annuleren of verzetten: tot cancel_hours uur van tevoren */
+  const canCancel = (a) => a.status === 'booked' && !a.sale_id && minutesUntil(a) >= Math.max(cancelHours() * 60, 1);
+  const canChange = (a) => canCancel(a) && !!a.service_id && bookable(service(a.service_id)) && !isGroup(a.service_id);
+  const lateText = () => {
+    const s = getSettings(db);
+    return `Annuleren of verzetten kan online tot ${cancelHours()} uur van tevoren. Daarna graag even bellen${s.phone ? `: ${s.phone}` : ''}.`;
+  };
+  const manageInfo = (a) => ({
+    can_cancel: canCancel(a), can_change: canChange(a),
+    why_not: a.status !== 'booked' || a.sale_id ? '' : !canCancel(a) ? lateText()
+      : !canChange(a) ? `Deze behandeling kun je niet online verzetten. Bel ons${getSettings(db).phone ? `: ${getSettings(db).phone}` : ''}.` : '',
+    service_id: a.service_id, staff_id: a.staff_id,
+  });
 
   on('GET', 'bookings/([^/]+)', ({ m }) => {
     const a = byToken(decodeURIComponent(m[1]));
-    return { appointment: publicAppt(a), can_cancel: canCancel(a), phone: getSettings(db).phone };
+    return { appointment: publicAppt(a), ...manageInfo(a), cancel_hours: cancelHours(), phone: getSettings(db).phone };
+  });
+
+  /** Klant verzet zelf de afspraak naar een andere vrije tijd */
+  on('POST', 'bookings/([^/]+)/reschedule', ({ m, b }) => {
+    const a = byToken(decodeURIComponent(m[1]));
+    if (!canChange(a)) throw bad(manageInfo(a).why_not || 'Deze afspraak kan niet meer online worden verzet.');
+    if (!isValidDate(b.date) || !isTime(b.time)) throw bad('Kies een datum en tijd');
+    const svc = service(a.service_id);
+    const id = tx(db, () => {
+      const slots = onlineSlots((sid, d) => busyFor(db, sid, d, a.id), getSettings(db), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now(), getWork: workGetter(b.date, b.date) });
+      const slot = slots.find((s) => s.time === b.time);
+      if (!slot) throw new HttpError(409, 'Dit tijdstip is helaas net bezet. Kies een ander moment.');
+      // Liefst bij dezelfde medewerker, anders wie die dag het minst druk is
+      let staffId = slot.staff_ids.includes(a.staff_id) ? a.staff_id : slot.staff_ids[0];
+      if (!slot.staff_ids.includes(a.staff_id) && slot.staff_ids.length > 1) {
+        const count = db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE staff_id = ? AND date = ? AND status = 'booked'");
+        staffId = slot.staff_ids.map((sid) => ({ sid, n: count.get(sid, b.date).n })).sort((x, y) => x.n - y.n || x.sid - y.sid)[0].sid;
+      }
+      const gap = serviceGap(svc);
+      db.prepare(`UPDATE appointments SET date = ?, start_min = ?, end_min = ?, staff_id = ?, gap_start = ?, gap_min = ?, reminded_email_at = NULL, reminded_wa_at = NULL WHERE id = ?`)
+        .run(b.date, slot.minutes, slot.minutes + svc.duration_min, staffId, gap?.start ?? null, gap?.min ?? 0, a.id);
+      const moved = getAppt(a.id);
+      logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'appt_moved', text: `Afspraak online verzet door de klant: van ${apptWhen(a)} naar ${apptWhen(moved)}${moved.staff_id !== a.staff_id ? ` (nu bij ${moved.staff_name})` : ''}`, actor: 'klant', source: 'online' });
+      return a.id;
+    });
+    afterFreed(a);
+    sendConfirm(id);
+    return { appointment: publicAppt(getAppt(id)), ...manageInfo(getAppt(id)) };
+  });
+
+  // =====================================================================
+  // Mijn afspraken: klant ziet en beheert de eigen afspraken via een persoonlijke link (per mail)
+  // =====================================================================
+  function portalToken(customerId) {
+    const c = db.prepare('SELECT portal_token FROM customers WHERE id = ?').get(customerId);
+    if (!c) return null;
+    if (c.portal_token) return c.portal_token;
+    let t;
+    do t = randomToken() + randomToken(); while (db.prepare('SELECT 1 FROM customers WHERE portal_token = ?').get(t));
+    db.prepare('UPDATE customers SET portal_token = ? WHERE id = ?').run(t, customerId);
+    return t;
+  }
+  function portalUrl(customerId) {
+    const t = customerId ? portalToken(customerId) : null;
+    return t ? `${siteBase()}mijn-afspraken.html?k=${encodeURIComponent(t)}` : '';
+  }
+  /** Link naar Mijn afspraken mailen (alleen naar het e-mailadres dat bij ons bekend is) */
+  on('POST', 'portal/login', ({ b }) => {
+    const email = str(b.email, 160).toLowerCase();
+    if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
+    const c = db.prepare('SELECT * FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
+    const s = getSettings(db);
+    if (demo) {
+      if (!c) return { sent: false, demo: true, found: false };
+      return { sent: false, demo: true, found: true, portal_url: portalUrl(c.id) };
+    }
+    if (!channels.email) return { sent: false, no_email: true, phone: s.phone };
+    // Zelfde antwoord of het adres bekend is of niet; hooguit 3 mails per uur per klant
+    if (c) {
+      const recent = db.prepare("SELECT COUNT(*) AS n FROM messages WHERE customer_id = ? AND kind = 'portal' AND created_at >= ?").get(c.id, stampPlus(-60)).n;
+      if (recent < 3) {
+        const vars = msgVars(c, null);
+        queueMessage({ customer_id: c.id, kind: 'portal', channel: 'email', to: c.email, subject: fillVars(s.portal_subject, vars), body: fillVars(s.portal_template, vars) });
+      }
+    }
+    return { sent: true };
+  });
+  const portalCustomer = (k) => {
+    const c = k && k.length >= 20 ? db.prepare('SELECT * FROM customers WHERE portal_token = ?').get(String(k)) : null;
+    if (!c) throw new HttpError(404, 'Deze link werkt niet (meer). Vraag een nieuwe link aan.');
+    return c;
+  };
+  on('GET', 'portal/([^/]+)', ({ m }) => {
+    const c = portalCustomer(decodeURIComponent(m[1]));
+    const n = now();
+    const s = getSettings(db);
+    const rows = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? AND a.status = 'booked' AND (a.date > ? OR (a.date = ? AND a.end_min > ?)) ORDER BY a.date, a.start_min`)
+      .all(c.id, n.date, n.date, n.minutes);
+    const past = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? AND a.status = 'booked' AND (a.date < ? OR (a.date = ? AND a.end_min <= ?)) ORDER BY a.date DESC, a.start_min DESC LIMIT 5`)
+      .all(c.id, n.date, n.date, n.minutes).map(presentAppt);
+    return {
+      first_name: c.first_name, cancel_hours: cancelHours(), phone: s.phone,
+      upcoming: rows.map((r) => { const a = presentAppt(r); return { token: r.token, ...publicAppt(a), ...manageInfo(a) }; }),
+      past: past.map((a) => ({ date: a.date, start: a.start, service_name: a.service_name, staff_name: a.staff_name })),
+    };
   });
 
   /** Gegevens en laatste behandelingen van een klant, om online opnieuw te boeken */
@@ -362,7 +473,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   on('POST', 'bookings/([^/]+)/cancel', ({ m }) => {
     const a = byToken(decodeURIComponent(m[1]));
-    if (!canCancel(a)) throw bad('Deze afspraak kan niet meer online worden geannuleerd. Bel de salon.');
+    if (!canCancel(a)) throw bad(a.status !== 'booked' ? 'Deze afspraak is al geannuleerd of voorbij.' : lateText());
     db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(a.id);
     logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'appt_cancelled', text: `Afspraak op ${apptWhen(a)} online geannuleerd door de klant`, actor: 'klant', source: 'online' });
     afterFreed(a);
@@ -383,7 +494,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const n = now();
     const t = n.minutes + Number(min);
     const d = addDays(n.date, Math.floor(t / 1440));
-    return `${d} ${toHHMM(t % 1440)}:00`;
+    return `${d} ${toHHMM(((t % 1440) + 1440) % 1440)}:00`;
   };
   const onlinePayment = (id) => db.prepare('SELECT * FROM online_payments WHERE id = ?').get(Number(id));
   const paymentByToken = (token) => db.prepare('SELECT * FROM online_payments WHERE token = ?').get(String(token));
@@ -872,6 +983,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       }
       return id;
     });
+    if (b.send_confirm) sendConfirm(id);
     return created(getAppt(id));
   });
 
@@ -1699,8 +1811,19 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if ('waitlist_template' in b) { patch.waitlist_template = str(b.waitlist_template, 1000); if (!patch.waitlist_template.includes('{link}')) throw bad('Zet {link} in het wachtlijstbericht, anders kan de klant niet boeken'); }
     if ('waitlist_subject' in b) patch.waitlist_subject = str(b.waitlist_subject, 200);
     for (const k of ['waitlist_enabled', 'waitlist_auto', 'reminders_manual', 'reminder_email_enabled', 'reminder_wa_enabled']) if (k in b) patch[k] = !!b[k];
-    for (const k of ['noshow_subject', 'reminder_email_subject', 'overview_subject', 'mailing_subject']) if (k in b) patch[k] = str(b[k], 200);
-    for (const k of ['noshow_template', 'reminder_email_template', 'delay_template', 'overview_template', 'mailing_template']) {
+    for (const k of ['noshow_subject', 'reminder_email_subject', 'overview_subject', 'mailing_subject', 'confirm_subject', 'portal_subject', 'moved_subject']) if (k in b) patch[k] = str(b[k], 200);
+    if ('confirm_email_enabled' in b) patch.confirm_email_enabled = !!b.confirm_email_enabled;
+    if ('cancel_hours' in b) {
+      const n = Number(b.cancel_hours);
+      if (!Number.isInteger(n) || n < 0 || n > 336) throw bad('Annuleren: 0 tot 336 uur (2 weken) van tevoren');
+      patch.cancel_hours = n;
+    }
+    for (const k of ['confirm_template', 'portal_template']) {
+      if (!(k in b)) continue;
+      patch[k] = String(b[k] ?? '').replace(/\r\n/g, '\n').slice(0, 5000);
+      if (!patch[k].includes('{mijn_afspraken}')) throw bad('Zet {mijn_afspraken} in de mail, anders krijgt de klant de link niet');
+    }
+    for (const k of ['noshow_template', 'reminder_email_template', 'delay_template', 'overview_template', 'mailing_template', 'moved_template']) {
       if (!(k in b)) continue;
       patch[k] = String(b[k] ?? '').replace(/\r\n/g, '\n').slice(0, 5000);
       if (!patch[k].trim()) throw bad('Een berichttekst mag niet leeg zijn');
@@ -2329,7 +2452,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   // 'manual': de salon verstuurt het zelf met één klik (WhatsApp of het eigen mailprogramma).
   // =====================================================================
   const KIND_LABEL = {
-    waitlist: 'Wachtlijst', noshow: 'No-show', reminder: 'Herinnering', delay: 'Uitloop', overview: 'Afsprakenoverzicht', mailing: 'Mailing', message: 'Bericht', payment: 'Betaalverzoek', invoice: 'Factuur',
+    confirm: 'Bevestiging', portal: 'Mijn afspraken', moved: 'Afspraak verplaatst', waitlist: 'Wachtlijst', noshow: 'No-show', reminder: 'Herinnering', delay: 'Uitloop', overview: 'Afsprakenoverzicht', mailing: 'Mailing', message: 'Bericht', payment: 'Betaalverzoek', invoice: 'Factuur',
   };
   const chanNl = (ch) => (ch === 'email' ? 'e-mail' : 'WhatsApp');
   const siteBase = () => reqBase || getSettings(db).site_url || '';
@@ -2346,8 +2469,19 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       datum: a ? longNl(a.date) : '', tijd: a ? toHHMM(a.start_min) : '',
       behandeling: a?.service_name || 'je afspraak', medewerker: a?.staff_name || '',
       link: a?.token && base ? `${base}afspraak.html?t=${encodeURIComponent(a.token)}` : base,
+      mijn_afspraken: c?.id ? portalUrl(c.id) : base, annuleren_uren: cancelHours(),
       ...extra,
     };
+  }
+  /** Bevestiging per mail met de link naar Mijn afspraken (alleen als er automatisch gemaild kan worden) */
+  function sendConfirm(apptId) {
+    const s = getSettings(db);
+    if (!channels.email || s.confirm_email_enabled === false) return null;
+    const a = apptRow(apptId);
+    const c = a?.customer_id ? customerRow(a.customer_id) : null;
+    if (!c?.email || !isEmail(c.email)) return null;
+    const vars = msgVars(c, a);
+    return queueMessage({ customer_id: c.id, appointment_id: a.id, kind: 'confirm', channel: 'email', to: c.email, subject: fillVars(s.confirm_subject, vars), body: fillVars(s.confirm_template, vars) });
   }
 
   /** Bericht in de wachtrij: automatisch als het kanaal is ingesteld (en auto), anders klaar om zelf te sturen */
@@ -2372,7 +2506,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
    * Een bericht opstellen (nog niet versturen).
    * kind: noshow | overview | reminder | delay | message
    */
-  function composeMessage({ kind, appointment_id, customer_id, channel, minutes }) {
+  function composeMessage({ kind, appointment_id, customer_id, channel, minutes, old_date, old_start }) {
     const s = getSettings(db);
     const a = appointment_id ? apptRow(appointment_id) : null;
     if (appointment_id && !a) throw notFound('Afspraak');
@@ -2398,6 +2532,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       ch ||= 'whatsapp';
       subject = fillVars(s.reminder_email_subject, msgVars(c, a));
       body = fillVars(ch === 'email' ? s.reminder_email_template : s.whatsapp_template, msgVars(c, a));
+    } else if (kind === 'moved') {
+      // Verplaatst in de agenda: de salon ziet de mail eerst en kiest zelf of hij weggaat
+      if (!a) throw bad('Kies een afspraak');
+      ch ||= c.email ? 'email' : 'whatsapp';
+      const vars = msgVars(c, a, {
+        oude_datum: isValidDate(old_date) ? longNl(old_date) : '', oude_tijd: isTime(old_start) ? old_start : '',
+      });
+      subject = fillVars(s.moved_subject, vars);
+      body = fillVars(s.moved_template, vars);
     } else if (kind === 'delay') {
       if (!a) throw bad('Kies een afspraak');
       const min = Number(minutes) || 15;

@@ -93,6 +93,7 @@ async function moveTo(a, s) {
     await saveWithOverlap((allow) => api(`/api/admin/appointments/${a.id}`, { method: 'PUT', body: { date: s.date, start: s.time, staff_id: s.staff_id, allow_overlap: allow } }));
     closeModal();
     toast(`Verplaatst naar ${shortDay(s.date)} ${s.time}`);
+    askMovedMessage(a, { date: s.date, start: s.time });
     if (S.tab === 'agenda') {
       S.date = s.date;
       syncToolbar();

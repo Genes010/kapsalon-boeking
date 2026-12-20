@@ -252,6 +252,10 @@
             <label><span>Minimaal vooraf (min)</span><input name="min_notice_min" type="number" min="0"></label>
             <label><span>Max. dagen vooruit</span><input name="max_days_ahead" type="number" min="1"></label>
           </div>
+          <div class="row3">
+            <label><span>Zelf annuleren of verzetten tot (uur vooraf)</span><input name="cancel_hours" type="number" min="0" max="336"></label>
+          </div>
+          <p class="meta-line" style="margin-top:-.4rem">Klanten zien hun afspraken op <em>Mijn afspraken</em> (link in de bevestigingsmail en op de boekingspagina). Tot zoveel uur van tevoren kunnen ze daar zelf verzetten of annuleren; daarna moeten ze bellen.</p>
           <h2>Agenda</h2>
           <label style="max-width:360px"><span>Kleur van afspraken</span><select name="agenda_color">
             <option value="service">Kleur van de behandeling (anders van de medewerker)</option>
@@ -262,8 +266,21 @@
           <h2>Berichten aan klanten</h2>
           <p class="meta-line" id="msg-channels" style="margin-top:0"></p>
           <details class="tpl-help"><summary>Welke woorden tussen { } kan ik gebruiken?</summary>
-            <p class="meta-line">{voornaam} {achternaam} {naam} · {datum} {tijd} {behandeling} {medewerker} · {salon} {telefoon} · {link} (afspraak bekijken of annuleren) · {boeken} (de boekingspagina).
+            <p class="meta-line">{voornaam} {achternaam} {naam} · {datum} {tijd} {behandeling} {medewerker} · {salon} {telefoon} · {link} (afspraak bekijken, verzetten of annuleren) · {mijn_afspraken} (alle afspraken van de klant) · {boeken} (de boekingspagina).
             Bij uitloop ook {minuten} en {nieuwe_tijd}; bij het afsprakenoverzicht {afspraken} (de lijst) en {aantal}.</p></details>
+          <h3>Bevestiging per e-mail</h3>
+          <label class="radio"><input type="checkbox" name="confirm_email_enabled"> Na het boeken (online, of in de agenda met het vinkje) een bevestiging mailen</label>
+          <label><span>Onderwerp</span><input name="confirm_subject"></label>
+          <label><span>Bericht</span><textarea name="confirm_template" rows="7"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">{mijn_afspraken} wordt de persoonlijke link naar Mijn afspraken; {annuleren_uren} het aantal uur dat klanten zelf mogen annuleren. Wordt ook gestuurd als een klant zelf verzet.</p>
+          <h3>Afspraak verplaatst</h3>
+          <label><span>Onderwerp</span><input name="moved_subject"></label>
+          <label><span>Bericht</span><textarea name="moved_template" rows="7"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Verplaats je een afspraak in de agenda, dan vraagt de site of de klant dit bericht krijgt (eerst te bekijken en aan te passen). {oude_datum} en {oude_tijd} zijn de oude dag en tijd.</p>
+          <h3>Link naar Mijn afspraken</h3>
+          <label><span>Onderwerp</span><input name="portal_subject"></label>
+          <label><span>Bericht</span><textarea name="portal_template" rows="5"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Deze mail krijgt een klant die op <em>Mijn afspraken</em> zijn e-mailadres invult.</p>
           <h3>Herinnering per e-mail</h3>
           <div class="row-inline">
             <label class="radio"><input type="checkbox" name="reminder_email_enabled"> Automatisch een herinnering mailen</label>
