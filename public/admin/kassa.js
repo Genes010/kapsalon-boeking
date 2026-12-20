@@ -263,7 +263,7 @@ function renderTicketCustomer() {
     $('#tk-cust-x').onclick = () => { t.customer = null; renderTicketCustomer(); $('#tk-cust-q').focus(); };
     return;
   }
-  box.innerHTML = `<input id="tk-cust-q" placeholder="Klant zoeken (optioneel)" autocomplete="off"><div id="tk-cust-sugg"></div>`;
+  box.innerHTML = `<input id="tk-cust-q" data-clear placeholder="Klant zoeken (optioneel)" autocomplete="off"><div id="tk-cust-sugg"></div>`;
   const input = $('#tk-cust-q');
   input.oninput = debounce(async () => {
     const q = input.value.trim();

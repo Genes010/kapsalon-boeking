@@ -48,3 +48,51 @@ function openingHoursText(oh) {
     .map((d) => `${DAYS_SHORT[d]} ${oh[d] ? `${oh[d].open}–${oh[d].close}` : 'gesloten'}`)
     .join(' · ');
 }
+
+// ---------- Wisknop (×) in zoekvelden ----------
+// Elk <input class="search"> of <input data-clear> krijgt rechts een kruisje dat de invoer leegmaakt,
+// ook velden die later door JavaScript worden toegevoegd.
+function addClearButton(input) {
+  if (input.dataset.clearReady) return;
+  input.dataset.clearReady = '1';
+  const cs = getComputedStyle(input);
+  const wrap = document.createElement('span');
+  wrap.className = 'clear-wrap';
+  if (cs.maxWidth !== 'none') wrap.style.maxWidth = cs.maxWidth;
+  input.style.maxWidth = 'none';
+  input.parentNode.insertBefore(wrap, input);
+  wrap.appendChild(input);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'clear-x';
+  btn.setAttribute('aria-label', 'Wissen');
+  btn.title = 'Wissen';
+  btn.tabIndex = -1;
+  btn.textContent = '×';
+  wrap.appendChild(btn);
+  const sync = () => wrap.classList.toggle('has-value', input.value !== '');
+  input.addEventListener('input', sync);
+  input.addEventListener('change', sync);
+  input.addEventListener('focus', sync);
+  btn.addEventListener('pointerdown', (e) => e.preventDefault()); // focus in het veld houden
+  btn.addEventListener('click', () => {
+    input.value = '';
+    sync();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (document.contains(input)) input.focus();
+  });
+  sync();
+}
+(function watchSearchFields() {
+  const SEL = 'input.search, input[data-clear]';
+  const scan = (root) => root.querySelectorAll && root.querySelectorAll(SEL).forEach(addClearButton);
+  const start = () => {
+    scan(document);
+    new MutationObserver((muts) => {
+      for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(SEL)) addClearButton(n); scan(n); }
+    }).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();

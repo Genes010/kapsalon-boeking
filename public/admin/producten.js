@@ -153,9 +153,12 @@ function downloadTemplate() {
 const IMP = { file: null, sheets: [], sheet: 0, rows: [], header: [], map: {}, items: [], mode: 'set', plan: null, purchaseIncl: false, priceIncl: true, vat: null };
 
 async function startImport(file) {
+  const btn = $('#prod-import');
+  btn.disabled = true;
+  btn.textContent = 'Bestand lezen…';
   try {
     const sheets = await window.XLSXLite.readBook(file);
-    Object.assign(IMP, { file, sheets, mode: 'set' });
+    Object.assign(IMP, { file, sheets, mode: 'set', isPdf: /\.pdf$/i.test(file.name) || sheets.isPdf });
     // Begin bij het eerste tabblad waarin een koprij met naam en verkoopprijs staat
     const first = sheets.findIndex((sh) => {
       const hi = window.XLSXLite.findHeaderRow(sh.rows);
@@ -165,6 +168,9 @@ async function startImport(file) {
     selectSheet(Math.max(0, first));
   } catch (e) {
     toast(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Importeren';
   }
 }
 
@@ -210,6 +216,7 @@ function renderImport() {
     <p class="meta-line" style="margin-top:0">${esc(IMP.file.name)} · ${IMP.items.length} producten gevonden${IMP.headerRow ? ` (koprij is rij ${IMP.headerRow})` : ''} · <button class="linkish" id="imp-template">sjabloon downloaden</button></p>
     ${IMP.sheets.length > 1 ? `<label><span>Tabblad</span><select id="imp-sheet">${IMP.sheets.map((sh, i) => `<option value="${i}" ${i === IMP.sheet ? 'selected' : ''}>${esc(sh.name)}</option>`).join('')}</select></label>
       <p class="meta-line" style="margin-top:-.25rem">Dit bestand heeft ${IMP.sheets.length} tabbladen. Importeer ze één voor één.</p>` : ''}
+    ${IMP.isPdf ? '<div class="msg info">Een pdf heeft geen echte tabel: de kolommen zijn afgeleid uit de opmaak. Kijk het voorbeeld hieronder goed na. Heb je de lijst ook als Excel-bestand, gebruik dat dan liever.</div>' : ''}
     ${IMP.map.category === undefined && IMP.items.some((i) => i.data.category) ? '<p class="meta-line">Er is geen kolom voor de lijn: de tussenkopjes in het bestand (zoals de naam van een productlijn boven een groep producten) worden als categorie / lijn gebruikt.</p>' : ''}
     <h3>Kolommen</h3>
     <div class="map-grid">${X.PRODUCT_FIELDS.slice().sort((a, b) => order(a.key) - order(b.key)).map((f) => `

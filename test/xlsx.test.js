@@ -116,3 +116,57 @@ test('prijzen incl. of excl. btw omrekenen, btw-tarief voor alle rijen', async (
   const conv = rowsToProducts(rows, map, header, 2, { purchaseIncl: true, priceIncl: false, vat: 21 });
   assert.deepEqual(conv.map((i) => [i.data.purchase_price_cents, i.data.price_cents, i.data.vat_rate]), [[1000, 1210, 21], [1110, 1090, 9]]);
 });
+
+test('oud .xls-bestand (Excel 97-2003) geeft hetzelfde als .xlsx', async () => {
+  const { readXls, isXls } = await import('../public/admin/xls.js');
+  const xlsBuf = fs.readFileSync(new URL('./fixtures/producten.xls', import.meta.url));
+  const buf = xlsBuf.buffer.slice(xlsBuf.byteOffset, xlsBuf.byteOffset + xlsBuf.byteLength);
+  assert.ok(isXls(buf));
+  const sheets = readXls(buf);
+  const ref = await readXlsx(fs.readFileSync(new URL('./fixtures/producten.xlsx', import.meta.url)));
+  const trim = (r) => { const x = [...(r || [])]; while (x.length && x[x.length - 1] === null) x.pop(); return x; };
+  assert.deepEqual(sheets[0].rows.slice(0, 6).map(trim), ref.slice(0, 6).map(trim));
+});
+
+test('bestandssoort wordt herkend aan de inhoud, ook met tabs en een verkeerde extensie', async () => {
+  const { readBook } = await import('../public/admin/xlsx.js');
+  const asFile = (name, bytes) => ({ name, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+  const xlsx = fs.readFileSync(new URL('./fixtures/producten.xlsx', import.meta.url));
+  assert.equal((await readBook(asFile('lijst.xls', xlsx)))[0].rows[0][0], 'Artikelnummer'); // xlsx met .xls-extensie
+  const xls = fs.readFileSync(new URL('./fixtures/producten.xls', import.meta.url));
+  assert.equal((await readBook(asFile('lijst.xls', xls)))[0].rows[1][1], 'Repair Shampoo');
+  const tsv = new TextEncoder().encode('Naam\tPrijs\nKam\t4,50\n');
+  assert.deepEqual((await readBook(asFile('export.xls', tsv)))[0].rows, [['Naam', 'Prijs'], ['Kam', '4,50']]);
+  await assert.rejects(readBook(asFile('x.xls', new TextEncoder().encode('<html><table>'))), /sla het op als \.xlsx/);
+  assert.equal(parseMoney('€ -'), 0);
+});
+
+test('pdf-tekst naar tabel: gecentreerde koppen, euroteken los, tussenkopjes, koprij op elke pagina', async () => {
+  const { itemsToRows } = await import('../public/admin/pdftable.js');
+  const items = [];
+  const put = (page, y, x, w, str) => items.push({ page, y, x, w, h: 7, str });
+  const header = (page, y) => { put(page, y, 57, 19, 'CODE'); put(page, y, 115, 14, 'EAN'); put(page, y, 263, 33, 'PRODUCT'); put(page, y, 403, 33, 'CONTENT'); put(page, y, 446, 41, 'SALONPRIJS'); put(page, y, 495, 41, 'RETAILPRIJS'); };
+  put(1, 60, 226, 139, 'PRIJSLIJST 2026');
+  header(1, 78);
+  put(1, 86, 277, 36, 'ALPHA');
+  const prod = (page, y, code, ean, name, size, buy, sell) => {
+    put(page, y, 57, 19, code); put(page, y, 83, 54, ean); put(page, y, 163, name.length * 3.6, name); put(page, y, 409, 22, size);
+    put(page, y, 445, 4.5, '€'); put(page, y, 473, 16, buy); put(page, y, 493.5, 4.5, '€'); put(page, y, 520, 18, sell);
+  };
+  prod(1, 95, '10001', '8000000000011', 'Shampoo Gold', '280 ml', '13.15', '26.70');
+  prod(1, 104, '10002', '8000000000028', 'Conditioner met een hele lange naam', '250 ml', '18.65', '37.85');
+  put(1, 800, 290, 10, '1');
+  header(2, 40);
+  put(2, 50, 277, 36, 'BETA');
+  prod(2, 60, '20001', '8000000000035', 'Haarolie', '100 ml', '20.00', '-');
+  const rows = itemsToRows(items);
+  assert.deepEqual(rows, [
+    ['PRIJSLIJST 2026'],
+    ['CODE', 'EAN', 'PRODUCT', 'CONTENT', 'SALONPRIJS', 'RETAILPRIJS'],
+    ['ALPHA'],
+    ['10001', '8000000000011', 'Shampoo Gold', '280 ml', '€ 13.15', '€ 26.70'],
+    ['10002', '8000000000028', 'Conditioner met een hele lange naam', '250 ml', '€ 18.65', '€ 37.85'],
+    ['BETA'],
+    ['20001', '8000000000035', 'Haarolie', '100 ml', '€ 20.00', '€ -'],
+  ]);
+});

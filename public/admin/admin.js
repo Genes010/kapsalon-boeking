@@ -433,7 +433,7 @@ function openAppt(a) {
       $('#nc-back').onclick = () => { newCustomer = null; renderCustBox(); };
       $('#nc-first').focus();
     } else {
-      box.innerHTML = `<label style="margin-bottom:.5rem"><span>Klant</span><input id="cust-search" placeholder="Zoek klant op naam of telefoon"></label>
+      box.innerHTML = `<label style="margin-bottom:.5rem"><span>Klant</span><input id="cust-search" data-clear placeholder="Zoek klant op naam of telefoon"></label>
         <div id="cust-sugg"></div>
         <button type="button" class="linkish" id="cust-new">+ Nieuwe klant</button>
         <span class="meta-line" style="margin-left:.5rem">of leeg laten voor een blokkade</span>`;

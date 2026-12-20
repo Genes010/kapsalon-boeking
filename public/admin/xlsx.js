@@ -133,7 +133,8 @@ function parseSheet(sheet, shared) {
 export function readCsv(text) {
   text = text.replace(/^\uFEFF/, '');
   const firstLine = text.split(/\r?\n/)[0] || '';
-  const sep = (firstLine.match(/;/g) || []).length >= (firstLine.match(/,/g) || []).length ? ';' : ',';
+  const count = (ch) => firstLine.split(ch).length - 1;
+  const sep = count('\t') > Math.max(count(';'), count(',')) ? '\t' : count(';') >= count(',') ? ';' : ',';
   const rows = [];
   let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -161,9 +162,15 @@ export async function readTable(file) {
 /** Lees een bestand als lijst werkbladen [{name, rows}] (CSV: één blad) */
 export async function readBook(file) {
   const buf = await file.arrayBuffer();
-  if (/\.csv$/i.test(file.name)) return [{ name: file.name, rows: readCsv(new TextDecoder().decode(buf)) }];
-  if (/\.xls$/i.test(file.name)) throw new Error('Oude .xls-bestanden worden niet ondersteund. Sla het bestand in Excel op als .xlsx.');
-  return readWorkbook(buf);
+  // Op de inhoud afgaan, niet op de extensie: exports hebben vaak een 'verkeerde' extensie
+  const b = new Uint8Array(buf, 0, Math.min(8, buf.byteLength));
+  const starts = (...xs) => xs.every((x, i) => b[i] === x);
+  if (starts(0x50, 0x4b)) return readWorkbook(buf); // zip: .xlsx
+  if (starts(0xd0, 0xcf, 0x11, 0xe0)) return (await import('./xls.js')).readXls(buf); // oud .xls
+  if (starts(0x25, 0x50, 0x44, 0x46)) return Object.assign(await (await import('./pdftable.js')).readPdf(buf, file.name), { isPdf: true }); // %PDF
+  const text = new TextDecoder().decode(buf);
+  if (/^\s*</.test(text)) throw new Error('Dit bestand kan niet worden gelezen. Open het in Excel en sla het op als .xlsx.');
+  return [{ name: file.name, rows: readCsv(text) }];
 }
 
 // ---------- Excel schrijven ----------
@@ -281,6 +288,7 @@ export function parseMoney(v) {
   if (typeof v === 'number') return Math.round(v * 100);
   let s = String(v).replace(/[€\s]|eur/gi, '');
   if (!s) return null;
+  if (/^[-–—]$/.test(s)) return 0; // boekhoudnotatie: '€ -' is nul
   if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
   else s = s.replace(/,/g, '');
   const n = Number(s);
@@ -372,7 +380,7 @@ export function rowsToProducts(rows, map, header = [], firstRow = 2, { purchaseI
     if (!cells.length) return; // lege rij
     if (cells.length === 1) {
       // Tussenkopje (lijn) of losse opmerking/getal: geen product
-      if (typeof cells[0] === 'string' && cells[0].trim().length <= 40) section = cells[0].trim();
+      if (typeof cells[0] === 'string' && cells[0].trim().length <= 40 && /\p{L}/u.test(cells[0])) section = cells[0].trim();
       return;
     }
     const errors = [];
