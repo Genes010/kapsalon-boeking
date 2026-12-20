@@ -57,7 +57,7 @@ export function freeSlots({ hours, duration, step, busy, earliest = 0 }) {
 }
 
 /** Huidige datum en minuten in de tijdzone van de salon. */
-export function nowLocal(tz = process.env.TZ_SALON || 'Europe/Amsterdam', now = new Date()) {
+export function nowLocal(tz = globalThis.process?.env?.TZ_SALON || 'Europe/Amsterdam', now = new Date()) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
       timeZone: tz,
@@ -87,10 +87,10 @@ export function busyFor(db, staffId, date, excludeId = null) {
 }
 
 /**
- * Vrije sloten voor online boeken. Geeft per starttijd de medewerkers die vrij zijn.
+ * Vrije sloten voor online boeken. getBusy(staffId, date) geeft de bezette tijden. Geeft per starttijd de medewerkers die vrij zijn.
  * @returns {{time:string, minutes:number, staff_ids:number[]}[]}
  */
-export function onlineSlots(db, settings, { date, service, staffList, now = nowLocal() }) {
+export function onlineSlots(getBusy, settings, { date, service, staffList, now = nowLocal() }) {
   const hours = settings.opening_hours[weekday(date)] ?? null;
   if (!hours) return [];
 
@@ -113,7 +113,7 @@ export function onlineSlots(db, settings, { date, service, staffList, now = nowL
       hours,
       duration: service.duration_min,
       step,
-      busy: busyFor(db, s.id, date),
+      busy: getBusy(s.id, date),
       earliest,
     });
     for (const t of slots) {

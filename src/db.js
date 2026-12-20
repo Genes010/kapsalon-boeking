@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_SETTINGS, SEED_SERVICES, SEED_STAFF } from './seed.js';
+
+export { DEFAULT_SETTINGS };
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (
@@ -57,25 +60,6 @@ CREATE INDEX IF NOT EXISTS idx_appt_staff_date ON appointments(staff_id, date);
 CREATE INDEX IF NOT EXISTS idx_appt_date ON appointments(date);
 `;
 
-export const DEFAULT_SETTINGS = {
-  salon_name: 'Kapsalon De Schaar',
-  address: 'Dorpsstraat 1, 1234 AB Ergens',
-  phone: '010-123 45 67',
-  slot_step_min: 15,
-  min_notice_min: 120,     // minimaal 2 uur van tevoren online boeken
-  max_days_ahead: 60,
-  // 0 = zondag ... 6 = zaterdag. null = gesloten
-  opening_hours: {
-    0: null,
-    1: null,
-    2: { open: '09:00', close: '18:00' },
-    3: { open: '09:00', close: '18:00' },
-    4: { open: '09:00', close: '21:00' },
-    5: { open: '09:00', close: '18:00' },
-    6: { open: '08:30', close: '16:00' },
-  },
-};
-
 export function openDb(file = process.env.DB_PATH || './data/salon.db') {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -91,26 +75,14 @@ function seedIfEmpty(db) {
 
   if (db.prepare('SELECT COUNT(*) AS n FROM staff').get().n === 0) {
     const ins = db.prepare('INSERT INTO staff (name, color, work_days, sort) VALUES (?, ?, ?, ?)');
-    ins.run('Sanne', '#c0846b', '2,3,4,5,6', 1);
-    ins.run('Mo', '#6b8fc0', '2,3,4,5', 2);
-    ins.run('Lisa', '#8bb07a', '3,4,6', 3);
+    for (const r of SEED_STAFF) ins.run(...r);
   }
 
   if (db.prepare('SELECT COUNT(*) AS n FROM services').get().n === 0) {
     const ins = db.prepare(
       'INSERT INTO services (name, category, duration_min, price_cents, description, sort) VALUES (?, ?, ?, ?, ?, ?)'
     );
-    const rows = [
-      ['Knippen dames', 'Dames', 45, 4250, 'Wassen, knippen en föhnen', 1],
-      ['Knippen + kleuren', 'Dames', 120, 9500, 'Uitgroei of volledig kleuren, inclusief knippen', 2],
-      ['Highlights', 'Dames', 150, 11500, 'Folies of balayage', 3],
-      ['Wassen en föhnen', 'Dames', 30, 2750, '', 4],
-      ['Knippen heren', 'Heren', 30, 2900, 'Wassen, knippen en stylen', 5],
-      ['Tondeuse', 'Heren', 15, 1750, 'Alles op één lengte', 6],
-      ['Baard trimmen', 'Heren', 15, 1500, '', 7],
-      ['Knippen kinderen (t/m 11 jaar)', 'Kinderen', 30, 1950, '', 8],
-    ];
-    for (const r of rows) ins.run(...r);
+    for (const r of SEED_SERVICES) ins.run(...r);
   }
 }
 

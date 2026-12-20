@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Je afspraak</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="site-header"><div class="wrap"><h1 id="salon-name">Je afspraak</h1></div></header>
   <main class="wrap" style="padding-top:1.5rem">
     <section class="card" id="box"><div class="empty">Laden…</div></section>
-    <p><a href="/">Nieuwe afspraak maken</a></p>
+    <p><a href="./">Nieuwe afspraak maken</a></p>
   </main>
-  <script src="/common.js"></script>
+  <script src="common.js"></script>
   <script>
-    const token = location.pathname.split('/').pop();
+    const token = new URLSearchParams(location.search).get('t') || '';
     async function load() {
       const [info, r] = await Promise.all([api('/api/info'), api(`/api/bookings/${encodeURIComponent(token)}`)]);
       $('#salon-name').textContent = info.salon_name;

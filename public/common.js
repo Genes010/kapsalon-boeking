@@ -23,8 +23,11 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const initials = (name) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
+// Basisadres van de app (map waar common.js staat), zodat de site ook in een submap werkt
+const APP_BASE = new URL('.', document.currentScript.src).href;
+
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(new URL(path.replace(/^\//, ''), APP_BASE), {
     ...opts,
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,

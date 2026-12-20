@@ -77,6 +77,8 @@ export function createApp(db, { password, secret, now = () => nowLocal() } = {})
       created_at: a.created_at,
     };
 
+  const getBusy = (staffId, date) => busyFor(db, staffId, date);
+
   const getAppt = (id) => presentAppt(db.prepare(`${APPT_SELECT} WHERE a.id = ?`).get(Number(id)));
 
   function findOrCreateCustomer({ first_name, last_name, email, phone }) {
@@ -125,7 +127,7 @@ export function createApp(db, { password, secret, now = () => nowLocal() } = {})
     if (!svc || !svc.active) throw bad('Onbekende behandeling');
     let staffList = activeStaff();
     if (staff_id) staffList = staffList.filter((s) => s.id === Number(staff_id));
-    const slots = onlineSlots(db, getSettings(db), { date, service: svc, staffList, now: now() });
+    const slots = onlineSlots(getBusy, getSettings(db), { date, service: svc, staffList, now: now() });
     res.json({ date, slots });
   });
 
@@ -143,7 +145,7 @@ export function createApp(db, { password, secret, now = () => nowLocal() } = {})
     const available = [];
     for (let i = 0; i < days; i++) {
       const d = addDays(from, i);
-      if (onlineSlots(db, settings, { date: d, service: svc, staffList, now: n }).length) available.push(d);
+      if (onlineSlots(getBusy, settings, { date: d, service: svc, staffList, now: n }).length) available.push(d);
     }
     res.json({ available });
   });
@@ -166,7 +168,7 @@ export function createApp(db, { password, secret, now = () => nowLocal() } = {})
       // Opnieuw controleren binnen de transactie: is het slot nog vrij?
       let staffList = activeStaff();
       if (b.staff_id) staffList = staffList.filter((s) => s.id === Number(b.staff_id));
-      const slots = onlineSlots(db, getSettings(db), { date: b.date, service: svc, staffList, now: now() });
+      const slots = onlineSlots(getBusy, getSettings(db), { date: b.date, service: svc, staffList, now: now() });
       const slot = slots.find((s) => s.time === b.time);
       if (!slot) throw new HttpError(409, 'Dit tijdstip is helaas net bezet. Kies een ander moment.');
 
@@ -505,8 +507,8 @@ export function createApp(db, { password, secret, now = () => nowLocal() } = {})
 
   // ---------- Statische bestanden ----------
   app.use(express.static(path.join(ROOT, 'public'), { extensions: ['html'] }));
-  app.get('/afspraak/:token', (_req, res) => res.sendFile(path.join(ROOT, 'public', 'afspraak.html')));
-  app.get('/admin', (_req, res) => res.sendFile(path.join(ROOT, 'public', 'admin', 'index.html')));
+  // Oude link-vorm blijft werken
+  app.get('/afspraak/:token', (req, res) => res.redirect(`/afspraak.html?t=${encodeURIComponent(req.params.token)}`));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Niet gevonden' }));
 

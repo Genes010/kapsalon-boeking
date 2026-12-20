@@ -38,6 +38,17 @@ Kopieer `.env.example` naar `.env` en vul in:
 npm test
 ```
 
+## Demo op GitHub Pages
+
+Er is ook een demoversie zonder server, handig om alles uit te proberen voordat je hosting regelt. Het zijn dezelfde schermen, maar de gegevens worden alleen in de browser van de bezoeker bewaard. Klanten en salon zien elkaars afspraken dus niet, en de agenda heeft geen wachtwoord. De demo begint met voorbeeldafspraken. Met "Demo opnieuw beginnen" in de gele balk zet je alles terug.
+
+- Boekingspagina: `https://<gebruiker>.github.io/kapsalon-boeking/`
+- Agenda: `https://<gebruiker>.github.io/kapsalon-boeking/admin/`
+
+Bij elke push naar `main` wordt de demo opnieuw gepubliceerd (`.github/workflows/demo-pages.yml`). Lokaal bouwen doe je met `npm run demo`, de uitvoer komt in `dist-demo/`.
+
+Eenmalig instellen: zet in GitHub bij **Settings → Pages** de **Source** op **GitHub Actions**. Met een gratis GitHub-account kan dat alleen als de repo openbaar is.
+
 ## Online zetten (Railway)
 
 De repo bevat een `Dockerfile` en `railway.json`, dus Railway weet zelf hoe de app gebouwd en gestart moet worden.
@@ -75,5 +86,8 @@ src/app.js             API voor klanten en salon
 src/auth.js            inloggen voor de salon
 public/                boekingspagina (index.html, book.js) en afspraakpagina
 public/admin/          agenda en beheer
+src/seed.js            standaard medewerkers, behandelingen en instellingen
+demo/                  in-browser API voor de demo op GitHub Pages
+scripts/build-demo.mjs bouwt de demo
 test/                  tests
 ```

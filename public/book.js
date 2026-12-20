@@ -199,7 +199,7 @@ async function submit(e) {
       },
     });
     renderSummary($('#done-summary'), { staff_name: r.appointment.staff_name });
-    const url = `${location.origin}/afspraak/${r.token}`;
+    const url = new URL(`afspraak.html?t=${encodeURIComponent(r.token)}`, APP_BASE).href;
     $('#manage-link').href = url;
     $('#manage-link').textContent = url;
     show(5);
