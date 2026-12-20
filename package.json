@@ -4,7 +4,9 @@
   "description": "Online afspraken boeken voor een kapsalon, met agenda voor de salon",
   "type": "module",
   "main": "server.js",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
@@ -13,5 +15,8 @@
   },
   "dependencies": {
     "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "sql.js": "^1.17.0"
   }
 }

@@ -24,8 +24,10 @@
       <strong id="brand">Salon</strong>
       <div class="tabs">
         <button data-tab="agenda" class="on">Agenda</button>
+        <button data-tab="kassa">Kassa</button>
         <button data-tab="klanten">Klanten</button>
         <button data-tab="behandelingen">Behandelingen</button>
+        <button data-tab="producten">Producten</button>
         <button data-tab="medewerkers">Medewerkers</button>
         <button data-tab="instellingen">Instellingen</button>
       </div>
@@ -52,6 +54,47 @@
         <button class="btn small" id="new-appt">+ Afspraak</button>
       </div>
       <div class="calendar" id="calendar"></div>
+    </section>
+
+    <!-- Kassa -->
+    <section data-view="kassa" class="view hidden">
+      <div class="toolbar">
+        <div class="seg" id="kassa-seg">
+          <button data-sub="verkoop" class="on">Afrekenen</button>
+          <button data-sub="bonnen">Bonnen</button>
+          <button data-sub="dag">Dagafsluiting</button>
+          <button data-sub="cadeaubonnen">Cadeaubonnen</button>
+        </div>
+      </div>
+      <div data-kassa="verkoop" class="pos">
+        <div class="card pos-catalog" id="pos-catalog"></div>
+        <div class="card pos-ticket" id="pos-ticket"></div>
+      </div>
+      <div data-kassa="bonnen" class="page hidden">
+        <div class="toolbar" style="padding-left:0">
+          <label class="inline">Van <input type="date" id="sales-from" class="datepick"></label>
+          <label class="inline">t/m <input type="date" id="sales-to" class="datepick"></label>
+        </div>
+        <div class="card" id="sales-list"></div>
+      </div>
+      <div data-kassa="dag" class="page hidden">
+        <div class="toolbar no-print" style="padding-left:0">
+          <label class="inline">Dag <input type="date" id="report-date" class="datepick"></label>
+        </div>
+        <div id="report"></div>
+      </div>
+      <div data-kassa="cadeaubonnen" class="page hidden">
+        <div class="toolbar" style="padding-left:0"><input id="gc-q" class="search" placeholder="Zoek op code"></div>
+        <div class="card" id="gc-list"></div>
+      </div>
+    </section>
+
+    <!-- Producten -->
+    <section data-view="producten" class="view hidden">
+      <div class="page">
+        <div class="toolbar"><h2 class="grow">Producten</h2><button class="btn small" id="add-product">+ Product</button></div>
+        <div class="card"><table class="tbl" id="prod-table"></table></div>
+      </div>
     </section>
 
     <!-- Klanten -->
@@ -89,6 +132,13 @@
           <label><span>Naam</span><input name="salon_name"></label>
           <label><span>Adres</span><input name="address"></label>
           <label><span>Telefoon</span><input name="phone"></label>
+          <h2 style="margin-top:1.5rem">Kassa en bon</h2>
+          <div class="row3">
+            <label><span>KvK-nummer</span><input name="kvk_number"></label>
+            <label><span>Btw-nummer</span><input name="vat_number"></label>
+            <label><span>Wisselgeld per dag (€)</span><input name="cash_float" inputmode="decimal"></label>
+          </div>
+          <label><span>Tekst onderaan de bon</span><input name="receipt_footer"></label>
           <h2 style="margin-top:1.5rem">Openingstijden</h2>
           <div id="hours"></div>
           <h2 style="margin-top:1.5rem">Online boeken</h2>
@@ -114,6 +164,8 @@
   </div>
 
   <script src="../common.js"></script>
+  <script src="receipt.js"></script>
+  <script src="kassa.js"></script>
   <script src="admin.js"></script>
 </body>
 </html>

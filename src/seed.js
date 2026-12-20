@@ -4,6 +4,10 @@ export const DEFAULT_SETTINGS = {
   salon_name: 'Anouk Sahner',
   address: 'Dorpsstraat 1, 1234 AB Ergens',
   phone: '010-123 45 67',
+  kvk_number: '',
+  vat_number: '',
+  receipt_footer: 'Bedankt voor je bezoek!',
+  cash_float_cents: 10000,  // standaard wisselgeld in de kassa: € 100
   slot_step_min: 15,
   min_notice_min: 120,     // minimaal 2 uur van tevoren online boeken
   max_days_ahead: 60,
@@ -36,4 +40,14 @@ export const SEED_SERVICES = [
   ['Tondeuse', 'Heren', 15, 1750, 'Alles op één lengte', 6],
   ['Baard trimmen', 'Heren', 15, 1500, '', 7],
   ['Knippen kinderen (t/m 11 jaar)', 'Kinderen', 30, 1950, '', 8],
+];
+
+// [naam, categorie, prijs (cent), btw %, voorraad, volgorde]
+export const SEED_PRODUCTS = [
+  ['Shampoo herstellend 250 ml', 'Verzorging', 1895, 21, 12, 1],
+  ['Conditioner 250 ml', 'Verzorging', 1995, 21, 10, 2],
+  ['Haarolie 100 ml', 'Verzorging', 2450, 21, 6, 3],
+  ['Wax matte finish', 'Styling', 1650, 21, 15, 4],
+  ['Haarlak sterk', 'Styling', 1395, 21, 8, 5],
+  ['Föhnborstel rond', 'Accessoires', 2995, 21, 4, 6],
 ];

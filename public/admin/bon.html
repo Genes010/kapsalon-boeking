@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Bon</title>
+  <style>
+    body { margin: 0; background: #eee; font-family: system-ui, sans-serif; }
+    .bar { text-align: center; padding: .75rem; }
+    .bar button, .bar a { font: inherit; margin: 0 .25rem; padding: .45rem .9rem; border-radius: 8px; border: 1px solid #a0624a; background: #fff; color: #a0624a; cursor: pointer; text-decoration: none; }
+    @media print { .bar { display: none; } body { background: #fff; } .receipt { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="bar"><button onclick="print()">Printen</button><a id="mail" href="#">Mailen naar klant</a></div>
+  <div id="out">Laden…</div>
+  <script src="../common.js"></script>
+  <script src="receipt.js"></script>
+  <script>
+    document.head.insertAdjacentHTML('beforeend', `<style>${RECEIPT_CSS}</style>`);
+    const id = new URLSearchParams(location.search).get('id');
+    api(`/api/admin/sales/${encodeURIComponent(id)}`).then(({ sale, settings }) => {
+      document.title = `Bon ${sale.number}`;
+      $('#out').innerHTML = receiptHTML(sale, settings);
+      $('#mail').href = receiptMailto(sale, settings);
+      if (new URLSearchParams(location.search).has('print')) setTimeout(print, 300);
+    }).catch((e) => { $('#out').textContent = e.status === 401 ? 'Log eerst in op de agenda.' : e.message; });
+  </script>
+</body>
+</html>

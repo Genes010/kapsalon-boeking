@@ -1,0 +1,213 @@
+// Databaseschema, migraties en standaardgegevens.
+// Geen Node-imports: dit bestand draait ook in de browser (demo met sql.js).
+import { DEFAULT_SETTINGS, SEED_PRODUCTS, SEED_SERVICES, SEED_STAFF } from './seed.js';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS staff (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  name      TEXT NOT NULL,
+  color     TEXT NOT NULL DEFAULT '#7c6a5a',
+  work_days TEXT NOT NULL DEFAULT '2,3,4,5,6',
+  active    INTEGER NOT NULL DEFAULT 1,
+  sort      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS services (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  name         TEXT NOT NULL,
+  category     TEXT NOT NULL DEFAULT 'Overig',
+  duration_min INTEGER NOT NULL,
+  price_cents  INTEGER NOT NULL DEFAULT 0,
+  description  TEXT NOT NULL DEFAULT '',
+  active       INTEGER NOT NULL DEFAULT 1,
+  sort         INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  first_name TEXT NOT NULL,
+  last_name  TEXT NOT NULL DEFAULT '',
+  email      TEXT NOT NULL DEFAULT '',
+  phone      TEXT NOT NULL DEFAULT '',
+  notes      TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS appointments (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+  staff_id    INTEGER NOT NULL REFERENCES staff(id),
+  service_id  INTEGER REFERENCES services(id) ON DELETE SET NULL,
+  date        TEXT NOT NULL,          -- YYYY-MM-DD (lokale tijd salon)
+  start_min   INTEGER NOT NULL,       -- minuten na middernacht
+  end_min     INTEGER NOT NULL,
+  notes       TEXT NOT NULL DEFAULT '',
+  source      TEXT NOT NULL DEFAULT 'salon',  -- 'salon' of 'online'
+  status      TEXT NOT NULL DEFAULT 'booked', -- 'booked' of 'cancelled'
+  token       TEXT UNIQUE,            -- voor klant: bekijken/annuleren via link
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_appt_staff_date ON appointments(staff_id, date);
+CREATE INDEX IF NOT EXISTS idx_appt_date ON appointments(date);
+
+-- ---------- Kassa ----------
+CREATE TABLE IF NOT EXISTS products (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL,
+  category    TEXT NOT NULL DEFAULT 'Overig',
+  price_cents INTEGER NOT NULL DEFAULT 0,
+  vat_rate    INTEGER NOT NULL DEFAULT 21,
+  stock       INTEGER NOT NULL DEFAULT 0,
+  barcode     TEXT NOT NULL DEFAULT '',
+  active      INTEGER NOT NULL DEFAULT 1,
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+
+-- Voorraadmutaties: verkoop, creditbon, correctie, levering
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  delta      INTEGER NOT NULL,
+  reason     TEXT NOT NULL DEFAULT '',
+  sale_id    INTEGER REFERENCES sales(id),
+  created_at TEXT NOT NULL
+);
+
+-- Een bon. Bonnen worden nooit gewijzigd of verwijderd: corrigeren gaat met een creditbon.
+CREATE TABLE IF NOT EXISTS sales (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  number         TEXT NOT NULL UNIQUE,       -- doorlopend per jaar, bv. 2026-00001
+  date           TEXT NOT NULL,              -- YYYY-MM-DD (lokaal)
+  created_at     TEXT NOT NULL,              -- YYYY-MM-DD HH:MM:SS (lokaal)
+  customer_id    INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+  appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL,
+  subtotal_cents INTEGER NOT NULL,           -- na regelkorting, vóór bonkorting
+  discount_cents INTEGER NOT NULL DEFAULT 0, -- korting op de hele bon
+  total_cents    INTEGER NOT NULL,           -- incl. btw
+  change_cents   INTEGER NOT NULL DEFAULT 0, -- wisselgeld teruggegeven
+  credit_of      INTEGER REFERENCES sales(id), -- creditbon voor deze bon
+  reason         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(date);
+
+CREATE TABLE IF NOT EXISTS sale_lines (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id          INTEGER NOT NULL REFERENCES sales(id),
+  kind             TEXT NOT NULL,           -- service, product, giftcard, custom
+  ref_id           INTEGER,                 -- service- of product-id
+  description      TEXT NOT NULL,
+  qty              INTEGER NOT NULL,
+  unit_price_cents INTEGER NOT NULL,        -- incl. btw
+  discount_cents   INTEGER NOT NULL DEFAULT 0, -- regelkorting
+  alloc_discount_cents INTEGER NOT NULL DEFAULT 0, -- aandeel bonkorting
+  total_cents      INTEGER NOT NULL,        -- incl. btw, na alle korting
+  vat_rate         INTEGER NOT NULL,
+  staff_id         INTEGER REFERENCES staff(id),
+  giftcard_id      INTEGER REFERENCES giftcards(id)
+);
+CREATE INDEX IF NOT EXISTS idx_lines_sale ON sale_lines(sale_id);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id      INTEGER NOT NULL REFERENCES sales(id),
+  method       TEXT NOT NULL,               -- cash, pin, giftcard
+  amount_cents INTEGER NOT NULL,            -- netto (contant: na wisselgeld)
+  giftcard_id  INTEGER REFERENCES giftcards(id)
+);
+CREATE INDEX IF NOT EXISTS idx_payments_sale ON payments(sale_id);
+
+CREATE TABLE IF NOT EXISTS giftcards (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  code          TEXT NOT NULL UNIQUE,
+  initial_cents INTEGER NOT NULL,
+  balance_cents INTEGER NOT NULL,
+  created_at    TEXT NOT NULL,
+  sale_id       INTEGER REFERENCES sales(id),
+  active        INTEGER NOT NULL DEFAULT 1
+);
+
+-- Dagafsluiting (kassa opmaken)
+CREATE TABLE IF NOT EXISTS closings (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  date                TEXT NOT NULL UNIQUE,
+  float_cents         INTEGER NOT NULL,     -- wisselgeld aan het begin van de dag
+  expected_cash_cents INTEGER NOT NULL,     -- wisselgeld + contante ontvangsten
+  counted_cash_cents  INTEGER NOT NULL,     -- geteld
+  report_json         TEXT NOT NULL,        -- momentopname van het dagrapport
+  notes               TEXT NOT NULL DEFAULT '',
+  closed_at           TEXT NOT NULL
+);
+`;
+
+const hasColumn = (db, table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+
+function addColumn(db, table, col, def) {
+  if (!hasColumn(db, table, col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+
+export function migrate(db) {
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(SCHEMA);
+  // Kolommen die later zijn toegevoegd aan bestaande tabellen
+  addColumn(db, 'services', 'vat_rate', 'INTEGER NOT NULL DEFAULT 9');
+  addColumn(db, 'appointments', 'sale_id', 'INTEGER REFERENCES sales(id)');
+  seedIfEmpty(db);
+}
+
+function seedIfEmpty(db) {
+  const insSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, JSON.stringify(v));
+
+  if (db.prepare('SELECT COUNT(*) AS n FROM staff').get().n === 0) {
+    const ins = db.prepare('INSERT INTO staff (name, color, work_days, sort) VALUES (?, ?, ?, ?)');
+    for (const r of SEED_STAFF) ins.run(...r);
+  }
+  if (db.prepare('SELECT COUNT(*) AS n FROM services').get().n === 0) {
+    const ins = db.prepare(
+      'INSERT INTO services (name, category, duration_min, price_cents, description, sort) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    for (const r of SEED_SERVICES) ins.run(...r);
+  }
+  if (db.prepare('SELECT COUNT(*) AS n FROM products').get().n === 0) {
+    const ins = db.prepare(
+      'INSERT INTO products (name, category, price_cents, vat_rate, stock, sort) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    for (const r of SEED_PRODUCTS) ins.run(...r);
+  }
+}
+
+export function getSettings(db) {
+  const out = structuredClone(DEFAULT_SETTINGS);
+  for (const { key, value } of db.prepare('SELECT key, value FROM settings').all()) {
+    out[key] = JSON.parse(value);
+  }
+  return out;
+}
+
+export function setSettings(db, patch) {
+  const up = db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  );
+  for (const [k, v] of Object.entries(patch)) {
+    if (k in DEFAULT_SETTINGS) up.run(k, JSON.stringify(v));
+  }
+}
+
+/** Voer fn uit binnen een transactie. */
+export function tx(db, fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}

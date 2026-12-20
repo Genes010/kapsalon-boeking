@@ -5,6 +5,15 @@ Website voor een kapsalon met twee delen:
 - **Boekingspagina voor klanten** (`/`): kies een behandeling, een medewerker (of "geen voorkeur"), een dag en tijd, vul je gegevens in en klaar. De klant krijgt een eigen link (`/afspraak/...`) om de afspraak te bekijken of te annuleren.
 - **Agenda voor de salon** (`/admin`): dag- en weekoverzicht per medewerker, zoals in Salonized. Klik in een leeg vak om een afspraak in te plannen, sleep een afspraak naar een andere tijd of medewerker, en klik erop om hem te wijzigen of te annuleren. Verder: klantenbestand met historie en notities, behandelingen (duur en prijs), medewerkers (werkdagen en kleur) en instellingen (openingstijden en regels voor online boeken).
 
+- **Kassa** (`/admin` → Kassa): afrekenen vanuit een afspraak of los, met behandelingen, producten, cadeaubonnen en vrije regels. Korting per regel of op de hele bon (in euro of procent). Betalen met pin, contant (met wisselgeld) of cadeaubon, ook gecombineerd. Pinnen gebeurt op je eigen pinautomaat; de kassa registreert alleen dat er gepind is.
+  - **Bonnen**: doorlopend genummerd per jaar (2026-00001, ...), met btw per tarief. Printen (ook op een bonprinter van 80 mm) of mailen naar de klant via je eigen mailprogramma.
+  - **Creditbon**: een bon wordt nooit gewijzigd of verwijderd. Een fout herstel je met een creditbon. Het geld gaat terug via dezelfde betaalwijze en de producten komen terug op voorraad.
+  - **Dagafsluiting**: omzet per betaalwijze, btw per tarief, omzet per medewerker, en de kas tellen met het verschil.
+  - **Cadeaubonnen**: verkopen met een unieke code, inwisselen (ook gedeeltelijk) en het saldo bekijken. Btw wordt pas berekend bij het inwisselen.
+  - **Producten**: prijzen, btw en voorraad. De voorraad gaat automatisch omlaag bij verkoop, en je kunt hem aanpassen met een reden (levering, breuk). Werkt ook met een barcodescanner.
+
+Btw-tarieven staan standaard op 9% voor behandelingen (kappersdiensten) en 21% voor producten. Dat is per behandeling en per product aan te passen. Laat je boekhouder dit even nakijken.
+
 Online boekingen en afspraken van de salon zitten in dezelfde agenda, dus een tijd die de salon vult is online niet meer te boeken. Een afspraak zonder klant werkt als blokkade (pauze, vrije middag).
 
 ## Starten
@@ -40,7 +49,7 @@ npm test
 
 ## Demo op GitHub Pages
 
-Er is ook een demoversie zonder server, handig om alles uit te proberen voordat je hosting regelt. Het zijn dezelfde schermen, maar de gegevens worden alleen in de browser van de bezoeker bewaard. Klanten en salon zien elkaars afspraken dus niet, en de agenda heeft geen wachtwoord. De demo begint met voorbeeldafspraken. Met "Demo opnieuw beginnen" in de gele balk zet je alles terug.
+Er is ook een demoversie zonder server, handig om alles uit te proberen voordat je hosting regelt. Het zijn dezelfde schermen en dezelfde code (`src/api.js`), met SQLite in de browser via sql.js. De gegevens worden alleen in de browser van de bezoeker bewaard. Klanten en salon zien elkaars afspraken dus niet, en de agenda heeft geen wachtwoord. De demo begint met voorbeeldafspraken. Met "Demo opnieuw beginnen" in de gele balk zet je alles terug.
 
 - Boekingspagina: `https://<gebruiker>.github.io/kapsalon-boeking/`
 - Agenda: `https://<gebruiker>.github.io/kapsalon-boeking/admin/`
@@ -74,20 +83,26 @@ Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.i
 - Meerdere inlogaccounts (nu één gedeeld wachtwoord)
 - Per medewerker andere werktijden binnen een dag, en vrije dagen of vakanties
 - Welke medewerker welke behandeling doet (nu doet iedereen alles)
-- Online betalen of aanbetaling
+- Online betalen bij het boeken
+- Pinautomaat koppelen (nu registreer je alleen dat er gepind is)
+- Bonnen automatisch e-mailen (nu via je eigen mailprogramma)
+- Export naar een boekhoudpakket of aanbetaling
 
 ## Opbouw
 
 ```
 server.js              start de server
-src/db.js              database, tabellen en voorbeeldgegevens
+src/db.js              database openen (Node)
+src/schema.js          tabellen, migraties en voorbeeldgegevens
 src/availability.js    berekening van vrije tijden
-src/app.js             API voor klanten en salon
+src/checkout.js        kassa-rekenregels: korting, btw, wisselgeld
+src/api.js             alle API-logica (server en demo)
+src/app.js             Express: inloggen, API en statische bestanden
 src/auth.js            inloggen voor de salon
 public/                boekingspagina (index.html, book.js) en afspraakpagina
-public/admin/          agenda en beheer
+public/admin/          agenda, kassa en beheer
 src/seed.js            standaard medewerkers, behandelingen en instellingen
-demo/                  in-browser API voor de demo op GitHub Pages
+demo/                  demo: echte API met SQLite in de browser
 scripts/build-demo.mjs bouwt de demo
 test/                  tests
 ```

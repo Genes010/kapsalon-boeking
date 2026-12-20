@@ -1,0 +1,69 @@
+// Voorbeeldgegevens voor de demo: klanten, afspraken rond vandaag,
+// en afgerekende bonnen voor afspraken in het verleden.
+import { createApi } from './api.js';
+import { addDays, nowLocal, toMin, weekday } from './availability.js';
+import { getSettings } from './schema.js';
+
+export function seedDemo(db) {
+  const names = [
+    ['Emma', 'Bakker'], ['Daan', 'Visser'], ['Sophie', 'Smit'], ['Lucas', 'Meijer'], ['Julia', 'de Boer'],
+    ['Sem', 'Mulder'], ['Tess', 'de Groot'], ['Finn', 'Bos'], ['Zoë', 'Vos'], ['Noah', 'Peters'],
+  ];
+  const insC = db.prepare('INSERT INTO customers (first_name, last_name, email, phone, created_at) VALUES (?, ?, ?, ?, ?)');
+  names.forEach(([f, l], i) =>
+    insC.run(f, l, `${f.toLowerCase().replace('ë', 'e')}@example.com`, `06120000${String(i + 1).padStart(2, '0')}`, '2026-01-01 09:00:00'));
+
+  let rnd = 7;
+  const rand = (n) => { rnd = (rnd * 9301 + 49297) % 233280; return Math.floor((rnd / 233280) * n); };
+  const settings = getSettings(db);
+  const staff = db.prepare('SELECT * FROM staff').all();
+  const services = db.prepare('SELECT * FROM services').all();
+  const products = db.prepare('SELECT * FROM products').all();
+  const now = nowLocal();
+  const insA = db.prepare(
+    `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, source, token, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+
+  // Afspraken van 6 dagen terug t/m 2 weken vooruit
+  const past = [];
+  for (let day = -6; day < 14; day++) {
+    const date = addDays(now.date, day);
+    const hours = settings.opening_hours[weekday(date)];
+    if (!hours) continue;
+    for (const st of staff) {
+      if (!String(st.work_days).split(',').map(Number).includes(weekday(date))) continue;
+      let t = toMin(hours.open) + 15 * rand(4);
+      const close = toMin(hours.close);
+      for (;;) {
+        const svc = services[rand(services.length)];
+        if (t + svc.duration_min > close) break;
+        const r = insA.run(1 + rand(names.length), st.id, svc.id, date, t, t + svc.duration_min,
+          rand(3) ? 'salon' : 'online', `demo-${date}-${st.id}-${t}`, `${date} 08:00:00`);
+        const isPast = date < now.date || (date === now.date && t + svc.duration_min <= now.minutes);
+        if (isPast) past.push({ id: Number(r.lastInsertRowid), date, t: t + svc.duration_min, svc, st });
+        t += svc.duration_min + 15 * (1 + rand(8));
+      }
+    }
+  }
+
+  // Afrekenen van afspraken in het verleden, met de echte kassa-logica
+  let stampNow = '';
+  const api = createApi(db, { now: () => now, stamp: () => stampNow });
+  past.sort((a, b) => a.date.localeCompare(b.date) || a.t - b.t);
+  for (const p of past) {
+    const hh = String(Math.floor(p.t / 60)).padStart(2, '0');
+    const mm = String(p.t % 60).padStart(2, '0');
+    stampNow = `${p.date} ${hh}:${mm}:00`;
+    const lines = [{ kind: 'service', ref_id: p.svc.id, staff_id: p.st.id }];
+    if (!rand(4)) lines.push({ kind: 'product', ref_id: products[rand(products.length)].id, staff_id: p.st.id });
+    const appt = db.prepare('SELECT customer_id FROM appointments WHERE id = ?').get(p.id);
+    const total = lines.reduce((s, l) => s + (l.kind === 'service' ? p.svc.price_cents : products.find((x) => x.id === l.ref_id).price_cents), 0);
+    const method = rand(3) ? 'pin' : 'cash';
+    const amount = method === 'cash' ? Math.ceil(total / 500) * 500 : total;
+    api.handle('POST', 'admin/sales', new URLSearchParams(), {
+      appointment_id: p.id, customer_id: appt.customer_id, lines,
+      payments: [{ method, amount_cents: amount }], allow_negative_stock: true,
+    }, { admin: true });
+  }
+}

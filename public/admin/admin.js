@@ -69,6 +69,7 @@ function bindApp() {
   $('#add-service').onclick = () => openService({});
   $('#add-staff').onclick = () => openStaff({});
   $('#settings-form').onsubmit = saveSettings;
+  bindKassa();
 }
 
 const saveView = () => localStorage.setItem('agenda-view', JSON.stringify({ mode: S.mode, staffFilter: S.staffFilter }));
@@ -78,6 +79,8 @@ function switchTab(tab) {
   $$('.tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $$('[data-view]').forEach((v) => v.classList.toggle('hidden', v.dataset.view !== tab));
   if (tab === 'agenda') loadCalendar();
+  if (tab === 'kassa') showKassa();
+  if (tab === 'producten') renderProducts();
   if (tab === 'klanten') loadCustomers();
   if (tab === 'behandelingen') renderServices();
   if (tab === 'medewerkers') renderStaffTable();
@@ -242,7 +245,7 @@ function renderCalendar(from, days) {
         style="top:${top}px;height:${height}px;left:calc(${lane * w}% + 2px);width:calc(${w}% - 4px);background:${color}22;border-left-color:${color}">
         ${short
           ? `<div class="n"><span class="t">${a.start}</span> ${esc(a.customer_name || a.notes || 'Geblokkeerd')}</div>`
-          : `<div class="t">${a.start}–${a.end}${a.source === 'online' ? '<span class="badge">online</span>' : ''}</div>
+          : `<div class="t">${a.start}–${a.end}${a.source === 'online' ? '<span class="badge">online</span>' : ''}${a.sale_id ? '<span class="badge paid">✓ betaald</span>' : ''}</div>
              <div class="n">${esc(a.customer_name || 'Geblokkeerd')}</div>
              <div class="s">${esc(a.service_name || a.notes || '')}${S.mode === 'week' && !S.staffFilter ? ` · ${esc(a.staff_name)}` : ''}</div>`}
       </div>`;
@@ -386,9 +389,11 @@ function openAppt(a) {
       <label><span>Notitie</span><textarea name="notes" rows="3">${esc(a.notes || '')}</textarea></label>
       <div id="appt-msg"></div>
       <div class="actions">
-        ${isNew ? '<span></span>' : '<button type="button" class="btn ghost" id="appt-cancel" style="color:var(--err);border-color:var(--err)">Afspraak annuleren</button>'}
+        ${isNew || a.sale_id ? '<span></span>' : '<button type="button" class="btn ghost" id="appt-cancel" style="color:var(--err);border-color:var(--err)">Afspraak annuleren</button>'}
         <button class="btn">Opslaan</button>
       </div>
+      ${!isNew && !a.sale_id ? '<button type="button" class="btn" id="appt-checkout" style="width:100%;margin-top:.75rem">Afrekenen</button>' : ''}
+      ${a.sale_id ? `<div class="msg ok" style="margin-top:.75rem">Afgerekend · <button type="button" class="linkish" id="appt-sale">bon ${esc(a.sale_number)}</button></div>` : ''}
       ${!isNew ? `<div class="meta-line">${a.source === 'online' ? 'Online geboekt' : 'Ingepland door salon'} op ${esc(a.created_at)}</div>` : ''}
     </form>`);
 
@@ -481,6 +486,9 @@ function openAppt(a) {
     }
   };
 
+  $('#appt-checkout')?.addEventListener('click', () => checkoutAppointment(a));
+  $('#appt-sale')?.addEventListener('click', () => openSale(a.sale_id));
+
   $('#appt-cancel')?.addEventListener('click', async () => {
     if (!confirm('Deze afspraak annuleren?')) return;
     await api(`/api/admin/appointments/${a.id}`, { method: 'DELETE' });
@@ -525,6 +533,8 @@ async function showCustomer(id) {
       <div id="cust-msg"></div>
       <div class="actions"><button type="button" class="btn ghost" id="cust-book">+ Afspraak voor deze klant</button><button class="btn">Opslaan</button></div>
     </form>
+    ${c.sales.length ? `<h3 style="margin:1.5rem 0 .5rem">Bonnen · totaal ${euro(c.spent_cents)}</h3>
+    <ul class="hist">${c.sales.map((s) => `<li data-sale="${s.id}" style="cursor:pointer"><span style="width:7.5rem">${s.date}</span><span class="grow">Bon ${esc(s.number)}${s.credit_of ? ' (credit)' : ''}</span><strong>${euro(s.total_cents)}</strong></li>`).join('')}</ul>` : ''}
     <h3 style="margin:1.5rem 0 .5rem">Afspraken</h3>
     <ul class="hist">${c.history.map((a) => `<li class="${a.status}" data-id="${a.id}">
       <span style="width:7.5rem">${a.date} ${a.start}</span><span class="grow">${esc(a.service_name || '-')}</span><span>${esc(a.staff_name)}</span></li>`).join('') || '<li class="empty">Nog geen afspraken.</li>'}</ul>`;
@@ -541,6 +551,7 @@ async function showCustomer(id) {
     const sid = workingStaff(today)[0]?.id || S.boot.staff[0]?.id;
     openAppt({ date: today, start: hoursFor(today)?.open || '09:00', staff_id: sid, customer_id: c.id, customer_name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone, email: c.email, _new: true });
   };
+  $$('.hist [data-sale]').forEach((li) => (li.onclick = () => openSale(Number(li.dataset.sale))));
   $$('.hist [data-id]').forEach((li) => (li.onclick = () => {
     const a = c.history.find((x) => x.id === Number(li.dataset.id));
     if (a.status === 'booked') openAppt(a);
@@ -549,9 +560,9 @@ async function showCustomer(id) {
 
 // ---------- Behandelingen ----------
 function renderServices() {
-  $('#svc-table').innerHTML = `<tr><th>Behandeling</th><th>Categorie</th><th>Duur</th><th>Prijs</th><th></th></tr>` +
+  $('#svc-table').innerHTML = `<tr><th>Behandeling</th><th>Categorie</th><th>Duur</th><th>Prijs</th><th>Btw</th><th></th></tr>` +
     S.boot.services.map((s) => `<tr data-id="${s.id}" class="${s.active ? '' : 'inactive'}">
-      <td>${esc(s.name)}</td><td>${esc(s.category)}</td><td>${duration(s.duration_min)}</td><td>${euro(s.price_cents)}</td>
+      <td>${esc(s.name)}</td><td>${esc(s.category)}</td><td>${duration(s.duration_min)}</td><td>${euro(s.price_cents)}</td><td>${s.vat_rate}%</td>
       <td>${s.active ? '' : 'niet online'}</td></tr>`).join('');
   $$('#svc-table [data-id]').forEach((tr) => (tr.onclick = () => openService(S.boot.services.find((s) => s.id === Number(tr.dataset.id)))));
 }
@@ -564,8 +575,9 @@ function openService(s) {
       <datalist id="cats">${[...new Set(S.boot.services.map((x) => x.category))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="row2">
         <label><span>Duur (minuten)</span><input name="duration_min" type="number" min="5" step="5" value="${s.duration_min || 30}"></label>
-        <label><span>Prijs (€)</span><input name="price" type="number" min="0" step="0.05" value="${((s.price_cents || 0) / 100).toFixed(2)}"></label>
+        <label><span>Prijs incl. btw (€)</span><input name="price" type="number" min="0" step="0.05" value="${((s.price_cents || 0) / 100).toFixed(2)}"></label>
       </div>
+      <label><span>Btw-tarief</span><select name="vat_rate">${[9, 21, 0].map((r) => `<option value="${r}" ${r === (s.vat_rate ?? 9) ? 'selected' : ''}>${r}%</option>`).join('')}</select></label>
       <label><span>Omschrijving</span><input name="description" value="${esc(s.description || '')}"></label>
       <div class="row2">
         <label><span>Volgorde</span><input name="sort" type="number" value="${s.sort || 0}"></label>
@@ -580,7 +592,7 @@ function openService(s) {
     const body = {
       name: f.name.value, category: f.category.value, duration_min: Number(f.duration_min.value),
       price_cents: Math.round(Number(f.price.value) * 100), description: f.description.value,
-      sort: Number(f.sort.value), active: f.active.checked,
+      sort: Number(f.sort.value), active: f.active.checked, vat_rate: Number(f.vat_rate.value),
     };
     try {
       await api(s.id ? `/api/admin/services/${s.id}` : '/api/admin/services', { method: s.id ? 'PUT' : 'POST', body });
@@ -643,7 +655,8 @@ function openStaff(s) {
 function renderSettings() {
   const s = S.boot.settings;
   const f = $('#settings-form');
-  for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead']) f[k].value = s[k];
+  for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead', 'kvk_number', 'vat_number', 'receipt_footer']) f[k].value = s[k] ?? '';
+  f.cash_float.value = ((s.cash_float_cents || 0) / 100).toFixed(2).replace('.', ',');
   f.slot_step_min.value = String(s.slot_step_min);
   $('#hours').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => {
     const h = s.opening_hours[d];
@@ -675,6 +688,8 @@ async function saveSettings(e) {
         salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value,
         slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value),
         max_days_ahead: Number(f.max_days_ahead.value), opening_hours,
+        kvk_number: f.kvk_number.value, vat_number: f.vat_number.value, receipt_footer: f.receipt_footer.value,
+        cash_float_cents: parseEuro(f.cash_float.value) || 0,
       },
     });
     await loadBoot();
@@ -691,6 +706,7 @@ function openModal(title, html) {
 function closeModal() { $('#overlay').classList.add('hidden'); }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 function toast(msg) {
+  $$('.toast').forEach((t) => t.remove());
   const el = document.createElement('div');
   el.className = 'toast';
   el.textContent = msg;

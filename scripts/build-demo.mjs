@@ -10,12 +10,18 @@ const out = path.join(root, 'dist-demo');
 fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'public'), out, { recursive: true });
 fs.mkdirSync(path.join(out, 'demo'), { recursive: true });
-for (const f of ['mock-boot.js', 'mock-api.js']) fs.copyFileSync(path.join(root, 'demo', f), path.join(out, 'demo', f));
-for (const f of ['seed.js', 'availability.js']) fs.copyFileSync(path.join(root, 'src', f), path.join(out, 'demo', f));
+for (const f of ['mock-boot.js', 'demo-api.js', 'demo-seed.js']) fs.copyFileSync(path.join(root, 'demo', f), path.join(out, 'demo', f));
+// De echte API-code (zonder Node-imports) draait ook in de browser
+for (const f of ['seed.js', 'schema.js', 'availability.js', 'checkout.js', 'api.js']) {
+  fs.copyFileSync(path.join(root, 'src', f), path.join(out, 'demo', f));
+}
+// SQLite voor de browser
+const sqljs = path.join(root, 'node_modules', 'sql.js', 'dist');
+for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) fs.copyFileSync(path.join(sqljs, f), path.join(out, 'demo', f));
 
 // Demo-scripts vóór common.js invoegen in elke pagina
 let pages = 0;
-for (const rel of ['index.html', 'afspraak.html', 'admin/index.html']) {
+for (const rel of ['index.html', 'afspraak.html', 'admin/index.html', 'admin/bon.html']) {
   const file = path.join(out, rel);
   const up = rel.includes('/') ? '../' : '';
   const html = fs.readFileSync(file, 'utf8');
@@ -25,7 +31,7 @@ for (const rel of ['index.html', 'afspraak.html', 'admin/index.html']) {
     file,
     html.replace(
       tag,
-      `<script src="${up}demo/mock-boot.js"></script>\n  <script type="module" src="${up}demo/mock-api.js"></script>\n  ${tag}`
+      `<script src="${up}demo/mock-boot.js"></script>\n  <script src="${up}demo/sql-wasm.js"></script>\n  <script type="module" src="${up}demo/demo-api.js"></script>\n  ${tag}`
     )
   );
   pages++;

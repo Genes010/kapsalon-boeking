@@ -1,0 +1,805 @@
+// Alle API-logica, los van Express. Gebruikt door de server (src/app.js)
+// en door de demo in de browser (demo/demo-api.js), met dezelfde database-opzet.
+// Geen Node-imports hier.
+import { getSettings, setSettings, tx } from './schema.js';
+import {
+  addDays, busyFor, isValidDate, nowLocal, onlineSlots, overlaps, toHHMM, toMin,
+} from './availability.js';
+import {
+  VAT_RATES, computeSale, localStamp, randomCode, randomToken, settle, vatBreakdown,
+} from './checkout.js';
+
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const bad = (msg) => new HttpError(400, msg);
+const notFound = (what) => new HttpError(404, `${what} niet gevonden`);
+class Created { constructor(body) { this.body = body; } }
+const created = (body) => new Created(body);
+
+const str = (v, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+const isTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const int = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+const isCents = (n) => Number.isInteger(n) && Math.abs(n) <= 100_000_00;
+
+/**
+ * @param db   database met prepare().get/all/run en exec (node:sqlite of sql.js-adapter)
+ * @param opts.now  () => {date, minutes}  (voor tests)
+ * @param opts.stamp () => 'YYYY-MM-DD HH:MM:SS'
+ */
+export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp() } = {}) {
+  const routes = [];
+  const on = (method, pattern, fn, { admin = false } = {}) =>
+    routes.push({ method, re: new RegExp(`^${pattern}$`), fn, admin });
+
+  // ---------- Hulpfuncties ----------
+  const activeStaff = () => db.prepare('SELECT * FROM staff WHERE active = 1 ORDER BY sort, id').all();
+  const activeServices = () => db.prepare('SELECT * FROM services WHERE active = 1 ORDER BY sort, id').all();
+  const service = (id) => db.prepare('SELECT * FROM services WHERE id = ?').get(Number(id));
+  const product = (id) => db.prepare('SELECT * FROM products WHERE id = ?').get(Number(id));
+  const staffMember = (id) => db.prepare('SELECT * FROM staff WHERE id = ?').get(Number(id));
+  const getBusy = (staffId, date) => busyFor(db, staffId, date);
+  const staffFor = (staffId) => {
+    let list = activeStaff();
+    if (staffId) list = list.filter((s) => s.id === Number(staffId));
+    return list;
+  };
+
+  const APPT_SELECT = `
+    SELECT a.*, c.first_name, c.last_name, c.email, c.phone,
+           s.name AS service_name, s.price_cents, st.name AS staff_name, st.color AS staff_color,
+           sa.number AS sale_number
+    FROM appointments a
+    LEFT JOIN customers c ON c.id = a.customer_id
+    LEFT JOIN services s ON s.id = a.service_id
+    LEFT JOIN staff st ON st.id = a.staff_id
+    LEFT JOIN sales sa ON sa.id = a.sale_id`;
+
+  const presentAppt = (a) =>
+    a && {
+      id: a.id, date: a.date, start: toHHMM(a.start_min), end: toHHMM(a.end_min),
+      start_min: a.start_min, end_min: a.end_min,
+      staff_id: a.staff_id, staff_name: a.staff_name, staff_color: a.staff_color,
+      service_id: a.service_id, service_name: a.service_name, price_cents: a.price_cents,
+      customer_id: a.customer_id, customer_name: [a.first_name, a.last_name].filter(Boolean).join(' '),
+      email: a.email, phone: a.phone, notes: a.notes, source: a.source, status: a.status,
+      created_at: a.created_at, sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
+    };
+
+  const getAppt = (id) => presentAppt(db.prepare(`${APPT_SELECT} WHERE a.id = ?`).get(Number(id)));
+
+  function findOrCreateCustomer({ first_name, last_name, email, phone }) {
+    let c = null;
+    if (email) c = db.prepare('SELECT * FROM customers WHERE lower(email) = lower(?)').get(email);
+    if (!c && phone) c = db.prepare('SELECT * FROM customers WHERE phone = ?').get(phone);
+    if (c) {
+      db.prepare(
+        `UPDATE customers SET first_name = ?, last_name = ?,
+           email = CASE WHEN ? <> '' THEN ? ELSE email END,
+           phone = CASE WHEN ? <> '' THEN ? ELSE phone END
+         WHERE id = ?`
+      ).run(first_name, last_name, email, email, phone, phone, c.id);
+      return c.id;
+    }
+    return Number(
+      db.prepare('INSERT INTO customers (first_name, last_name, email, phone, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(first_name, last_name, email, phone, stamp()).lastInsertRowid
+    );
+  }
+
+  // =====================================================================
+  // Publiek
+  // =====================================================================
+  on('GET', 'info', () => {
+    const s = getSettings(db);
+    return {
+      salon_name: s.salon_name, address: s.address, phone: s.phone,
+      opening_hours: s.opening_hours, max_days_ahead: s.max_days_ahead, today: now().date,
+      services: activeServices().map(({ id, name, category, duration_min, price_cents, description }) => ({
+        id, name, category, duration_min, price_cents, description,
+      })),
+      staff: activeStaff().map(({ id, name, color, work_days }) => ({ id, name, color, work_days })),
+    };
+  });
+
+  const svcFromQuery = (id) => {
+    const svc = service(id);
+    if (!svc || !svc.active) throw bad('Onbekende behandeling');
+    return svc;
+  };
+
+  on('GET', 'slots', ({ q }) => {
+    const date = q.get('date');
+    if (!isValidDate(date)) throw bad('Ongeldige datum');
+    const svc = svcFromQuery(q.get('service_id'));
+    const slots = onlineSlots(getBusy, getSettings(db), { date, service: svc, staffList: staffFor(q.get('staff_id')), now: now() });
+    return { date, slots };
+  });
+
+  on('GET', 'days', ({ q }) => {
+    const from = q.get('from');
+    if (!isValidDate(from)) throw bad('Ongeldige datum');
+    const svc = svcFromQuery(q.get('service_id'));
+    const days = Math.min(Number(q.get('days')) || 42, 92);
+    const staffList = staffFor(q.get('staff_id'));
+    const settings = getSettings(db);
+    const n = now();
+    const available = [];
+    for (let i = 0; i < days; i++) {
+      const d = addDays(from, i);
+      if (onlineSlots(getBusy, settings, { date: d, service: svc, staffList, now: n }).length) available.push(d);
+    }
+    return { available };
+  });
+
+  const publicAppt = (a) => ({
+    date: a.date, start: a.start, end: a.end, service_name: a.service_name, price_cents: a.price_cents,
+    staff_name: a.staff_name, customer_name: a.customer_name, status: a.status,
+  });
+
+  on('POST', 'bookings', ({ b }) => {
+    const first_name = str(b.first_name, 80);
+    const last_name = str(b.last_name, 80);
+    const email = str(b.email, 160).toLowerCase();
+    const phone = str(b.phone, 40);
+    const notes = str(b.notes, 1000);
+    if (!first_name) throw bad('Vul je voornaam in');
+    if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
+    if (phone.replace(/\D/g, '').length < 8) throw bad('Vul een geldig telefoonnummer in');
+    if (!isValidDate(b.date) || !isTime(b.time)) throw bad('Kies een datum en tijd');
+    const svc = svcFromQuery(b.service_id);
+
+    const result = tx(db, () => {
+      // Opnieuw controleren binnen de transactie: is het slot nog vrij?
+      const slots = onlineSlots(getBusy, getSettings(db), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now() });
+      const slot = slots.find((s) => s.time === b.time);
+      if (!slot) throw new HttpError(409, 'Dit tijdstip is helaas net bezet. Kies een ander moment.');
+
+      // Geen voorkeur: kies de medewerker met de minste afspraken die dag
+      let staffId = slot.staff_ids[0];
+      if (!b.staff_id && slot.staff_ids.length > 1) {
+        const count = db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE staff_id = ? AND date = ? AND status = 'booked'");
+        staffId = slot.staff_ids
+          .map((id) => ({ id, n: count.get(id, b.date).n }))
+          .sort((x, y) => x.n - y.n || x.id - y.id)[0].id;
+      }
+      const customerId = findOrCreateCustomer({ first_name, last_name, email, phone });
+      const token = randomToken();
+      const id = db.prepare(
+        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?, ?)`
+      ).run(customerId, staffId, svc.id, b.date, slot.minutes, slot.minutes + svc.duration_min, notes, token, stamp()).lastInsertRowid;
+      return { id: Number(id), token };
+    });
+    return created({ token: result.token, appointment: publicAppt(getAppt(result.id)) });
+  });
+
+  const byToken = (token) => {
+    const row = db.prepare('SELECT id FROM appointments WHERE token = ?').get(String(token));
+    if (!row) throw notFound('Afspraak');
+    return getAppt(row.id);
+  };
+  const canCancel = (a) => {
+    const n = now();
+    const s = getSettings(db);
+    if (a.status !== 'booked' || a.sale_id) return false;
+    if (a.date < n.date) return false;
+    return !(a.date === n.date && a.start_min - n.minutes < s.min_notice_min);
+  };
+
+  on('GET', 'bookings/([^/]+)', ({ m }) => {
+    const a = byToken(decodeURIComponent(m[1]));
+    return { appointment: publicAppt(a), can_cancel: canCancel(a), phone: getSettings(db).phone };
+  });
+
+  on('POST', 'bookings/([^/]+)/cancel', ({ m }) => {
+    const a = byToken(decodeURIComponent(m[1]));
+    if (!canCancel(a)) throw bad('Deze afspraak kan niet meer online worden geannuleerd. Bel de salon.');
+    db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(a.id);
+    return { ok: true };
+  });
+
+  // =====================================================================
+  // Admin: agenda, klanten, behandelingen, medewerkers, instellingen
+  // =====================================================================
+  const admin = (method, pattern, fn) => on(method, `admin/${pattern}`, fn, { admin: true });
+
+  admin('GET', 'bootstrap', () => ({
+    settings: getSettings(db),
+    today: now().date,
+    staff: db.prepare('SELECT * FROM staff ORDER BY sort, id').all(),
+    services: db.prepare('SELECT * FROM services ORDER BY sort, id').all(),
+    products: db.prepare('SELECT * FROM products ORDER BY sort, id').all(),
+  }));
+
+  admin('GET', 'calendar', ({ q }) => {
+    const from = q.get('from');
+    const days = Math.min(Math.max(Number(q.get('days')) || 1, 1), 31);
+    if (!isValidDate(from)) throw bad('Ongeldige datum');
+    const to = addDays(from, days - 1);
+    const rows = db.prepare(`${APPT_SELECT} WHERE a.date BETWEEN ? AND ? AND a.status = 'booked' ORDER BY a.date, a.start_min`).all(from, to);
+    return { from, to, appointments: rows.map(presentAppt) };
+  });
+
+  function readApptInput(b, existing) {
+    const staff = staffMember(b.staff_id ?? existing?.staff_id);
+    if (!staff) throw bad('Kies een medewerker');
+    const svcId = 'service_id' in b ? b.service_id : existing?.service_id;
+    const svc = svcId ? service(svcId) : null;
+    if (svcId && !svc) throw bad('Onbekende behandeling');
+    const date = b.date ?? existing?.date;
+    if (!isValidDate(date)) throw bad('Ongeldige datum');
+    const startStr = b.start ?? existing?.start;
+    if (!isTime(startStr)) throw bad('Ongeldige begintijd');
+    const start_min = toMin(startStr);
+    let duration = Number(b.duration_min);
+    if (!duration) {
+      duration = existing && b.service_id === undefined ? existing.end_min - existing.start_min : svc?.duration_min;
+    }
+    if (!Number.isInteger(duration) || duration < 5 || duration > 720) throw bad('Ongeldige duur');
+    const end_min = start_min + duration;
+    if (end_min > 24 * 60) throw bad('Afspraak loopt over middernacht');
+    return { staff, svc, date, start_min, end_min, notes: b.notes !== undefined ? str(b.notes, 1000) : existing?.notes ?? '' };
+  }
+
+  function checkConflict(staffId, date, start, end, excludeId, allow) {
+    if (allow) return;
+    const clash = busyFor(db, staffId, date, excludeId).find((x) => overlaps(start, end, x.start_min, x.end_min));
+    if (clash) {
+      const c = getAppt(clash.id);
+      throw new HttpError(409, `Overlapt met ${c.customer_name || 'een afspraak'} (${c.start}–${c.end}). Toch opslaan?`);
+    }
+  }
+
+  function customerFromBody(b) {
+    if (b.customer_id) {
+      const c = db.prepare('SELECT id FROM customers WHERE id = ?').get(Number(b.customer_id));
+      if (!c) throw notFound('Klant');
+      return c.id;
+    }
+    if (b.customer) {
+      const first_name = str(b.customer.first_name, 80);
+      if (!first_name) throw bad('Vul de voornaam van de klant in');
+      const email = str(b.customer.email, 160).toLowerCase();
+      if (email && !isEmail(email)) throw bad('Ongeldig e-mailadres');
+      return findOrCreateCustomer({ first_name, last_name: str(b.customer.last_name, 80), email, phone: str(b.customer.phone, 40) });
+    }
+    return null; // afspraak zonder klant (bv. blokkade / pauze)
+  }
+
+  admin('POST', 'appointments', ({ b }) => {
+    const id = tx(db, () => {
+      const v = readApptInput(b);
+      checkConflict(v.staff.id, v.date, v.start_min, v.end_min, null, b.allow_overlap);
+      const customerId = customerFromBody(b);
+      return db.prepare(
+        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?)`
+      ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, randomToken(), stamp()).lastInsertRowid;
+    });
+    return created(getAppt(id));
+  });
+
+  admin('PUT', 'appointments/(\\d+)', ({ b, m }) => {
+    tx(db, () => {
+      const existing = getAppt(m[1]);
+      if (!existing) throw notFound('Afspraak');
+      const v = readApptInput(b, existing);
+      checkConflict(v.staff.id, v.date, v.start_min, v.end_min, existing.id, b.allow_overlap);
+      const customerId = b.customer_id !== undefined || b.customer ? customerFromBody(b) : existing.customer_id;
+      db.prepare(
+        `UPDATE appointments SET customer_id = ?, staff_id = ?, service_id = ?, date = ?, start_min = ?, end_min = ?, notes = ?
+         WHERE id = ?`
+      ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, existing.id);
+    });
+    return getAppt(m[1]);
+  });
+
+  admin('DELETE', 'appointments/(\\d+)', ({ m }) => {
+    const a = getAppt(m[1]);
+    if (!a) throw notFound('Afspraak');
+    if (a.sale_id) throw bad('Deze afspraak is al afgerekend en kan niet geannuleerd worden');
+    db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(a.id);
+    return { ok: true };
+  });
+
+  // Klanten
+  admin('GET', 'customers', ({ q }) => {
+    const term = `%${str(q.get('q') || '', 80)}%`;
+    return db.prepare(
+      `SELECT c.*,
+         (SELECT COUNT(*) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked') AS visits,
+         (SELECT MAX(date) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked') AS last_visit
+       FROM customers c
+       WHERE (first_name || ' ' || last_name) LIKE ? OR email LIKE ? OR phone LIKE ?
+       ORDER BY first_name, last_name LIMIT 50`
+    ).all(term, term, term);
+  });
+
+  admin('GET', 'customers/(\\d+)', ({ m }) => {
+    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(Number(m[1]));
+    if (!c) throw notFound('Klant');
+    const history = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? ORDER BY a.date DESC, a.start_min DESC LIMIT 100`).all(c.id).map(presentAppt);
+    const sales = db.prepare('SELECT id, number, date, total_cents, credit_of FROM sales WHERE customer_id = ? ORDER BY id DESC LIMIT 100').all(c.id);
+    const spent = sales.reduce((s, x) => s + x.total_cents, 0);
+    return { ...c, history, sales, spent_cents: spent };
+  });
+
+  admin('PUT', 'customers/(\\d+)', ({ b, m }) => {
+    const first_name = str(b.first_name, 80);
+    if (!first_name) throw bad('Voornaam is verplicht');
+    const email = str(b.email, 160).toLowerCase();
+    if (email && !isEmail(email)) throw bad('Ongeldig e-mailadres');
+    const r = db.prepare('UPDATE customers SET first_name = ?, last_name = ?, email = ?, phone = ?, notes = ? WHERE id = ?')
+      .run(first_name, str(b.last_name, 80), email, str(b.phone, 40), str(b.notes, 2000), Number(m[1]));
+    if (!r.changes) throw notFound('Klant');
+    return { ok: true };
+  });
+
+  // Behandelingen
+  const vatRate = (v, fallback) => {
+    const n = v === undefined ? fallback : Number(v);
+    if (!VAT_RATES.includes(n)) throw bad(`Btw-tarief moet ${VAT_RATES.join(', ')} zijn`);
+    return n;
+  };
+
+  function readService(b = {}) {
+    const name = str(b.name, 120);
+    if (!name) throw bad('Naam is verplicht');
+    const duration_min = Number(b.duration_min);
+    if (!Number.isInteger(duration_min) || duration_min < 5 || duration_min > 600) throw bad('Duur moet tussen 5 en 600 minuten zijn');
+    const price_cents = Math.round(Number(b.price_cents));
+    if (!Number.isFinite(price_cents) || price_cents < 0) throw bad('Ongeldige prijs');
+    return {
+      name, category: str(b.category, 60) || 'Overig', duration_min, price_cents,
+      description: str(b.description, 500), active: b.active === false ? 0 : 1, sort: Number(b.sort) || 0,
+      vat_rate: vatRate(b.vat_rate, 9),
+    };
+  }
+  admin('POST', 'services', ({ b }) => {
+    const v = readService(b);
+    const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate).lastInsertRowid;
+    return created(service(id));
+  });
+  admin('PUT', 'services/(\\d+)', ({ b, m }) => {
+    const v = readService(b);
+    const r = db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ? WHERE id = ?')
+      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, Number(m[1]));
+    if (!r.changes) throw notFound('Behandeling');
+    return service(m[1]);
+  });
+
+  // Medewerkers
+  function readStaff(b = {}) {
+    const name = str(b.name, 80);
+    if (!name) throw bad('Naam is verplicht');
+    const color = /^#[0-9a-f]{6}$/i.test(b.color) ? b.color : '#7c6a5a';
+    const days = Array.isArray(b.work_days) ? b.work_days : String(b.work_days ?? '').split(',');
+    const work_days = [...new Set(days.map(Number).filter((d) => d >= 0 && d <= 6))].sort().join(',');
+    return { name, color, work_days, active: b.active === false ? 0 : 1, sort: Number(b.sort) || 0 };
+  }
+  admin('POST', 'staff', ({ b }) => {
+    const v = readStaff(b);
+    const id = db.prepare('INSERT INTO staff (name, color, work_days, active, sort) VALUES (?, ?, ?, ?, ?)')
+      .run(v.name, v.color, v.work_days, v.active, v.sort).lastInsertRowid;
+    return created(staffMember(id));
+  });
+  admin('PUT', 'staff/(\\d+)', ({ b, m }) => {
+    const v = readStaff(b);
+    const r = db.prepare('UPDATE staff SET name = ?, color = ?, work_days = ?, active = ?, sort = ? WHERE id = ?')
+      .run(v.name, v.color, v.work_days, v.active, v.sort, Number(m[1]));
+    if (!r.changes) throw notFound('Medewerker');
+    return staffMember(m[1]);
+  });
+
+  // Instellingen
+  admin('PUT', 'settings', ({ b }) => {
+    const patch = {};
+    for (const k of ['salon_name', 'address', 'phone', 'kvk_number', 'vat_number', 'receipt_footer']) {
+      if (k in b) patch[k] = str(b[k], 300);
+    }
+    for (const k of ['slot_step_min', 'min_notice_min', 'max_days_ahead', 'cash_float_cents']) {
+      if (!(k in b)) continue;
+      const n = Number(b[k]);
+      if (!Number.isInteger(n) || n < 0 || n > 10_000_000) throw bad(`Ongeldige waarde voor ${k}`);
+      if (k === 'slot_step_min' && ![5, 10, 15, 20, 30, 60].includes(n)) throw bad('Stapgrootte moet 5, 10, 15, 20, 30 of 60 zijn');
+      patch[k] = n;
+    }
+    if (b.opening_hours) {
+      const oh = {};
+      for (let d = 0; d <= 6; d++) {
+        const h = b.opening_hours[d];
+        if (!h) { oh[d] = null; continue; }
+        if (!isTime(h.open) || !isTime(h.close) || toMin(h.open) >= toMin(h.close)) throw bad('Ongeldige openingstijden');
+        oh[d] = { open: h.open, close: h.close };
+      }
+      patch.opening_hours = oh;
+    }
+    setSettings(db, patch);
+    return getSettings(db);
+  });
+
+  // =====================================================================
+  // Kassa: producten, voorraad
+  // =====================================================================
+  function readProduct(b = {}) {
+    const name = str(b.name, 120);
+    if (!name) throw bad('Naam is verplicht');
+    const price_cents = Math.round(Number(b.price_cents));
+    if (!isCents(price_cents) || price_cents < 0) throw bad('Ongeldige prijs');
+    return {
+      name, category: str(b.category, 60) || 'Overig', price_cents, vat_rate: vatRate(b.vat_rate, 21),
+      barcode: str(b.barcode, 60), active: b.active === false ? 0 : 1, sort: Number(b.sort) || 0,
+    };
+  }
+  admin('GET', 'products', () => db.prepare('SELECT * FROM products ORDER BY sort, id').all());
+  admin('POST', 'products', ({ b }) => {
+    const v = readProduct(b);
+    const stock = Number.isInteger(Number(b.stock)) ? Number(b.stock) : 0;
+    const id = tx(db, () => {
+      const id = db.prepare('INSERT INTO products (name, category, price_cents, vat_rate, barcode, active, sort, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(v.name, v.category, v.price_cents, v.vat_rate, v.barcode, v.active, v.sort, stock).lastInsertRowid;
+      if (stock) db.prepare('INSERT INTO stock_moves (product_id, delta, reason, created_at) VALUES (?, ?, ?, ?)').run(id, stock, 'Beginvoorraad', stamp());
+      return id;
+    });
+    return created(product(id));
+  });
+  admin('PUT', 'products/(\\d+)', ({ b, m }) => {
+    const v = readProduct(b);
+    const r = db.prepare('UPDATE products SET name = ?, category = ?, price_cents = ?, vat_rate = ?, barcode = ?, active = ?, sort = ? WHERE id = ?')
+      .run(v.name, v.category, v.price_cents, v.vat_rate, v.barcode, v.active, v.sort, Number(m[1]));
+    if (!r.changes) throw notFound('Product');
+    return product(m[1]);
+  });
+  admin('POST', 'products/(\\d+)/stock', ({ b, m }) => {
+    const p = product(m[1]);
+    if (!p) throw notFound('Product');
+    const delta = Number(b.delta);
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 10000) throw bad('Ongeldig aantal');
+    tx(db, () => {
+      db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(delta, p.id);
+      db.prepare('INSERT INTO stock_moves (product_id, delta, reason, created_at) VALUES (?, ?, ?, ?)')
+        .run(p.id, delta, str(b.reason, 120) || (delta > 0 ? 'Levering' : 'Correctie'), stamp());
+    });
+    return product(p.id);
+  });
+  admin('GET', 'products/(\\d+)/moves', ({ m }) => db.prepare(
+    `SELECT sm.*, s.number AS sale_number FROM stock_moves sm LEFT JOIN sales s ON s.id = sm.sale_id
+     WHERE sm.product_id = ? ORDER BY sm.id DESC LIMIT 100`
+  ).all(Number(m[1])));
+
+  // =====================================================================
+  // Kassa: cadeaubonnen
+  // =====================================================================
+  const giftcardByCode = (code) =>
+    db.prepare('SELECT * FROM giftcards WHERE code = ?').get(String(code || '').trim().toUpperCase());
+
+  admin('GET', 'giftcards', ({ q }) => {
+    const term = `%${str(q.get('q') || '', 40).toUpperCase()}%`;
+    return db.prepare(
+      `SELECT g.*, s.number AS sale_number FROM giftcards g LEFT JOIN sales s ON s.id = g.sale_id
+       WHERE g.code LIKE ? ORDER BY g.id DESC LIMIT 100`
+    ).all(term);
+  });
+  admin('GET', 'giftcards/code/([^/]+)', ({ m }) => {
+    const g = giftcardByCode(decodeURIComponent(m[1]));
+    if (!g) throw notFound('Cadeaubon');
+    return g;
+  });
+
+  // =====================================================================
+  // Kassa: bonnen
+  // =====================================================================
+  function nextNumber(date) {
+    const year = date.slice(0, 4);
+    const last = db.prepare("SELECT number FROM sales WHERE number LIKE ? ORDER BY id DESC LIMIT 1").get(`${year}-%`);
+    const n = last ? Number(last.number.split('-')[1]) + 1 : 1;
+    return `${year}-${String(n).padStart(5, '0')}`;
+  }
+
+  function getSale(id) {
+    const s = db.prepare(
+      `SELECT s.*, c.first_name, c.last_name, c.email, c.phone, o.number AS credit_of_number,
+              (SELECT number FROM sales x WHERE x.credit_of = s.id) AS credited_by_number,
+              (SELECT id FROM sales x WHERE x.credit_of = s.id) AS credited_by
+       FROM sales s LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN sales o ON o.id = s.credit_of
+       WHERE s.id = ?`
+    ).get(Number(id));
+    if (!s) return null;
+    const lines = db.prepare(
+      `SELECT l.*, st.name AS staff_name, g.code AS giftcard_code
+       FROM sale_lines l LEFT JOIN staff st ON st.id = l.staff_id LEFT JOIN giftcards g ON g.id = l.giftcard_id
+       WHERE l.sale_id = ? ORDER BY l.id`
+    ).all(s.id);
+    const payments = db.prepare(
+      `SELECT p.*, g.code AS giftcard_code, g.balance_cents AS giftcard_balance
+       FROM payments p LEFT JOIN giftcards g ON g.id = p.giftcard_id WHERE p.sale_id = ? ORDER BY p.id`
+    ).all(s.id);
+    return {
+      ...s,
+      customer_name: [s.first_name, s.last_name].filter(Boolean).join(' '),
+      lines, payments, vat: vatBreakdown(lines),
+    };
+  }
+
+  function readLines(input) {
+    if (!Array.isArray(input) || !input.length) throw bad('De bon is leeg');
+    if (input.length > 100) throw bad('Te veel regels');
+    return input.map((l) => {
+      const qty = Number(l.qty ?? 1);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 999) throw bad('Ongeldig aantal');
+      const discount_cents = Number(l.discount_cents || 0);
+      if (!isCents(discount_cents) || discount_cents < 0) throw bad('Ongeldige korting');
+      const staff_id = int(l.staff_id);
+      if (staff_id && !staffMember(staff_id)) throw bad('Onbekende medewerker');
+      let unit = l.unit_price_cents === undefined ? null : Number(l.unit_price_cents);
+      if (unit !== null && (!isCents(unit) || unit < 0)) throw bad('Ongeldige prijs');
+
+      if (l.kind === 'service') {
+        const s = service(l.ref_id);
+        if (!s) throw bad('Onbekende behandeling');
+        return { kind: 'service', ref_id: s.id, description: s.name, qty, unit_price_cents: unit ?? s.price_cents, discount_cents, vat_rate: s.vat_rate, staff_id };
+      }
+      if (l.kind === 'product') {
+        const p = product(l.ref_id);
+        if (!p) throw bad('Onbekend product');
+        return { kind: 'product', ref_id: p.id, description: p.name, qty, unit_price_cents: unit ?? p.price_cents, discount_cents, vat_rate: p.vat_rate, staff_id };
+      }
+      if (l.kind === 'giftcard') {
+        if (!unit || unit < 500) throw bad('Een cadeaubon is minimaal € 5');
+        if (qty !== 1) throw bad('Verkoop cadeaubonnen één per regel');
+        return { kind: 'giftcard', ref_id: null, description: 'Cadeaubon', qty: 1, unit_price_cents: unit, discount_cents: 0, vat_rate: 0, staff_id };
+      }
+      if (l.kind === 'custom') {
+        const description = str(l.description, 120);
+        if (!description) throw bad('Omschrijving is verplicht');
+        if (unit === null) throw bad('Prijs is verplicht');
+        return { kind: 'custom', ref_id: null, description, qty, unit_price_cents: unit, discount_cents, vat_rate: vatRate(l.vat_rate, 21), staff_id };
+      }
+      throw bad('Onbekend soort regel');
+    });
+  }
+
+  const insertLine = db.prepare(
+    `INSERT INTO sale_lines (sale_id, kind, ref_id, description, qty, unit_price_cents, discount_cents, alloc_discount_cents, total_cents, vat_rate, staff_id, giftcard_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const insertPayment = db.prepare('INSERT INTO payments (sale_id, method, amount_cents, giftcard_id) VALUES (?, ?, ?, ?)');
+  const insertMove = db.prepare('INSERT INTO stock_moves (product_id, delta, reason, sale_id, created_at) VALUES (?, ?, ?, ?, ?)');
+
+  admin('POST', 'sales', ({ b }) => {
+    const lines = readLines(b.lines);
+    const saleDiscount = Number(b.discount_cents || 0);
+    if (!isCents(saleDiscount) || saleDiscount < 0) throw bad('Ongeldige korting');
+    const calc = computeSale(lines, saleDiscount);
+
+    const payIn = Array.isArray(b.payments) ? b.payments : [];
+    for (const p of payIn) {
+      if (!['cash', 'pin', 'giftcard'].includes(p.method)) throw bad('Onbekende betaalwijze');
+      if (!isCents(Number(p.amount_cents)) || Number(p.amount_cents) < 0) throw bad('Ongeldig bedrag');
+    }
+    let settled;
+    try {
+      settled = settle(calc.total_cents, payIn.map((p) => ({ method: p.method, amount_cents: Number(p.amount_cents), code: p.code })));
+    } catch (e) {
+      throw bad(e.message);
+    }
+
+    const customerId = int(b.customer_id);
+    if (customerId && !db.prepare('SELECT id FROM customers WHERE id = ?').get(customerId)) throw notFound('Klant');
+    const apptId = int(b.appointment_id);
+
+    const id = tx(db, () => {
+      const ts = stamp();
+      const date = ts.slice(0, 10);
+      if (apptId) {
+        const a = db.prepare('SELECT id, sale_id FROM appointments WHERE id = ?').get(apptId);
+        if (!a) throw notFound('Afspraak');
+        if (a.sale_id) throw bad('Deze afspraak is al afgerekend');
+      }
+      // Cadeaubonnen waarmee betaald wordt: saldo controleren
+      const giftPays = settled.payments.filter((p) => p.method === 'giftcard').map((p) => {
+        const g = giftcardByCode(p.code);
+        if (!g || !g.active) throw bad(`Cadeaubon ${p.code || ''} niet gevonden`);
+        if (g.balance_cents < p.amount_cents) throw bad(`Saldo cadeaubon ${g.code} is te laag (${(g.balance_cents / 100).toFixed(2)})`);
+        return { p, g };
+      });
+      // Voorraad: mag niet negatief worden
+      for (const l of calc.lines.filter((x) => x.kind === 'product')) {
+        const p = product(l.ref_id);
+        const already = calc.lines.filter((x) => x.kind === 'product' && x.ref_id === l.ref_id).reduce((s, x) => s + x.qty, 0);
+        if (p.stock < already && !b.allow_negative_stock) {
+          throw new HttpError(409, `Nog maar ${p.stock} op voorraad van ${p.name}. Toch verkopen?`);
+        }
+      }
+
+      const saleId = Number(db.prepare(
+        `INSERT INTO sales (number, date, created_at, customer_id, appointment_id, subtotal_cents, discount_cents, total_cents, change_cents)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(nextNumber(date), date, ts, customerId, apptId, calc.subtotal_cents, calc.discount_cents, calc.total_cents, settled.change_cents).lastInsertRowid);
+
+      for (const l of calc.lines) {
+        let giftId = null;
+        if (l.kind === 'giftcard') {
+          let code;
+          do code = randomCode(); while (giftcardByCode(code));
+          giftId = Number(db.prepare('INSERT INTO giftcards (code, initial_cents, balance_cents, created_at, sale_id) VALUES (?, ?, ?, ?, ?)')
+            .run(code, l.total_cents, l.total_cents, ts, saleId).lastInsertRowid);
+        }
+        insertLine.run(saleId, l.kind, l.ref_id, l.description, l.qty, l.unit_price_cents, l.discount_cents, l.alloc_discount_cents, l.total_cents, l.vat_rate, l.staff_id, giftId);
+        if (l.kind === 'product') {
+          db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(l.qty, l.ref_id);
+          insertMove.run(l.ref_id, -l.qty, 'Verkoop', saleId, ts);
+        }
+      }
+      for (const p of settled.payments) {
+        const gp = giftPays.find((x) => x.p === p);
+        if (gp) db.prepare('UPDATE giftcards SET balance_cents = balance_cents - ? WHERE id = ?').run(p.amount_cents, gp.g.id);
+        insertPayment.run(saleId, p.method, p.amount_cents, gp ? gp.g.id : null);
+      }
+      if (apptId) db.prepare('UPDATE appointments SET sale_id = ? WHERE id = ?').run(saleId, apptId);
+      return saleId;
+    });
+    return created(getSale(id));
+  });
+
+  admin('GET', 'sales', ({ q }) => {
+    const from = q.get('from') || now().date;
+    const to = q.get('to') || from;
+    if (!isValidDate(from) || !isValidDate(to)) throw bad('Ongeldige datum');
+    return db.prepare(
+      `SELECT s.id, s.number, s.date, s.created_at, s.total_cents, s.credit_of,
+              (SELECT number FROM sales x WHERE x.credit_of = s.id) AS credited_by_number,
+              trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')) AS customer_name,
+              (SELECT group_concat(method, ',') FROM payments p WHERE p.sale_id = s.id) AS methods,
+              (SELECT group_concat(description, ', ') FROM sale_lines l WHERE l.sale_id = s.id) AS items
+       FROM sales s LEFT JOIN customers c ON c.id = s.customer_id
+       WHERE s.date BETWEEN ? AND ? ORDER BY s.id DESC LIMIT 500`
+    ).all(from, to);
+  });
+
+  admin('GET', 'sales/(\\d+)', ({ m }) => {
+    const s = getSale(m[1]);
+    if (!s) throw notFound('Bon');
+    return { sale: s, settings: getSettings(db) };
+  });
+
+  // Creditbon: de hele bon terugdraaien (geld terug op dezelfde manier, voorraad terug)
+  admin('POST', 'sales/(\\d+)/credit', ({ b, m }) => {
+    const reason = str(b.reason, 200);
+    if (!reason) throw bad('Geef een reden voor de creditbon');
+    const id = tx(db, () => {
+      const s = getSale(m[1]);
+      if (!s) throw notFound('Bon');
+      if (s.credit_of) throw bad('Een creditbon kan niet gecrediteerd worden');
+      if (s.credited_by) throw bad(`Deze bon is al gecrediteerd (${s.credited_by_number})`);
+      for (const l of s.lines.filter((x) => x.kind === 'giftcard')) {
+        const g = db.prepare('SELECT * FROM giftcards WHERE id = ?').get(l.giftcard_id);
+        if (g.balance_cents !== g.initial_cents) throw bad(`Cadeaubon ${g.code} is al (deels) gebruikt en kan niet worden teruggedraaid`);
+      }
+      const ts = stamp();
+      const date = ts.slice(0, 10);
+      const creditId = Number(db.prepare(
+        `INSERT INTO sales (number, date, created_at, customer_id, appointment_id, subtotal_cents, discount_cents, total_cents, change_cents, credit_of, reason)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?)`
+      ).run(nextNumber(date), date, ts, s.customer_id, -s.subtotal_cents, -s.discount_cents, -s.total_cents, s.id, reason).lastInsertRowid);
+      for (const l of s.lines) {
+        insertLine.run(creditId, l.kind, l.ref_id, l.description, -l.qty, l.unit_price_cents, -l.discount_cents, -l.alloc_discount_cents, -l.total_cents, l.vat_rate, l.staff_id, l.giftcard_id);
+        if (l.kind === 'product') {
+          db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(l.qty, l.ref_id);
+          insertMove.run(l.ref_id, l.qty, 'Creditbon', creditId, ts);
+        }
+        if (l.kind === 'giftcard') db.prepare('UPDATE giftcards SET balance_cents = 0, active = 0 WHERE id = ?').run(l.giftcard_id);
+      }
+      for (const p of s.payments) {
+        if (p.method === 'giftcard') db.prepare('UPDATE giftcards SET balance_cents = balance_cents + ? WHERE id = ?').run(p.amount_cents, p.giftcard_id);
+        insertPayment.run(creditId, p.method, -p.amount_cents, p.giftcard_id);
+      }
+      if (s.appointment_id) db.prepare('UPDATE appointments SET sale_id = NULL WHERE id = ? AND sale_id = ?').run(s.appointment_id, s.id);
+      return creditId;
+    });
+    return created(getSale(id));
+  });
+
+  // =====================================================================
+  // Kassa: dagrapport en dagafsluiting
+  // =====================================================================
+  function dayReport(date) {
+    const sales = db.prepare('SELECT * FROM sales WHERE date = ? ORDER BY id').all(date);
+    const ids = sales.map((s) => s.id);
+    const lines = ids.length ? db.prepare(`SELECT l.*, st.name AS staff_name FROM sale_lines l LEFT JOIN staff st ON st.id = l.staff_id WHERE l.sale_id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
+    const payments = ids.length ? db.prepare(`SELECT * FROM payments WHERE sale_id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
+    const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
+    const byKind = (k) => sum(lines.filter((l) => l.kind === k), (l) => l.total_cents);
+    const methods = { cash: 0, pin: 0, giftcard: 0 };
+    for (const p of payments) methods[p.method] = (methods[p.method] || 0) + p.amount_cents;
+    const staff = {};
+    for (const l of lines.filter((x) => x.kind !== 'giftcard')) {
+      const k = l.staff_name || 'Geen medewerker';
+      staff[k] = (staff[k] || 0) + l.total_cents;
+    }
+    const settings = getSettings(db);
+    const closing = db.prepare('SELECT * FROM closings WHERE date = ?').get(date);
+    const float = closing ? closing.float_cents : settings.cash_float_cents;
+    return {
+      date,
+      count: sales.filter((s) => !s.credit_of).length,
+      credits: sales.filter((s) => s.credit_of).length,
+      total_cents: sum(sales, (s) => s.total_cents),
+      services_cents: byKind('service'),
+      products_cents: byKind('product'),
+      custom_cents: byKind('custom'),
+      giftcards_sold_cents: byKind('giftcard'),
+      discount_cents: sum(sales, (s) => s.discount_cents),
+      payments: methods,
+      vat: vatBreakdown(lines),
+      staff: Object.entries(staff).filter(([, cents]) => cents !== 0).map(([name, cents]) => ({ name, cents })).sort((a, b) => b.cents - a.cents),
+      float_cents: float,
+      expected_cash_cents: float + methods.cash,
+      closing: closing ? { ...closing, report: JSON.parse(closing.report_json), report_json: undefined } : null,
+      sales_after_closing: closing ? sales.filter((s) => s.created_at > closing.closed_at).length : 0,
+    };
+  }
+
+  admin('GET', 'report', ({ q }) => {
+    const date = q.get('date') || now().date;
+    if (!isValidDate(date)) throw bad('Ongeldige datum');
+    return dayReport(date);
+  });
+
+  admin('POST', 'closings', ({ b }) => {
+    const date = b.date;
+    if (!isValidDate(date)) throw bad('Ongeldige datum');
+    if (date > now().date) throw bad('Een dag in de toekomst kan nog niet afgesloten worden');
+    const counted = Number(b.counted_cash_cents);
+    if (!isCents(counted) || counted < 0) throw bad('Vul het getelde bedrag in');
+    const float = b.float_cents === undefined ? getSettings(db).cash_float_cents : Number(b.float_cents);
+    if (!isCents(float) || float < 0) throw bad('Ongeldig wisselgeld');
+    tx(db, () => {
+      if (db.prepare('SELECT id FROM closings WHERE date = ?').get(date)) throw bad('Deze dag is al afgesloten');
+      const r = dayReport(date);
+      const expected = float + r.payments.cash;
+      db.prepare(
+        'INSERT INTO closings (date, float_cents, expected_cash_cents, counted_cash_cents, report_json, notes, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(date, float, expected, counted, JSON.stringify({ ...r, closing: undefined }), str(b.notes, 1000), stamp());
+    });
+    return created(dayReport(date));
+  });
+
+  // =====================================================================
+  // Afhandeling
+  // =====================================================================
+  /**
+   * @param {string} method
+   * @param {string} path   zonder /api/, bv. 'admin/sales'
+   * @param {URLSearchParams} q
+   * @param {object} body
+   * @param {{admin:boolean}} ctx
+   * @returns {{status:number, body:any}}
+   */
+  function handle(method, path, q, body, ctx = {}) {
+    let matchedPath = false;
+    for (const r of routes) {
+      const m = path.match(r.re);
+      if (!m) continue;
+      matchedPath = true;
+      if (r.method !== method) continue;
+      if (r.admin && !ctx.admin) return { status: 401, body: { error: 'Niet ingelogd' } };
+      try {
+        const out = r.fn({ q, b: body && typeof body === 'object' ? body : {}, m });
+        return out instanceof Created ? { status: 201, body: out.body } : { status: 200, body: out };
+      } catch (e) {
+        if (e instanceof HttpError) return { status: e.status, body: { error: e.message } };
+        throw e;
+      }
+    }
+    return { status: matchedPath ? 405 : 404, body: { error: 'Niet gevonden' } };
+  }
+
+  return { handle };
+}
