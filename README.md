@@ -8,7 +8,7 @@ Website voor een kapsalon met twee delen:
 - **Kassa** (`/admin` → Kassa): afrekenen vanuit een afspraak of los, met behandelingen, producten, cadeaubonnen en vrije regels. Korting per regel of op de hele bon (in euro of procent). Betalen met pin, contant (met wisselgeld) of cadeaubon, ook gecombineerd. Pinnen gebeurt op je eigen pinautomaat; de kassa registreert alleen dat er gepind is.
   - **Bonnen**: doorlopend genummerd per jaar (2026-00001, ...), met btw per tarief. Printen (ook op een bonprinter van 80 mm) of mailen naar de klant via je eigen mailprogramma.
   - **Creditbon**: een bon wordt nooit gewijzigd of verwijderd. Een fout herstel je met een creditbon. Het geld gaat terug via dezelfde betaalwijze en de producten komen terug op voorraad.
-  - **Dagafsluiting**: omzet per betaalwijze, btw per tarief, omzet per medewerker, en de kas tellen met het verschil.
+  - **Dagafsluiting**: omzet per betaalwijze, btw per tarief en omzet per medewerker. Controle van de kas (geteld versus verwacht) en van de pin (dagtotaal van de pinautomaat versus wat in de kassa als pin is afgerekend), elk met het verschil.
   - **Cadeaubonnen**: verkopen met een unieke code, inwisselen (ook gedeeltelijk) en het saldo bekijken. Btw wordt pas berekend bij het inwisselen.
   - **Producten**: prijzen, btw en voorraad. De voorraad gaat automatisch omlaag bij verkoop, en je kunt hem aanpassen met een reden (levering, breuk). Werkt ook met een barcodescanner.
 

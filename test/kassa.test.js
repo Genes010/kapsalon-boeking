@@ -118,11 +118,16 @@ test('dagrapport en dagafsluiting', async () => {
   assert.ok(r.body.giftcards_sold_cents === 5000);
   assert.equal(r.body.total_cents, r.body.payments.cash + r.body.payments.pin + r.body.payments.giftcard);
 
-  const close = await call('POST', 'closings', { date: NOW.date, counted_cash_cents: 10000 + cashIn - 50, notes: '50 cent kwijt' });
+  // Pintotaal is verplicht
+  assert.equal((await call('POST', 'closings', { date: NOW.date, counted_cash_cents: 10000 + cashIn })).status, 400);
+  const pin = r.body.payments.pin;
+  const close = await call('POST', 'closings', { date: NOW.date, counted_cash_cents: 10000 + cashIn - 50, counted_pin_cents: pin + 1000, notes: '50 cent kwijt' });
   assert.equal(close.status, 201);
   assert.equal(close.body.closing.counted_cash_cents - close.body.closing.expected_cash_cents, -50);
-  assert.equal((await call('POST', 'closings', { date: NOW.date, counted_cash_cents: 0 })).status, 400);
-  assert.equal((await call('POST', 'closings', { date: '2026-12-30', counted_cash_cents: 0 })).status, 400);
+  assert.equal(close.body.closing.expected_pin_cents, pin);
+  assert.equal(close.body.closing.counted_pin_cents - close.body.closing.expected_pin_cents, 1000);
+  assert.equal((await call('POST', 'closings', { date: NOW.date, counted_cash_cents: 0, counted_pin_cents: 0 })).status, 400);
+  assert.equal((await call('POST', 'closings', { date: '2026-12-30', counted_cash_cents: 0, counted_pin_cents: 0 })).status, 400);
 });
 
 test('bonnummers lopen door en bonnenlijst', async () => {

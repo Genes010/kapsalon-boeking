@@ -424,51 +424,94 @@ async function loadReport() {
         <h3>Kas opmaken</h3>
         ${c ? `
           <div class="msg ok">Afgesloten op ${fmtStamp(c.closed_at)}</div>
-          <table class="tbl plain">
-            ${row('Wisselgeld begin', c.float_cents)}
-            ${row('Contant ontvangen', c.expected_cash_cents - c.float_cents)}
-            ${row('Verwacht in kas', c.expected_cash_cents, true)}
-            ${row('Geteld', c.counted_cash_cents, true)}
-            <tr><td>Verschil</td><td style="text-align:right" class="${c.counted_cash_cents - c.expected_cash_cents ? 'neg' : ''}"><strong>${euro(c.counted_cash_cents - c.expected_cash_cents)}</strong></td></tr>
-          </table>
+          <div class="check-block">
+            <h4>Contant</h4>
+            <table class="tbl plain">
+              ${row('Wisselgeld begin', c.float_cents)}
+              ${row('Contant ontvangen', c.expected_cash_cents - c.float_cents)}
+              ${row('Verwacht in kas', c.expected_cash_cents, true)}
+              ${row('Geteld in kas', c.counted_cash_cents, true)}
+              ${diffRow(c.counted_cash_cents - c.expected_cash_cents)}
+            </table>
+          </div>
+          <div class="check-block">
+            <h4>Pin</h4>
+            <table class="tbl plain">
+              ${row('Gepind volgens kassa', c.expected_pin_cents, true)}
+              ${c.counted_pin_cents === null ? '<tr><td colspan="2" class="meta-line">Niet gecontroleerd</td></tr>'
+                : `${row('Totaal pinautomaat', c.counted_pin_cents, true)}${diffRow(c.counted_pin_cents - c.expected_pin_cents)}`}
+            </table>
+          </div>
           ${c.notes ? `<p><em>${esc(c.notes)}</em></p>` : ''}
-          ${r.sales_after_closing ? `<div class="msg err">Let op: na het afsluiten zijn nog ${r.sales_after_closing} bon(nen) gemaakt. Die staan wel in de omzet links, niet in de telling.</div>` : ''}`
+          ${r.sales_after_closing ? `<div class="msg err">Let op: na het afsluiten zijn nog ${r.sales_after_closing} bon(nen) gemaakt. Die staan wel in de omzet links, niet in de controle.</div>` : ''}`
         : `
-          <label><span>Wisselgeld aan het begin van de dag</span><input id="cl-float" value="${euroInput(r.float_cents)}" inputmode="decimal"></label>
-          <table class="tbl plain">
-            ${row('Contant ontvangen', r.payments.cash)}
-            <tr><td><strong>Verwacht in kas</strong></td><td style="text-align:right"><strong id="cl-expected"></strong></td></tr>
-          </table>
-          <label style="margin-top:.75rem"><span>Geteld in kas</span><input id="cl-counted" inputmode="decimal" placeholder="0,00"></label>
-          <div class="row-inline" style="margin-bottom:.75rem"><span class="grow">Verschil</span><strong id="cl-diff">–</strong></div>
-          <label><span>Opmerking</span><textarea id="cl-notes" rows="2"></textarea></label>
+          <div class="check-block">
+            <h4>Contant</h4>
+            <label><span>Wisselgeld aan het begin van de dag</span><input id="cl-float" value="${euroInput(r.float_cents)}" inputmode="decimal"></label>
+            <table class="tbl plain">
+              ${row('Contant ontvangen', r.payments.cash)}
+              <tr><td><strong>Verwacht in kas</strong></td><td style="text-align:right"><strong id="cl-expected"></strong></td></tr>
+            </table>
+            <label style="margin-top:.75rem"><span>Geteld in kas</span><input id="cl-counted" inputmode="decimal" placeholder="0,00"></label>
+            <div class="row-inline"><span class="grow">Verschil contant</span><strong id="cl-diff">–</strong></div>
+          </div>
+          <div class="check-block">
+            <h4>Pin</h4>
+            <table class="tbl plain">
+              <tr><td><strong>Gepind volgens kassa</strong></td><td style="text-align:right"><strong>${euro(r.payments.pin)}</strong></td></tr>
+            </table>
+            <label style="margin-top:.75rem"><span>Totaal volgens pinautomaat (dagtotaal of totaalbon)</span><input id="cl-pin" inputmode="decimal" placeholder="0,00"></label>
+            <div class="row-inline"><span class="grow">Verschil pin</span><strong id="cl-pin-diff">–</strong></div>
+            <div class="meta-line" id="cl-pin-hint"></div>
+          </div>
+          <label><span>Opmerking (bv. verklaring van een verschil)</span><textarea id="cl-notes" rows="2"></textarea></label>
           <div id="cl-msg"></div>
           <button class="btn" id="cl-save" ${date > S.boot.today ? 'disabled' : ''}>Dag afsluiten</button>`}
         <div class="actions"><span></span><button class="btn ghost" onclick="window.print()">Rapport printen</button></div>
       </div>
     </div>`;
   if (!c) {
-    const upd = () => {
-      const fl = parseEuro($('#cl-float').value) || 0;
-      const exp = fl + r.payments.cash;
-      $('#cl-expected').textContent = euro(exp);
-      const cnt = parseEuro($('#cl-counted').value);
-      $('#cl-diff').textContent = Number.isFinite(cnt) && $('#cl-counted').value ? euro(cnt - exp) : '–';
-      $('#cl-diff').className = Number.isFinite(cnt) && cnt - exp ? 'neg' : '';
+    const showDiff = (el, input, expected) => {
+      const v = parseEuro(input.value);
+      const has = input.value.trim() !== '' && Number.isFinite(v);
+      el.textContent = has ? signedEuro(v - expected) : '–';
+      el.className = has ? (v - expected ? 'neg' : 'pos') : '';
+      return has ? v - expected : null;
     };
-    $('#cl-float').oninput = $('#cl-counted').oninput = upd;
+    const upd = () => {
+      const exp = (parseEuro($('#cl-float').value) || 0) + r.payments.cash;
+      $('#cl-expected').textContent = euro(exp);
+      showDiff($('#cl-diff'), $('#cl-counted'), exp);
+      const pd = showDiff($('#cl-pin-diff'), $('#cl-pin'), r.payments.pin);
+      $('#cl-pin-hint').textContent = pd > 0
+        ? 'Er is meer gepind dan in de kassa staat: is een pinbetaling als contant of niet afgerekend?'
+        : pd < 0 ? 'Er is minder gepind dan in de kassa staat: is een betaling als pin geregistreerd die contant was, of is een pinbetaling mislukt?' : '';
+    };
+    $('#cl-float').oninput = $('#cl-counted').oninput = $('#cl-pin').oninput = upd;
     upd();
     $('#cl-save').onclick = async () => {
       const counted = parseEuro($('#cl-counted').value);
-      if (!$('#cl-counted').value || !Number.isFinite(counted)) return ($('#cl-msg').innerHTML = '<div class="msg err">Vul het getelde bedrag in.</div>');
+      const pin = parseEuro($('#cl-pin').value);
+      if (!$('#cl-counted').value.trim() || !Number.isFinite(counted)) return ($('#cl-msg').innerHTML = '<div class="msg err">Vul het getelde bedrag in de kas in.</div>');
+      if (!$('#cl-pin').value.trim() || !Number.isFinite(pin)) return ($('#cl-msg').innerHTML = '<div class="msg err">Vul het totaal van de pinautomaat in (€ 0,00 als er niet gepind is).</div>');
       if (!confirm('Dag afsluiten? Dit kan niet ongedaan gemaakt worden.')) return;
       try {
-        await api('/api/admin/closings', { method: 'POST', body: { date, counted_cash_cents: counted, float_cents: parseEuro($('#cl-float').value) || 0, notes: $('#cl-notes').value } });
+        await api('/api/admin/closings', { method: 'POST', body: {
+          date, counted_cash_cents: counted, counted_pin_cents: pin,
+          float_cents: parseEuro($('#cl-float').value) || 0, notes: $('#cl-notes').value,
+        } });
         toast('Dag afgesloten');
         loadReport();
       } catch (e) { $('#cl-msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
     };
   }
+}
+
+/** Verschil met teken: +€ 7,50 (te veel), −€ 0,50 (te weinig), € 0,00 ✓ */
+const signedEuro = (d) => (d === 0 ? '€ 0,00 ✓' : `${d > 0 ? '+' : '−'}${euro(Math.abs(d))}`);
+
+function diffRow(d) {
+  return `<tr><td>Verschil</td><td style="text-align:right" class="${d ? 'neg' : 'pos'}"><strong>${signedEuro(d)}</strong></td></tr>`;
 }
 
 // ---------- Cadeaubonnen ----------

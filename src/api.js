@@ -758,6 +758,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (date > now().date) throw bad('Een dag in de toekomst kan nog niet afgesloten worden');
     const counted = Number(b.counted_cash_cents);
     if (!isCents(counted) || counted < 0) throw bad('Vul het getelde bedrag in');
+    const countedPin = Number(b.counted_pin_cents);
+    if (b.counted_pin_cents === undefined || b.counted_pin_cents === null || !isCents(countedPin)) {
+      throw bad('Vul het totaal van de pinautomaat in');
+    }
     const float = b.float_cents === undefined ? getSettings(db).cash_float_cents : Number(b.float_cents);
     if (!isCents(float) || float < 0) throw bad('Ongeldig wisselgeld');
     tx(db, () => {
@@ -765,8 +769,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       const r = dayReport(date);
       const expected = float + r.payments.cash;
       db.prepare(
-        'INSERT INTO closings (date, float_cents, expected_cash_cents, counted_cash_cents, report_json, notes, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run(date, float, expected, counted, JSON.stringify({ ...r, closing: undefined }), str(b.notes, 1000), stamp());
+        `INSERT INTO closings (date, float_cents, expected_cash_cents, counted_cash_cents, expected_pin_cents, counted_pin_cents, report_json, notes, closed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(date, float, expected, counted, r.payments.pin, countedPin, JSON.stringify({ ...r, closing: undefined }), str(b.notes, 1000), stamp());
     });
     return created(dayReport(date));
   });

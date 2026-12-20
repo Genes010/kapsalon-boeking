@@ -157,6 +157,9 @@ export function migrate(db) {
   // Kolommen die later zijn toegevoegd aan bestaande tabellen
   addColumn(db, 'services', 'vat_rate', 'INTEGER NOT NULL DEFAULT 9');
   addColumn(db, 'appointments', 'sale_id', 'INTEGER REFERENCES sales(id)');
+  // Pincontrole bij dagafsluiting: kassa versus pinautomaat
+  addColumn(db, 'closings', 'expected_pin_cents', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'closings', 'counted_pin_cents', 'INTEGER');
   seedIfEmpty(db);
 }
 
