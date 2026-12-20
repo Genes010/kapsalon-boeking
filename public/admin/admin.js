@@ -50,6 +50,7 @@ function bindApp() {
   $('#today').onclick = () => { S.date = S.boot.today; syncToolbar(); loadCalendar(); };
   $('#prev').onclick = () => step(-1);
   $('#next').onclick = () => step(1);
+  bindJump();
   $('#date-pick').onchange = (e) => { if (e.target.value) { S.date = e.target.value; syncToolbar(); loadCalendar(); } };
   $$('.seg [data-mode]').forEach((b) => b.addEventListener('click', () => { S.mode = b.dataset.mode; saveView(); syncToolbar(); loadCalendar(); }));
   $('#staff-filter').onchange = (e) => { S.staffFilter = e.target.value; saveView(); loadCalendar(); };
@@ -69,7 +70,6 @@ function bindApp() {
   $('#wl-btn').onclick = () => openWaitlist('list');
   $('#add-service').onclick = () => openService({});
   $('#svc-cats').onclick = openCategories;
-  $('#svc-prices').onclick = openPriceChange;
   $('#add-staff').onclick = () => openStaff({});
   $('#settings-form').onsubmit = saveSettings;
   $('#delay-btn').onclick = openDelay;
@@ -93,7 +93,11 @@ function switchTab(tab) {
 }
 
 function step(dir) {
-  S.date = addDaysISO(S.date, dir * (S.mode === 'week' ? 7 : 1));
+  if (S.mode === 'month') {
+    const d = parseDate(monthStart(S.date));
+    d.setMonth(d.getMonth() + dir);
+    S.date = fmtISO(d);
+  } else S.date = addDaysISO(S.date, dir * (S.mode === 'week' ? 7 : 1));
   syncToolbar();
   loadCalendar();
 }
@@ -103,6 +107,8 @@ function syncToolbar() {
   $('#date-pick').value = S.date;
   if (S.mode === 'day') {
     $('#range-label').textContent = longDate(S.date);
+  } else if (S.mode === 'month') {
+    $('#range-label').textContent = monthLabel(S.date);
   } else {
     const from = weekStart(S.date), to = addDaysISO(from, 6);
     const f = parseDate(from), t = parseDate(to);
@@ -152,6 +158,7 @@ function defaultStart() {
 }
 
 async function loadCalendar(quiet) {
+  if (S.mode === 'month') return loadMonth(quiet);
   const from = S.mode === 'week' ? weekStart(S.date) : S.date;
   const days = S.mode === 'week' ? 7 : 1;
   try {
@@ -301,7 +308,7 @@ function renderCalendar(from, days) {
 
     for (const { a, lane, lanes } of layoutLanes(S.appts.filter((a) => matchCol(a, c)))) {
       const st = staffById(a.staff_id);
-      const color = st?.color || '#888';
+      const color = apptColor(a, st);
       const top = (a.start_min - lo) * PX_PER_MIN;
       const height = Math.max((a.end_min - a.start_min) * PX_PER_MIN - 2, 16);
       const w = 100 / lanes;
@@ -367,14 +374,21 @@ function bindCalendar(cols, lo) {
     const c = cols[Number(col.dataset.col)];
     const hover = $('.hover-slot', col);
     col.addEventListener('mousemove', (e) => {
-      if (e.target.closest('.appt')) { hover.style.display = 'none'; return; }
+      if (e.target.closest('.appt') && !S.moving) { hover.style.display = 'none'; return; }
       hover.style.display = '';
       const m = minuteAt(col, e.clientY);
+      const len = S.moving ? S.moving.end_min - S.moving.start_min : stepMin;
       hover.style.top = `${(m - lo) * PX_PER_MIN}px`;
-      hover.style.height = `${stepMin * PX_PER_MIN}px`;
-      hover.textContent = toHHMM(m);
+      hover.style.height = `${len * PX_PER_MIN}px`;
+      hover.classList.toggle('ghost', !!S.moving);
+      hover.textContent = S.moving ? `${toHHMM(m)}–${toHHMM(m + len)} ${S.moving.customer_name || ''}` : toHHMM(m);
     });
     col.addEventListener('click', (e) => {
+      if (S.moving) {
+        // Verplaatsen: elke plek mag (ook over een andere afspraak heen; dan volgt de vraag of dat goed is)
+        if (e.target.closest('.appt')?.dataset.id === String(S.moving.id)) return;
+        return moveHere(c, minuteAt(col, e.clientY));
+      }
       if (e.target.closest('.appt')) return;
       const brk = e.target.closest('.brk');
       if (brk) return openBreak(S.breaks.find((x) => x.id === Number(brk.dataset.brk) && x.date === brk.dataset.date));
@@ -391,7 +405,7 @@ function bindCalendar(cols, lo) {
 }
 
 function startDrag(e, el, cols, lo, stepMin) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || S.moving) return;
   const a = S.appts.find((x) => x.id === Number(el.dataset.id));
   const startY = e.clientY, startX = e.clientX;
   const origTop = parseFloat(el.style.top);
@@ -486,7 +500,7 @@ function openAppt(a) {
         <label><span>Begintijd</span><input type="time" name="start" value="${a.start}" step="300" required></label>
       </div>
       ${isNew ? '<div class="nf-line"><button type="button" class="linkish" id="nf-btn">⚡ Eerste vrije tijd zoeken</button></div><div id="nf-box" class="nf-box"></div>'
-        : !a.sale_id && a.status === 'booked' ? '<div class="nf-line"><button type="button" class="linkish" id="appt-move">↔ Verplaatsen naar een andere dag of tijd…</button></div>' : ''}
+        : !a.sale_id && a.status === 'booked' ? '<div class="nf-line"><button type="button" class="linkish" id="appt-move">↔ Verplaatsen: kies een nieuwe plek in de agenda</button></div>' : ''}
       <div class="row2">
         <label><span>Duur (minuten)</span><input type="number" name="duration_min" min="5" max="720" step="5" value="${dur}"></label>
         <label><span>Eindtijd</span><input name="end" disabled></label>
@@ -590,7 +604,7 @@ function openAppt(a) {
         <div id="cust-sugg"></div>
         <button type="button" class="linkish" id="cust-new">+ Nieuwe klant</button>
         <span class="meta-line" style="margin-left:.5rem">of leeg laten voor een blokkade</span>
-        ${isNew ? '<button type="button" class="linkish" id="brk-new" style="margin-left:.8rem">☕ Terugkerende pauze</button>' : ''}`;
+`;
       const input = $('#cust-search');
       // Klantenlijst om door te scrollen (bijladen onderaan); met zoekterm gefilterd
       const PAGE = 50;
@@ -630,7 +644,6 @@ function openAppt(a) {
       input.oninput = debounce(load, 200);
       load();
       $('#cust-new').onclick = () => { newCustomer = { first_name: input.value.trim() }; renderCustBox(); };
-      if ($('#brk-new')) $('#brk-new').onclick = () => openBreak({ staff_id: Number(f.staff_id.value), date: f.date.value, start: f.start.value });
     }
   }
 
@@ -675,7 +688,7 @@ function openAppt(a) {
 
   $('#appt-checkout')?.addEventListener('click', () => checkoutAppointment(a));
   $('#nf-btn')?.addEventListener('click', () => showNextFree(f, $('#nf-box')));
-  $('#appt-move')?.addEventListener('click', () => openMove(a));
+  $('#appt-move')?.addEventListener('click', () => startMoveMode(a));
   const afterApptChange = () => { if (S.tab === 'agenda') loadCalendar(); else if (S.tab === 'klanten' && a.customer_id) showCustomer(a.customer_id); };
   const setNoShow = async (on) => {
     try {
@@ -749,12 +762,12 @@ function renderServices() {
       const handle = '<td class="drag-h" title="Slepen om de volgorde te veranderen">⋮⋮</td>';
       if (!vars.length) {
         rows.push(`<tr data-id="${s.id}" data-top="1" draggable="true" class="${s.active ? '' : 'inactive'}">${handle}
-          <td>${esc(s.name)}</td><td>${esc(s.category)}</td><td>${svcDurTxt(s)}</td><td>${priceCell(s)}</td><td>${s.vat_rate}%</td>
+          <td>${s.color ? `<span class="svc-dot" style="background:${s.color}"></span>` : ''}${esc(s.name)}</td><td>${esc(s.category)}</td><td>${svcDurTxt(s)}</td><td>${priceCell(s)}</td><td>${s.vat_rate}%</td>
           <td>${s.active ? '' : 'niet online'}</td></tr>`);
         continue;
       }
       rows.push(`<tr data-id="${s.id}" data-top="1" draggable="true" class="svc-group ${s.active ? '' : 'inactive'}">${handle}
-        <td><strong>${esc(s.name)}</strong> <span class="meta-line">${vars.length} ${vars.length === 1 ? 'variatie' : 'variaties'}</span></td><td>${esc(s.category)}</td>
+        <td>${s.color ? `<span class="svc-dot" style="background:${s.color}"></span>` : ''}<strong>${esc(s.name)}</strong> <span class="meta-line">${vars.length} ${vars.length === 1 ? 'variatie' : 'variaties'}</span></td><td>${esc(s.category)}</td>
         <td>${rangeTxt(vars.map((v) => v.duration_min), duration)}</td><td>${rangeTxt(vars.map((v) => v.price_cents), euro)}</td><td></td>
         <td>${s.active ? '' : 'niet online'}</td></tr>`);
       for (const v of vars) {
@@ -907,6 +920,12 @@ function openService(s) {
         </div>
         <label><span>Btw-tarief</span><select name="vat_rate">${[9, 21, 0].map((r) => `<option value="${r}" ${r === (s.vat_rate ?? parent?.vat_rate ?? 9) ? 'selected' : ''}>${r}%</option>`).join('')}</select></label>
       </div>
+      <div class="svc-color"><span class="lbl">Kleur in de agenda</span>
+        <div class="swatches">${SVC_COLORS.map((c) => `<button type="button" class="sw ${c === (s.color || '') ? 'on' : ''}" data-sw="${c}" style="background:${c}" title="${c}"></button>`).join('')}
+          <label class="sw-custom" title="Eigen kleur"><input type="color" name="color_pick" value="${s.color || '#e8a0bf'}"></label>
+          <button type="button" class="sw none ${!s.color ? 'on' : ''}" data-sw="" title="Geen eigen kleur">∅</button></div>
+        <input type="hidden" name="color" value="${esc(s.color || '')}">
+        <span class="meta-line">${parent ? 'Leeg = de kleur van de behandeling erboven. ' : ''}Zonder eigen kleur krijgt de afspraak de kleur van de medewerker.</span></div>
       ${parent ? '' : `<label><span>Omschrijving</span><input name="description" value="${esc(s.description || '')}"></label>`}
       <label class="radio"><input type="checkbox" name="active" ${s.active !== 0 ? 'checked' : ''}> Online boekbaar</label>
       ${s.id && !parent ? `<div class="var-box">
@@ -942,6 +961,10 @@ function openService(s) {
     sf.duration_min.value = a1 + p1 + f1;
     $('#svc-gap-sum').textContent = `Totaal ${duration(a1 + p1 + f1)}, waarvan ${p1} min vrij voor een andere klant.`;
   };
+  // Kleur kiezen
+  const setColor = (c) => { sf.color.value = c; $$('#svc-form [data-sw]').forEach((b) => b.classList.toggle('on', b.dataset.sw === c)); };
+  $$('#svc-form [data-sw]').forEach((b) => (b.onclick = () => setColor(b.dataset.sw)));
+  sf.color_pick.oninput = () => setColor(sf.color_pick.value);
   sf.has_process.onchange = () => syncGap('toggle');
   sf.apply_min.oninput = sf.process_min.oninput = sf.finish_min.oninput = () => syncGap();
   syncGap();
@@ -979,7 +1002,7 @@ function openService(s) {
     const body = {
       duration_min: Number(f.duration_min.value),
       price_cents: Math.round(Number(f.price.value) * 100),
-      active: f.active.checked, vat_rate: Number(f.vat_rate.value),
+      active: f.active.checked, vat_rate: Number(f.vat_rate.value), color: f.color.value,
       apply_min: f.has_process.checked ? Number(f.apply_min.value) : 0,
       process_min: f.has_process.checked ? Number(f.process_min.value) : 0,
     };
@@ -1087,6 +1110,7 @@ function renderSettings() {
   const ch = S.boot.channels || {};
   $('#wl-channels').innerHTML = `Automatisch versturen kan via e-mail: <strong>${ch.email ? 'ingesteld' : 'niet ingesteld'}</strong>, WhatsApp: <strong>${ch.whatsapp ? 'ingesteld' : 'niet ingesteld'}</strong>. ${ch.email && ch.whatsapp ? '' : 'Wat niet ingesteld is, zet de site klaar onder Agenda → Wachtlijst → Berichten, en verstuur je daar met één klik zelf.'}`;
   f.slot_step_min.value = String(s.slot_step_min);
+  f.agenda_color.value = s.agenda_color || 'service';
   $('#hours').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => {
     const h = s.opening_hours[d];
     return `<div class="hours-row" data-day="${d}">
@@ -1120,7 +1144,7 @@ async function saveSettings(e) {
       method: 'PUT',
       body: {
         salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value,
-        slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value),
+        slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value), agenda_color: f.agenda_color.value,
         max_days_ahead: Number(f.max_days_ahead.value), opening_hours,
         kvk_number: f.kvk_number.value, vat_number: f.vat_number.value, receipt_footer: f.receipt_footer.value,
         ...Object.fromEntries(MSG_TEXT_KEYS.map((k) => [k, /_days$/.test(k) ? Number(f[k].value) : f[k].value])),
@@ -1154,3 +1178,16 @@ function toast(msg) {
 }
 
 start().catch((e) => { document.body.innerHTML = `<div class="msg err" style="margin:2rem">${esc(e.message)}</div>`; });
+
+// ---------- Kleur van een afspraak in de agenda ----------
+const SVC_COLORS = ['#e8a0bf', '#b58cdb', '#c77dba', '#f2c14e', '#f4a261', '#e76f51', '#7fc8e8', '#5b9bd5', '#4fb3a9', '#8a9a5b'];
+/** Kleur van de behandeling (of die van de groep bij een variatie), anders van de medewerker */
+function serviceColor(id) {
+  const s = S.boot.services.find((x) => x.id === id);
+  if (!s) return '';
+  return s.color || (s.parent_id ? S.boot.services.find((x) => x.id === s.parent_id)?.color || '' : '');
+}
+function apptColor(a, st) {
+  const own = S.boot.settings.agenda_color !== 'staff' && a.service_id ? serviceColor(a.service_id) : '';
+  return own || st?.color || '#888';
+}

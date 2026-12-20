@@ -306,11 +306,50 @@ CREATE TABLE IF NOT EXISTS breaks (
 );
 
 -- Online betalingen (Mollie): aanbetalingen bij online boeken en betaalverzoeken per mail
+CREATE TABLE IF NOT EXISTS invoices (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  number         TEXT NOT NULL UNIQUE,              -- F2026-0001; creditfactuur ook uit deze reeks
+  date           TEXT NOT NULL,
+  due_date       TEXT NOT NULL,
+  customer_id    INTEGER REFERENCES customers(id),
+  to_name        TEXT NOT NULL,
+  to_company     TEXT NOT NULL DEFAULT '',
+  to_address     TEXT NOT NULL DEFAULT '',
+  to_email       TEXT NOT NULL DEFAULT '',
+  to_extra       TEXT NOT NULL DEFAULT '',          -- bv. btw-nummer of kenmerk van de klant
+  note           TEXT NOT NULL DEFAULT '',
+  subtotal_cents INTEGER NOT NULL,
+  total_cents    INTEGER NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'open',      -- open | paid | credited
+  paid_at        TEXT,
+  paid_method    TEXT,                              -- bank | pin | cash | online | link
+  pay_url        TEXT NOT NULL DEFAULT '',          -- eigen betaallink (bv. Rabo Smart Pay, Tikkie)
+  credit_of      INTEGER REFERENCES invoices(id),
+  token          TEXT NOT NULL UNIQUE,
+  created_by     TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL,
+  sent_at        TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_invoices_date ON invoices(date);
+CREATE TABLE IF NOT EXISTS invoice_lines (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  invoice_id       INTEGER NOT NULL REFERENCES invoices(id),
+  kind             TEXT NOT NULL,                   -- service | product | custom
+  ref_id           INTEGER,
+  description      TEXT NOT NULL,
+  qty              INTEGER NOT NULL,
+  unit_price_cents INTEGER NOT NULL,                -- incl. btw
+  discount_cents   INTEGER NOT NULL DEFAULT 0,
+  total_cents      INTEGER NOT NULL,                -- incl. btw
+  vat_rate         INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_invoice_lines ON invoice_lines(invoice_id);
+
 CREATE TABLE IF NOT EXISTS online_payments (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   provider       TEXT NOT NULL DEFAULT 'mollie',
   provider_id    TEXT UNIQUE,
-  kind           TEXT NOT NULL,                   -- deposit | request
+  kind           TEXT NOT NULL,                   -- deposit | request | invoice
   appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL,
   customer_id    INTEGER REFERENCES customers(id) ON DELETE SET NULL,
   amount_cents   INTEGER NOT NULL,
@@ -340,6 +379,7 @@ export function migrate(db) {
   addColumn(db, 'appointments', 'deposit_status', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'appointments', 'deposit_cents', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'appointments', 'deposit_due', 'TEXT');
+  addColumn(db, 'online_payments', 'invoice_id', 'INTEGER REFERENCES invoices(id)');
   addColumn(db, 'appointments', 'sale_id', 'INTEGER REFERENCES sales(id)');
   // Pincontrole bij dagafsluiting: kassa versus pinautomaat
   addColumn(db, 'closings', 'expected_pin_cents', 'INTEGER NOT NULL DEFAULT 0');
@@ -368,6 +408,7 @@ export function migrate(db) {
   // name van een variatie = "<naam groep> · <variant_name>" (blijft bij hernoemen bijgewerkt).
   addColumn(db, 'services', 'parent_id', 'INTEGER REFERENCES services(id)');
   addColumn(db, 'services', 'variant_name', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'services', 'color', "TEXT NOT NULL DEFAULT ''"); // kleur in de agenda ('' = kleur van de medewerker)
   // Zwarte lijst: geen online afspraken of wachtlijst meer
   addColumn(db, 'customers', 'blocked', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'customers', 'blocked_reason', "TEXT NOT NULL DEFAULT ''");
@@ -416,8 +457,13 @@ function seedIfEmpty(db) {
     // Voorbeeld inwerktijd bij de kleurbehandelingen: in de tussentijd kan een andere klant
     db.prepare("UPDATE services SET apply_min = 30, process_min = 45 WHERE name = 'Knippen + kleuren'").run();
     db.prepare("UPDATE services SET apply_min = 45, process_min = 45 WHERE name = 'Highlights'").run();
+    // Voorbeeldkleuren in de agenda
+    for (const [n, c] of [['Knippen dames', '#e8a0bf'], ['Knippen + kleuren', '#b58cdb'], ['Highlights', '#f2c14e'], ['Wassen en föhnen', '#7fc8e8'],
+      ['Knippen heren', '#5b9bd5'], ['Tondeuse', '#4fb3a9'], ['Baard trimmen', '#8a9a5b'], ['Knippen kinderen (t/m 11 jaar)', '#f4a261']]) {
+      db.prepare('UPDATE services SET color = ? WHERE name = ?').run(c, n);
+    }
     // Voorbeeld van een behandeling met variaties
-    const g = Number(db.prepare("INSERT INTO services (name, category, duration_min, price_cents, description, sort) VALUES ('Uitgroei kleuren', 'Dames', 120, 0, 'Uitgroei bijkleuren, wassen en stylen', 2)").run().lastInsertRowid);
+    const g = Number(db.prepare("INSERT INTO services (name, category, duration_min, price_cents, description, sort, color) VALUES ('Uitgroei kleuren', 'Dames', 120, 0, 'Uitgroei bijkleuren, wassen en stylen', 2, '#c77dba')").run().lastInsertRowid);
     const insV = db.prepare(`INSERT INTO services (name, category, duration_min, price_cents, description, sort, parent_id, variant_name, apply_min, process_min)
       VALUES (?, 'Dames', ?, ?, '', ?, ?, ?, ?, ?)`);
     [['Kort haar', 120, 7800, 30, 45], ['Lang of dik haar', 135, 8900, 35, 45], ['Zonder föhnen', 105, 7200, 30, 45]]

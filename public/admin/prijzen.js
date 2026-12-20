@@ -11,7 +11,9 @@ function priceCell(s, kind = 'service') {
 
 /** Blok boven de lijst met behandelingen: welke prijswijzigingen staan er gepland */
 function renderPricePlans() {
-  const box = $('#price-plans');
+  for (const id of ['#price-plans', '#set-price-plans']) renderPlansInto($(id));
+}
+function renderPlansInto(box) {
   if (!box) return;
   const by = {};
   for (const p of S.boot.price_changes || []) (by[p.start_date] ||= []).push(p);
@@ -20,12 +22,12 @@ function renderPricePlans() {
     const notes = [...new Set(by[d].map((p) => p.note).filter(Boolean))];
     return `<div class="msg ok price-plan"><span>📅 Per <strong>${esc(longDate(d))}</strong> veranderen ${by[d].length} ${by[d].length === 1 ? 'prijs' : 'prijzen'}${notes.length ? ` (${esc(notes.join(', '))})` : ''}. In de lijst staat de nieuwe prijs achter de huidige.</span>
       <button class="linkish" data-plan-del="${d}">annuleren</button></div>`;
-  }).join('');
+  }).join('') || (box.id === 'set-price-plans' ? '<p class="muted-txt">Er staan geen prijswijzigingen gepland.</p>' : '');
   $$('[data-plan-del]', box).forEach((b) => (b.onclick = async () => {
     if (!confirm(`De geplande prijswijziging per ${dmyIso(b.dataset.planDel)} annuleren? De huidige prijzen blijven dan gelden.`)) return;
     await api(`/api/admin/price-changes?start_date=${b.dataset.planDel}`, { method: 'DELETE' });
     await loadBoot();
-    renderServices();
+    afterPriceChange();
     toast('Geplande prijzen geannuleerd');
   }));
 }
@@ -94,8 +96,30 @@ function openPriceChange() {
       await loadBoot();
       closeModal();
       toast(r.start_date <= today ? `${r.count} prijzen aangepast` : `${r.count} prijzen gepland per ${dmyIso(r.start_date)}`);
-      if (S.tab === 'behandelingen') renderServices();
+      afterPriceChange();
     } catch (err) { $('#pc-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
   preview();
+}
+
+function afterPriceChange() {
+  if (S.tab === 'behandelingen') renderServices();
+  if (S.tab === 'instellingen') renderPricesCard();
+}
+
+/** Instellingen → Prijswijzigingen: gepland, huidige en komende prijzen, en wat er al doorgevoerd is */
+async function renderPricesCard() {
+  renderPricePlans();
+  const svcs = S.boot.services.filter((s) => !s.variant_count && s.active !== 0);
+  $('#set-price-table').innerHTML = `<table class="tbl plain pc-tbl"><tr><th>Behandeling</th><th>Categorie</th><th class="num">Prijs</th></tr>
+    ${svcs.map((s) => `<tr><td>${esc(s.name)}</td><td class="muted-txt">${esc(s.category || '')}</td><td class="num">${priceCell(s)}</td></tr>`).join('')}</table>`;
+  try {
+    const r = await api('/api/admin/price-changes');
+    const by = {};
+    for (const p of r.applied) (by[p.start_date] ||= []).push(p);
+    const dates = Object.keys(by).sort().reverse();
+    $('#set-price-hist').innerHTML = dates.length
+      ? `<table class="tbl plain">${dates.map((d) => `<tr><td>${dmyIso(d)}</td><td>${by[d].length} ${by[d].length === 1 ? 'prijs' : 'prijzen'}</td><td class="muted-txt">${esc([...new Set(by[d].map((p) => p.note).filter(Boolean))].join(', '))}</td></tr>`).join('')}</table>`
+      : '<p class="muted-txt">Nog geen prijswijzigingen doorgevoerd.</p>';
+  } catch (e) { $('#set-price-hist').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }

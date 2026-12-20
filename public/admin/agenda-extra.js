@@ -158,7 +158,7 @@ function openBreak(br) {
       }
       closeModal();
       toast('Pauze opgeslagen');
-      loadCalendar();
+      refreshAfterRoster();
     } catch (err) { $('#brk-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
   if ($('#brk-del')) $('#brk-del').onclick = async () => {
@@ -168,6 +168,6 @@ function openBreak(br) {
     await api(`/api/admin/breaks/${br.id}?scope=${scope}&date=${date}`, { method: 'DELETE' });
     closeModal();
     toast('Pauze verwijderd');
-    loadCalendar();
+    refreshAfterRoster();
   };
 }

@@ -386,11 +386,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   };
   const onlinePayment = (id) => db.prepare('SELECT * FROM online_payments WHERE id = ?').get(Number(id));
   const paymentByToken = (token) => db.prepare('SELECT * FROM online_payments WHERE token = ?').get(String(token));
-  function createOnlinePayment({ kind, appointment_id = null, customer_id = null, amount_cents, description }) {
+  function createOnlinePayment({ kind, appointment_id = null, customer_id = null, amount_cents, description, invoice_id = null, provider = 'mollie', checkout_url = '' }) {
     let token;
     do token = randomToken(); while (paymentByToken(token));
-    const id = db.prepare('INSERT INTO online_payments (kind, appointment_id, customer_id, amount_cents, description, token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(kind, appointment_id, customer_id, amount_cents, str(description, 200), token, stamp()).lastInsertRowid;
+    const id = db.prepare('INSERT INTO online_payments (kind, appointment_id, customer_id, amount_cents, description, token, created_at, invoice_id, provider, checkout_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(kind, appointment_id, customer_id, amount_cents, str(description, 200), token, stamp(), invoice_id, provider, checkout_url).lastInsertRowid;
     return onlinePayment(id);
   }
   /** Hoeveel aanbetaling deze online boeking vraagt (0 = geen) */
@@ -430,8 +430,13 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     tx(db, () => {
       db.prepare('UPDATE online_payments SET status = ?, paid_at = ? WHERE id = ?').run(st, st === 'paid' ? stamp() : null, p.id);
       if (st !== 'paid') return;
+      if (p.kind === 'invoice' && p.invoice_id) {
+        const inv = invoiceRow(p.invoice_id);
+        if (inv && inv.status === 'open') markInvoicePaid(inv, 'online', 'klant', now().date);
+        return;
+      }
       const what = p.kind === 'deposit' ? 'Aanbetaling' : `Betaalverzoek (${p.description})`;
-      logEvent({ customer_id: p.customer_id, appointment_id: p.appointment_id, kind: 'payment', text: `${what} van ${euroTxt(p.amount_cents)} online betaald`, actor: 'klant', source: 'online' });
+      logEvent({ customer_id: p.customer_id, appointment_id: p.appointment_id, kind: 'payment', text: `${what} van ${euroTxt(p.amount_cents)} ${p.provider === 'link' ? 'betaald (via eigen betaallink, door de salon bevestigd)' : 'online betaald'}`, actor: 'klant', source: 'online' });
       if (p.kind === 'deposit' && p.appointment_id) {
         const a = getAppt(p.appointment_id);
         if (a && a.status === 'cancelled' && a.deposit_status === 'expired') {
@@ -455,6 +460,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       kind: p.kind, amount_cents: p.amount_cents, description: p.description, status: p.status,
       salon_name: s.salon_name, logo: s.logo || '', phone: s.phone, deposit_text: p.kind === 'deposit' ? s.deposit_text : '',
       appointment: a ? { ...publicAppt(a), token: db.prepare('SELECT token FROM appointments WHERE id = ?').get(a.id)?.token || null } : null,
+      invoice_token: p.invoice_id ? invoiceRow(p.invoice_id)?.token || null : null,
       due: a && a.deposit_status === 'open' ? a.deposit_due : null,
       can_pay: canPayOnline() && ['open', 'failed', 'canceled'].includes(p.status) && !(a && a.status === 'cancelled' && p.kind === 'deposit' && a.deposit_status !== 'expired'),
       demo: demo && !channels.mollie,
@@ -481,7 +487,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   /** Betaalverzoek sturen (per e-mail of WhatsApp) met een betaallink */
   admin('POST', 'payment-requests', ({ b, actor }) => {
-    if (!canPayOnline()) throw bad('Koppel eerst Mollie om betaalverzoeken te kunnen sturen (zie Instellingen → Online betalen)');
+    // Eigen betaallink (bv. gemaakt in de app van Rabo Smart Pay of Tikkie): die gaat zo in het bericht,
+    // en de salon zet zelf op betaald. Anders maakt de site de betaling (Mollie).
+    const own = str(b.link, 500);
+    if (own && !/^https:\/\/\S+$/.test(own)) throw bad('De betaallink moet beginnen met https://');
+    if (!own && !canPayOnline()) throw bad('Plak een betaallink (bijvoorbeeld uit Rabo Smart Pay of Tikkie), of koppel Mollie (zie Instellingen → Online betalen)');
     const c = customerRow(int(b.customer_id));
     if (!c) throw notFound('Klant');
     const amount = Math.round(Number(b.amount_cents));
@@ -491,19 +501,28 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const ch = b.channel === 'whatsapp' ? 'whatsapp' : 'email';
     const to = addrFor(c, ch);
     if (!to) throw bad(ch === 'email' ? 'Van deze klant is geen e-mailadres bekend' : 'Van deze klant is geen mobiel nummer bekend');
-    const p = createOnlinePayment({ kind: 'request', customer_id: c.id, amount_cents: amount, description });
+    const p = createOnlinePayment({ kind: 'request', customer_id: c.id, amount_cents: amount, description, ...(own ? { provider: 'link', checkout_url: own } : {}) });
     const s = getSettings(db);
-    const vars = msgVars(c, null, { bedrag: euroTxt(amount), omschrijving: description, link: payUrl(p.token) });
+    const vars = msgVars(c, null, { bedrag: euroTxt(amount), omschrijving: description, link: own || payUrl(p.token) });
     const msg = queueMessage({ customer_id: c.id, kind: 'payment', channel: ch, to, subject: fillVars(s.payment_request_subject, vars), body: str(b.body, 5000) ? fillVars(String(b.body), vars) : fillVars(s.payment_request_template, vars) });
     logEvent({ customer_id: c.id, kind: 'payment', actor, text: `Betaalverzoek van ${euroTxt(amount)} (${description}) via ${chanNl(ch)} ${msg.status === 'pending' ? 'verstuurd' : 'klaargezet'}` });
-    return created({ payment: p, message: msg, url: payUrl(p.token) });
+    return created({ payment: p, message: msg, url: own || payUrl(p.token) });
+  });
+  /** Betaling via een eigen betaallink: de salon ziet in de bank-app dat er betaald is en zet hem hier op betaald */
+  admin('POST', 'payments/(\\d+)/paid', ({ m, actor }) => {
+    const p = onlinePayment(m[1]);
+    if (!p) throw notFound('Betaling');
+    if (p.provider !== 'link') throw bad('Een online betaling (Mollie) wordt vanzelf op betaald gezet');
+    if (p.status === 'paid') throw bad('Deze betaling is al betaald');
+    applyPaymentStatus(p, 'paid');
+    return onlinePayment(p.id);
   });
   admin('GET', 'payments', ({ q }) => {
     const cid = int(q.get('customer_id'));
     const rows = db.prepare(`SELECT p.*, trim(c.first_name || ' ' || c.last_name) AS customer_name, s.number AS sale_number FROM online_payments p
       LEFT JOIN customers c ON c.id = p.customer_id LEFT JOIN sales s ON s.id = p.used_sale_id
       ${cid ? 'WHERE p.customer_id = ?' : ''} ORDER BY p.id DESC LIMIT 200`).all(...(cid ? [cid] : []));
-    return rows.map((p) => ({ ...p, url: payUrl(p.token) }));
+    return rows.map((p) => ({ ...p, url: p.provider === 'link' ? p.checkout_url : payUrl(p.token) }));
   });
   admin('DELETE', 'payments/(\\d+)', ({ m, actor }) => {
     const p = onlinePayment(m[1]);
@@ -610,7 +629,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   admin('GET', 'calendar', ({ q }) => {
     queueReminders();
     const from = q.get('from');
-    const days = Math.min(Math.max(Number(q.get('days')) || 1, 1), 31);
+    const days = Math.min(Math.max(Number(q.get('days')) || 1, 1), 42); // maandweergave: 6 weken
     if (!isValidDate(from)) throw bad('Ongeldige datum');
     const to = addDays(from, days - 1);
     const rows = db.prepare(`${APPT_SELECT} WHERE a.date BETWEEN ? AND ? AND a.status IN ('booked', 'no_show') ORDER BY a.date, a.start_min`).all(from, to);
@@ -633,14 +652,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       waiting: db.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE status = 'waiting' AND date_to >= ?").get(now().date).n,
       manual: db.prepare("SELECT COUNT(*) AS n FROM messages WHERE status IN ('manual', 'failed')").get().n,
     };
-    const breaks = [];
-    for (const br of db.prepare('SELECT * FROM breaks WHERE start_date <= ? AND (end_date IS NULL OR end_date >= ?)').all(to, from)) {
-      for (let i = 0; i < days; i++) {
-        const d = addDays(from, i);
-        if (breakOn(br, d)) breaks.push({ ...br, date: d, end_min: br.start_min + br.duration_min, start: toHHMM(br.start_min), end: toHHMM(br.start_min + br.duration_min) });
-      }
-    }
-    return { from, to, appointments: rows.map(presentAppt), roster, waitlist, breaks };
+    return { from, to, appointments: rows.map(presentAppt), roster, waitlist, breaks: breaksBetween(from, days) };
   });
 
   // ---------- Vrije tijden voor de salon (verplaatsen, eerstvolgende vrije tijd) ----------
@@ -711,6 +723,18 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const end_date = b.end_date === undefined ? (ex.end_date ?? null) : (b.end_date || null);
     if (end_date && (!isValidDate(end_date) || end_date < start_date)) throw bad('De einddatum ligt voor de begindatum');
     return { staff_id: staff.id, label: str(b.label ?? ex.label, 60) || 'Pauze', start_date, end_date, start_min: toMin(startStr), duration_min, repeat };
+  }
+  /** Pauzes per dag in een periode (voor agenda en rooster) */
+  function breaksBetween(from, days) {
+    const to = addDays(from, days - 1);
+    const out = [];
+    for (const br of db.prepare('SELECT * FROM breaks WHERE start_date <= ? AND (end_date IS NULL OR end_date >= ?)').all(to, from)) {
+      for (let i = 0; i < days; i++) {
+        const d = addDays(from, i);
+        if (breakOn(br, d)) out.push({ ...br, date: d, end_min: br.start_min + br.duration_min, start: toHHMM(br.start_min), end: toHHMM(br.start_min + br.duration_min) });
+      }
+    }
+    return out;
   }
   const getBreak = (id) => db.prepare('SELECT * FROM breaks WHERE id = ?').get(Number(id));
   const insBreak = (v, skip = '') => Number(db.prepare('INSERT INTO breaks (staff_id, label, start_date, end_date, start_min, duration_min, repeat, skip_dates, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -1071,6 +1095,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     };
     return {
       ...c, stats, appointments: appts, sales, notes, recipes, events,
+      invoices: db.prepare('SELECT * FROM invoices WHERE customer_id = ? ORDER BY date DESC, id DESC').all(c.id).map((x) => presentInvoice(x, false)),
       products: lines.filter((l) => l.kind === 'product'),
       services: lines.filter((l) => l.kind === 'service'),
       // oud formaat (afspraakvenster)
@@ -1293,7 +1318,13 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       name, category: str(b.category, 60) || 'Overig', duration_min, price_cents,
       description: str(b.description, 500), active: b.active === false ? 0 : 1, sort: Number(b.sort) || 0,
       vat_rate: vatRate(b.vat_rate, 9),
+      color: b.color === undefined ? (existing?.color || '') : readColor(b.color),
     };
+  }
+  function readColor(c) {
+    if (!c) return '';
+    if (!/^#[0-9a-f]{6}$/i.test(String(c))) throw bad('Ongeldige kleur');
+    return String(c).toLowerCase();
   }
   admin('POST', 'services', ({ b }) => {
     const v = readService(b);
@@ -1304,8 +1335,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         VALUES (?, ?, ?, ?, '', 1, 0, ?, ?, ?, ?, 'Standaard')`).run(`${p.name} · Standaard`, p.category, p.duration_min, p.price_cents, p.vat_rate, p.apply_min, p.process_min, p.id);
     }
     if (v.parent_id && b.sort === undefined) v.sort = variantsOf(v.parent_id).length;
-    const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min, parent_id, variant_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.parent_id, v.variant_name).lastInsertRowid;
+    const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min, parent_id, variant_name, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.parent_id, v.variant_name, v.color).lastInsertRowid;
     return created(service(id));
   });
   admin('PUT', 'services/(\\d+)', ({ b, m }) => {
@@ -1314,8 +1345,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const v = readService(b, ex);
     if (b.sort === undefined) v.sort = ex.sort;
     tx(db, () => {
-      db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ?, apply_min = ?, process_min = ?, variant_name = ? WHERE id = ?')
-        .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.variant_name, ex.id);
+      db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ?, apply_min = ?, process_min = ?, variant_name = ?, color = ? WHERE id = ?')
+        .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.variant_name, v.color, ex.id);
       // Groep hernoemd of andere categorie: variaties meenemen
       for (const c of variantsOf(ex.id)) {
         db.prepare('UPDATE services SET name = ?, category = ? WHERE id = ?').run(`${v.name} · ${c.variant_name}`.slice(0, 200), v.category, c.id);
@@ -1485,7 +1516,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       }
       return { ...s, planned_min: planned, work_min: worked, days: perDay };
     });
-    return { from, to, dates, staff: out, shifts: shifts.map(presentShift) };
+    return { from, to, dates, staff: out, shifts: shifts.map(presentShift), breaks: breaksBetween(from, days) };
   });
 
   admin('POST', 'shifts', ({ b }) => {
@@ -1639,6 +1670,24 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (v.length > 400_000) throw bad('Het logo is te groot');
       patch.logo = v;
     }
+    // Facturen
+    if ('iban' in b) {
+      const v = String(b.iban || '').replace(/\s+/g, '').toUpperCase();
+      if (v && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(v)) throw bad('Ongeldig IBAN');
+      patch.iban = v;
+    }
+    for (const k of ['iban_name', 'invoice_subject']) if (k in b) patch[k] = str(b[k], 200);
+    if ('invoice_footer' in b) patch.invoice_footer = String(b.invoice_footer || '').replace(/\r\n/g, '\n').slice(0, 1000);
+    if ('invoice_template' in b) {
+      patch.invoice_template = String(b.invoice_template || '').replace(/\r\n/g, '\n').slice(0, 5000);
+      if (!patch.invoice_template.includes('{link}')) throw bad('Zet {link} in de factuurmail, anders kan de klant de factuur niet openen');
+    }
+    if ('invoice_due_days' in b) {
+      const n = Number(b.invoice_due_days);
+      if (!Number.isInteger(n) || n < 0 || n > 120) throw bad('Betaaltermijn: 0 tot 120 dagen');
+      patch.invoice_due_days = n;
+    }
+    if ('agenda_color' in b) patch.agenda_color = b.agenda_color === 'staff' ? 'staff' : 'service';
     if ('deposit_enabled' in b) patch.deposit_enabled = !!b.deposit_enabled;
     if ('deposit_who' in b) patch.deposit_who = b.deposit_who === 'all' ? 'all' : 'new';
     if ('deposit_type' in b) patch.deposit_type = b.deposit_type === 'percent' ? 'percent' : 'fixed';
@@ -2203,7 +2252,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   // 'manual': de salon verstuurt het zelf met één klik (WhatsApp of het eigen mailprogramma).
   // =====================================================================
   const KIND_LABEL = {
-    waitlist: 'Wachtlijst', noshow: 'No-show', reminder: 'Herinnering', delay: 'Uitloop', overview: 'Afsprakenoverzicht', mailing: 'Mailing', message: 'Bericht', payment: 'Betaalverzoek',
+    waitlist: 'Wachtlijst', noshow: 'No-show', reminder: 'Herinnering', delay: 'Uitloop', overview: 'Afsprakenoverzicht', mailing: 'Mailing', message: 'Bericht', payment: 'Betaalverzoek', invoice: 'Factuur',
   };
   const chanNl = (ch) => (ch === 'email' ? 'e-mail' : 'WhatsApp');
   const siteBase = () => reqBase || getSettings(db).site_url || '';
@@ -2423,6 +2472,196 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       return msg;
     }));
     return created({ queued: out.length, auto: !!channels.email, ids: out.map((m) => m.id) });
+  });
+
+
+  // =====================================================================
+  // Facturen (los van de kassabonnen): voor een klant of een bedrijf, met betaaltermijn
+  // =====================================================================
+  const invoiceRow = (id) => db.prepare('SELECT * FROM invoices WHERE id = ?').get(Number(id));
+  function nextInvoiceNumber(date) {
+    const year = date.slice(0, 4);
+    const last = db.prepare('SELECT number FROM invoices WHERE number LIKE ? ORDER BY id DESC LIMIT 1').get(`F${year}-%`);
+    const n = last ? Number(last.number.split('-')[1]) + 1 : 1;
+    return `F${year}-${String(n).padStart(4, '0')}`;
+  }
+  function presentInvoice(inv, withLines = true) {
+    if (!inv) return null;
+    const lines = withLines ? db.prepare('SELECT * FROM invoice_lines WHERE invoice_id = ? ORDER BY id').all(inv.id) : null;
+    const credit = db.prepare('SELECT id, number FROM invoices WHERE credit_of = ?').get(inv.id);
+    const orig = inv.credit_of ? db.prepare('SELECT number FROM invoices WHERE id = ?').get(inv.credit_of) : null;
+    const today = now().date;
+    return {
+      ...inv,
+      overdue: inv.status === 'open' && inv.total_cents > 0 && inv.due_date < today,
+      credited_by: credit?.number || null, credit_of_number: orig?.number || null,
+      ...(withLines ? { lines, vat: vatBreakdown(lines) } : {}),
+    };
+  }
+  /** Gegevens die op de factuur komen (ook voor de klant via de link) */
+  function invoiceView(inv) {
+    const s = getSettings(db);
+    const p = presentInvoice(inv);
+    const pay = db.prepare("SELECT * FROM online_payments WHERE invoice_id = ? AND kind = 'invoice' ORDER BY id DESC").get(inv.id);
+    return {
+      invoice: p,
+      salon: { name: s.salon_name, address: s.address, phone: s.phone, kvk_number: s.kvk_number, vat_number: s.vat_number, iban: s.iban, iban_name: s.iban_name || s.salon_name, logo: s.logo || '', footer: s.invoice_footer || '' },
+      can_pay_online: p.status === 'open' && p.total_cents > 0 && canPayOnline(),
+      pay_token: pay && pay.status !== 'paid' ? pay.token : null,
+    };
+  }
+  function readInvoice(b) {
+    const lines = readLines(b.lines).map((l) => {
+      if (l.kind === 'giftcard') throw bad('Een cadeaubon verkoop je in de kassa');
+      return l;
+    });
+    const calc = computeSale(lines, 0);
+    const date = b.date || now().date;
+    if (!isValidDate(date)) throw bad('Ongeldige factuurdatum');
+    const days = b.due_days === undefined ? getSettings(db).invoice_due_days : Number(b.due_days);
+    if (!Number.isInteger(days) || days < 0 || days > 120) throw bad('Betaaltermijn: 0 tot 120 dagen');
+    const customerId = int(b.customer_id);
+    const c = customerId ? customerRow(customerId) : null;
+    if (customerId && !c) throw notFound('Klant');
+    const to_name = str(b.to_name, 200) || (c ? [c.first_name, c.last_name].filter(Boolean).join(' ') : '');
+    if (!to_name) throw bad('Vul in aan wie de factuur is');
+    const to_email = str(b.to_email, 200) || c?.email || '';
+    if (to_email && !isEmail(to_email)) throw bad('Ongeldig e-mailadres');
+    const addr = c ? [c.address, [c.postcode, c.city].filter(Boolean).join(' ')].filter(Boolean).join('\n') : '';
+    const pay_url = str(b.pay_url, 500);
+    if (pay_url && !/^https:\/\/\S+$/.test(pay_url)) throw bad('De betaallink moet beginnen met https://');
+    return {
+      calc, date, due_date: addDays(date, days), customer_id: c?.id ?? null, to_name, to_email,
+      to_company: str(b.to_company, 200), to_address: b.to_address !== undefined ? String(b.to_address || '').replace(/\r\n/g, '\n').slice(0, 400) : addr,
+      to_extra: str(b.to_extra, 200), note: String(b.note || '').replace(/\r\n/g, '\n').slice(0, 1000), pay_url,
+    };
+  }
+  const insInvLine = db.prepare('INSERT INTO invoice_lines (invoice_id, kind, ref_id, description, qty, unit_price_cents, discount_cents, total_cents, vat_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+
+  admin('GET', 'invoices', ({ q }) => {
+    const where = [], args = [];
+    const st = q.get('status');
+    if (st === 'open') where.push("status = 'open' AND total_cents > 0");
+    else if (st === 'paid') where.push("status = 'paid'");
+    const cid = int(q.get('customer_id'));
+    if (cid) { where.push('customer_id = ?'); args.push(cid); }
+    const term = (q.get('q') || '').trim();
+    if (term) { where.push('(number LIKE ? OR to_name LIKE ? OR to_company LIKE ?)'); args.push(`%${term}%`, `%${term}%`, `%${term}%`); }
+    const rows = db.prepare(`SELECT * FROM invoices ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY date DESC, id DESC LIMIT 300`).all(...args);
+    const list = rows.map((r) => presentInvoice(r, false));
+    const open = db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS t FROM invoices WHERE status = 'open' AND total_cents > 0").get();
+    return { invoices: list, open_count: open.n, open_cents: open.t, overdue_count: list.filter((x) => x.overdue).length };
+  });
+  admin('GET', 'invoices/(\\d+)', ({ m }) => {
+    const inv = invoiceRow(m[1]);
+    if (!inv) throw notFound('Factuur');
+    return { ...invoiceView(inv), url: invoiceUrl(inv) };
+  });
+  const invoiceUrl = (inv) => `${siteBase()}factuur.html?t=${inv.token}`;
+  admin('POST', 'invoices', ({ b, actor }) => {
+    const v = readInvoice(b);
+    const id = tx(db, () => {
+      const ts = stamp();
+      let token;
+      do token = randomToken(); while (db.prepare('SELECT 1 FROM invoices WHERE token = ?').get(token));
+      const iid = Number(db.prepare(`INSERT INTO invoices (number, date, due_date, customer_id, to_name, to_company, to_address, to_email, to_extra, note, subtotal_cents, total_cents, pay_url, token, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(nextInvoiceNumber(v.date), v.date, v.due_date, v.customer_id, v.to_name, v.to_company, v.to_address, v.to_email, v.to_extra, v.note,
+        v.calc.subtotal_cents, v.calc.total_cents, v.pay_url, token, actor || '', ts).lastInsertRowid);
+      for (const l of v.calc.lines) {
+        insInvLine.run(iid, l.kind, l.ref_id, l.description, l.qty, l.unit_price_cents, l.discount_cents, l.total_cents, l.vat_rate);
+        if (l.kind === 'product') {
+          db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(l.qty, l.ref_id);
+          insertMove.run(l.ref_id, -l.qty, `Factuur ${invoiceRow(iid).number}`, null, ts);
+        }
+      }
+      const inv = invoiceRow(iid);
+      logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Factuur ${inv.number} van ${euroTxt(inv.total_cents)} gemaakt`, actor });
+      return iid;
+    });
+    const inv = invoiceRow(id);
+    return created({ ...invoiceView(inv), url: invoiceUrl(inv) });
+  });
+  function markInvoicePaid(inv, method, actor, date) {
+    db.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, paid_method = ? WHERE id = ?").run(date || now().date, method, inv.id);
+    const how = { bank: 'per bank', pin: 'met pin', cash: 'contant', online: 'online', link: 'via de betaallink' }[method] || '';
+    logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Factuur ${inv.number} betaald ${how}`.trim(), actor });
+  }
+  admin('POST', 'invoices/(\\d+)/paid', ({ m, b, actor }) => {
+    const inv = invoiceRow(m[1]);
+    if (!inv) throw notFound('Factuur');
+    if (inv.status !== 'open') throw bad('Deze factuur staat niet open');
+    const method = ['bank', 'pin', 'cash', 'online', 'link'].includes(b.method) ? b.method : 'bank';
+    const date = b.date && isValidDate(b.date) ? b.date : now().date;
+    markInvoicePaid(inv, method, actor, date);
+    return presentInvoice(invoiceRow(inv.id));
+  });
+  admin('POST', 'invoices/(\\d+)/unpaid', ({ m, actor }) => {
+    const inv = invoiceRow(m[1]);
+    if (!inv) throw notFound('Factuur');
+    if (inv.status !== 'paid') throw bad('Deze factuur is niet betaald');
+    if (inv.paid_method === 'online') throw bad('Online betaald: terugstorten gaat via Mollie');
+    db.prepare("UPDATE invoices SET status = 'open', paid_at = NULL, paid_method = NULL WHERE id = ?").run(inv.id);
+    logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Factuur ${inv.number} weer op open gezet`, actor });
+    return presentInvoice(invoiceRow(inv.id));
+  });
+  /** Creditfactuur: een factuur wordt nooit gewijzigd of verwijderd */
+  admin('POST', 'invoices/(\\d+)/credit', ({ m, b, actor }) => {
+    const inv = invoiceRow(m[1]);
+    if (!inv) throw notFound('Factuur');
+    if (inv.credit_of) throw bad('Dit is al een creditfactuur');
+    if (inv.status === 'credited') throw bad('Deze factuur is al gecrediteerd');
+    const reason = str(b.reason, 300);
+    const id = tx(db, () => {
+      const ts = stamp();
+      const date = ts.slice(0, 10);
+      let token;
+      do token = randomToken(); while (db.prepare('SELECT 1 FROM invoices WHERE token = ?').get(token));
+      const cid = Number(db.prepare(`INSERT INTO invoices (number, date, due_date, customer_id, to_name, to_company, to_address, to_email, to_extra, note, subtotal_cents, total_cents, status, credit_of, token, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?)`).run(nextInvoiceNumber(date), date, date, inv.customer_id, inv.to_name, inv.to_company, inv.to_address, inv.to_email, inv.to_extra,
+        reason ? `Creditfactuur voor ${inv.number}: ${reason}` : `Creditfactuur voor ${inv.number}`, -inv.subtotal_cents, -inv.total_cents, inv.id, token, actor || '', ts).lastInsertRowid);
+      for (const l of db.prepare('SELECT * FROM invoice_lines WHERE invoice_id = ?').all(inv.id)) {
+        insInvLine.run(cid, l.kind, l.ref_id, l.description, -l.qty, l.unit_price_cents, -l.discount_cents, -l.total_cents, l.vat_rate);
+        if (l.kind === 'product') {
+          db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(l.qty, l.ref_id);
+          insertMove.run(l.ref_id, l.qty, `Creditfactuur voor ${inv.number}`, null, ts);
+        }
+      }
+      // Nog niet betaald: dan is er niets meer te betalen. Wel betaald: terugbetalen doe je zelf (bank of Mollie)
+      db.prepare("UPDATE invoices SET status = 'credited' WHERE id = ?").run(inv.id);
+      db.prepare("UPDATE online_payments SET status = 'revoked' WHERE invoice_id = ? AND status != 'paid'").run(inv.id);
+      logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Factuur ${inv.number} gecrediteerd${reason ? ` (${reason})` : ''}`, actor });
+      return cid;
+    });
+    return created(presentInvoice(invoiceRow(id)));
+  });
+  /** Factuur sturen per e-mail (met de link naar de factuur, en een betaallink als dat kan) */
+  admin('POST', 'invoices/(\\d+)/send', ({ m, b, actor }) => {
+    const inv = invoiceRow(m[1]);
+    if (!inv) throw notFound('Factuur');
+    const to = str(b.to, 200) || inv.to_email;
+    if (!to || !isEmail(to)) throw bad('Vul een e-mailadres in');
+    const s = getSettings(db);
+    const c = inv.customer_id ? customerRow(inv.customer_id) : { first_name: inv.to_name.split(' ')[0], last_name: '' };
+    const vars = msgVars(c, null, { nummer: inv.number, bedrag: euroTxt(inv.total_cents), link: invoiceUrl(inv), vervaldatum: dmy(inv.due_date), omschrijving: `factuur ${inv.number}` });
+    const msg = queueMessage({ customer_id: inv.customer_id, kind: 'invoice', channel: 'email', to, subject: fillVars(s.invoice_subject, vars), body: str(b.body, 5000) ? String(b.body) : fillVars(s.invoice_template, vars) });
+    db.prepare('UPDATE invoices SET sent_at = ? WHERE id = ?').run(stamp(), inv.id);
+    logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Factuur ${inv.number} ${msg.status === 'pending' ? 'gemaild' : 'klaargezet om te mailen'} naar ${to}`, actor });
+    return { message: msg };
+  });
+  // Klant bekijkt de factuur via de link (en kan, met Mollie, meteen betalen)
+  on('GET', 'invoice/([\\w-]+)', ({ m }) => {
+    const inv = db.prepare('SELECT * FROM invoices WHERE token = ?').get(String(m[1]));
+    if (!inv) throw notFound('Factuur');
+    return invoiceView(inv);
+  });
+  on('POST', 'invoice/([\\w-]+)/pay', ({ m }) => {
+    const inv = db.prepare('SELECT * FROM invoices WHERE token = ?').get(String(m[1]));
+    if (!inv) throw notFound('Factuur');
+    if (inv.status !== 'open' || inv.total_cents <= 0) throw bad('Deze factuur staat niet meer open');
+    if (!canPayOnline()) throw bad('Online betalen is niet ingesteld');
+    let p = db.prepare("SELECT * FROM online_payments WHERE invoice_id = ? AND kind = 'invoice' AND status IN ('open', 'failed', 'canceled') ORDER BY id DESC").get(inv.id);
+    if (!p || p.amount_cents !== inv.total_cents) p = createOnlinePayment({ kind: 'invoice', customer_id: inv.customer_id, amount_cents: inv.total_cents, description: `Factuur ${inv.number}`, invoice_id: inv.id });
+    return { pay_token: p.token };
   });
 
   // =====================================================================
@@ -2775,6 +3014,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       sales: outSales, lines: outLines, days: [...days.values()],
       vat: vatBreakdown(lines),
       closings: db.prepare('SELECT date, float_cents, expected_cash_cents, counted_cash_cents, expected_pin_cents, counted_pin_cents, notes FROM closings WHERE date BETWEEN ? AND ? ORDER BY date').all(from, to),
+      // Facturen (los van de kassa): per factuur totaal, btw en of hij betaald is
+      invoices: db.prepare('SELECT * FROM invoices WHERE date BETWEEN ? AND ? ORDER BY date, id').all(from, to).map((inv) => {
+        const vat = vatBreakdown(db.prepare('SELECT * FROM invoice_lines WHERE invoice_id = ?').all(inv.id));
+        return {
+          number: inv.number, date: inv.date, due_date: inv.due_date, customer: inv.to_company ? `${inv.to_company} (${inv.to_name})` : inv.to_name,
+          total_cents: inv.total_cents, net_cents: inv.total_cents - vat.reduce((s, v) => s + v.vat_cents, 0), vat,
+          status: inv.status, paid_at: inv.paid_at, paid_method: inv.paid_method, credit_of: inv.credit_of ? invoiceRow(inv.credit_of)?.number : '',
+        };
+      }),
     };
   });
 

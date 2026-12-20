@@ -8,9 +8,10 @@ function showSettingsTab(tab = SET.tab) {
   $$('#set-tabs [data-set]').forEach((b) => b.classList.toggle('on', b.dataset.set === tab));
   $$('#settings-form .set-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
   // Categorieën en export hebben eigen knoppen; daar is Opslaan niet nodig
-  $('#settings-form .set-save').classList.toggle('hidden', ['behandelingen', 'export'].includes(tab));
+  $('#settings-form .set-save').classList.toggle('hidden', ['behandelingen', 'prijzen', 'export'].includes(tab));
   if (tab === 'behandelingen') renderCategoriesCard();
   if (tab === 'export') initExport();
+  if (tab === 'prijzen') renderPricesCard();
 }
 
 /** Na het laden van de instellingen: de extra velden vullen */
@@ -26,6 +27,8 @@ function fillSettingsExtra(s) {
   f.deposit_text.value = s.deposit_text || '';
   f.payment_request_subject.value = s.payment_request_subject || '';
   f.payment_request_template.value = s.payment_request_template || '';
+  for (const k of ['iban', 'iban_name', 'invoice_footer', 'invoice_subject', 'invoice_template']) f[k].value = s[k] || '';
+  f.invoice_due_days.value = s.invoice_due_days ?? 14;
   const depType = () => {
     const pct = f.deposit_type.value === 'percent';
     $('#dep-amount-lbl').textContent = pct ? 'Percentage (%)' : 'Bedrag (€)';
@@ -37,7 +40,7 @@ function fillSettingsExtra(s) {
   $('#pay-status').innerHTML = ch.mollie
     ? `Mollie is <strong>gekoppeld</strong>${ch.mollie_test ? ' in de <strong>testmodus</strong> (er wordt niet echt betaald)' : ''}. Klanten betalen met iDEAL, Bancontact, creditcard en meer.`
     : ch.demo ? '<strong>Demo:</strong> online betalen wordt hier nagebootst; op de betaalpagina kies je zelf of de betaling lukt. Op de echte server koppel je een Mollie-account (zie README, Online betalen met Mollie).'
-    : 'Mollie is <strong>nog niet gekoppeld</strong>. Zonder koppeling worden er geen aanbetalingen gevraagd en kun je geen betaalverzoeken sturen. Hoe je koppelt staat in de README (Online betalen met Mollie); je hebt een Mollie-account nodig met een API-sleutel.';
+    : 'Mollie is <strong>nog niet gekoppeld</strong>. Zonder koppeling worden er geen aanbetalingen gevraagd. Betaalverzoeken kun je wel sturen met een <strong>eigen betaallink</strong> uit je bank-app (bijvoorbeeld Rabo Smart Pay of Tikkie); die zet je zelf op betaald. Hoe je Mollie koppelt staat in de README (Online betalen met Mollie).';
   $('#logo-pick').onclick = () => $('#logo-file').click();
   $('#logo-file').onchange = async (e) => {
     const file = e.target.files[0];
@@ -59,6 +62,8 @@ function gatherSettingsExtra(f) {
     ...(pct ? { deposit_percent: Number(v.replace(',', '.')) } : { deposit_amount_cents: parseEuro(v) }),
     deposit_minutes: Number(f.deposit_minutes.value), deposit_text: f.deposit_text.value,
     payment_request_subject: f.payment_request_subject.value, payment_request_template: f.payment_request_template.value,
+    iban: f.iban.value, iban_name: f.iban_name.value, invoice_due_days: Number(f.invoice_due_days.value), invoice_footer: f.invoice_footer.value,
+    invoice_subject: f.invoice_subject.value, invoice_template: f.invoice_template.value,
   };
 }
 
@@ -119,7 +124,7 @@ function initExport() {
     try {
       const r = await api(`/api/admin/export?from=${$('#exp-from').value}&to=${$('#exp-to').value}`);
       const tot = r.sales.reduce((s, x) => s + x.total_cents, 0);
-      $('#exp-sum').innerHTML = `${r.sales.length} bon${r.sales.length === 1 ? '' : 'nen'} · omzet ${euro(tot)} incl. btw${r.vat.map((v) => ` · btw ${v.rate}%: ${euro(v.vat_cents)}`).join('')}`;
+      $('#exp-sum').innerHTML = `${r.sales.length} bon${r.sales.length === 1 ? '' : 'nen'} · omzet ${euro(tot)} incl. btw${r.vat.map((v) => ` · btw ${v.rate}%: ${euro(v.vat_cents)}`).join('')}${r.invoices?.length ? `<br>${r.invoices.length} factu${r.invoices.length === 1 ? 'ur' : 'ren'} · ${euro(r.invoices.reduce((s, x) => s + x.total_cents, 0))} incl. btw (eigen tabblad in Excel)` : ''}`;
     } catch (e) { $('#exp-sum').textContent = e.message; }
   }, 200);
   $$('#exp-chips button').forEach((b) => (b.onclick = () => {
@@ -183,6 +188,16 @@ async function downloadExport(kind) {
     clRows.push([dmy(c.date), cents(c.float_cents), cents(c.expected_cash_cents), cents(c.counted_cash_cents), cents(c.counted_cash_cents - c.expected_cash_cents),
       cents(c.expected_pin_cents), cents(c.counted_pin_cents), c.counted_pin_cents == null ? null : cents(c.counted_pin_cents - c.expected_pin_cents), c.notes]);
   }
+  const INV_ST = { open: 'open', paid: 'betaald', credited: 'gecrediteerd' };
+  const INV_PM = { bank: 'bank', pin: 'pin', cash: 'contant', online: 'online', link: 'betaallink' };
+  const invRates = [...new Set((r.invoices || []).flatMap((x) => x.vat.map((v) => v.rate)))].sort((a, b) => a - b);
+  const invRows = [['Factuurnummer', 'Datum', 'Vervaldatum', 'Klant', 'Totaal incl. btw', 'Excl. btw', ...invRates.map((x) => `Btw ${x}%`), 'Status', 'Betaald op', 'Betaald via', 'Creditfactuur van']];
+  for (const x of r.invoices || []) {
+    invRows.push([x.number, dmy(x.date), dmy(x.due_date), x.customer, cents(x.total_cents), cents(x.net_cents), ...invRates.map((rt) => cents(x.vat.find((v) => v.rate === rt)?.vat_cents || 0)),
+      INV_ST[x.status] || x.status, x.paid_at ? dmy(x.paid_at) : '', INV_PM[x.paid_method] || '', x.credit_of || '']);
+  }
+  if ((r.invoices || []).length) sheets.push({ name: 'Facturen', rows: invRows, widths: [14, 11, 11, 28, 14, 12, ...invRates.map(() => 11), 12, 11, 12, 16],
+    numFmt: [null, null, null, null, money, money, ...invRates.map(() => money), null, null, null, null] });
   sheets.push({ name: 'Dagafsluitingen', rows: clRows, widths: [11, 11, 12, 11, 11, 12, 18, 11, 30], numFmt: [null, money, money, money, money, money, money, money, null] });
   const data = window.XLSXLite.writeXlsxBook(sheets);
   saveBlob(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${r.salon} export ${from} tm ${to}.xlsx`);

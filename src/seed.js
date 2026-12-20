@@ -16,6 +16,13 @@ export const DEFAULT_SETTINGS = {
   site_url: '', // adres van de site, voor links in berichten (wordt vanzelf onthouden)
   service_categories: [],
   logo: '',
+  // Facturen
+  iban: '',
+  iban_name: '',
+  invoice_due_days: 14,
+  invoice_footer: '',
+  invoice_subject: 'Factuur {nummer} van {salon}',
+  invoice_template: 'Hoi {voornaam},\n\nHierbij de factuur {nummer} van {bedrag}. Je bekijkt en downloadt hem hier:\n{link}\n\nGraag betalen vóór {vervaldatum}.\n\nGroet,\n{salon}',
   deposit_enabled: false,
   deposit_who: 'new',
   deposit_type: 'fixed',
@@ -41,6 +48,7 @@ export const DEFAULT_SETTINGS = {
   mailing_template: 'Hoi {voornaam},\n\nHet is alweer even geleden dat je bij ons was. Zin om je haar weer te laten doen? Je maakt makkelijk een afspraak via {boeken}.\n\nGroet,\n{salon}',
   cash_float_cents: 10000,  // standaard wisselgeld in de kassa: € 100
   slot_step_min: 15,
+  agenda_color: 'service', // kleur van afspraken in de agenda: 'service' (behandeling) of 'staff' (medewerker)
   min_notice_min: 120,     // minimaal 2 uur van tevoren online boeken
   max_days_ahead: 60,
   // 0 = zondag ... 6 = zaterdag. null = gesloten

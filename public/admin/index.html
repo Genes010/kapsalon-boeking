@@ -47,6 +47,7 @@
         <button class="btn small ghost" id="today">Vandaag</button>
         <button class="iconbtn" id="prev" aria-label="Vorige">‹</button>
         <button class="iconbtn" id="next" aria-label="Volgende">›</button>
+        <select id="jump" class="small-select" title="Vanaf vandaag een aantal weken vooruit springen"></select>
         <input type="date" id="date-pick" class="datepick">
         <strong id="range-label"></strong>
         <span class="grow"></span>
@@ -54,11 +55,13 @@
         <div class="seg">
           <button data-mode="day" class="on">Dag</button>
           <button data-mode="week">Week</button>
+          <button data-mode="month">Maand</button>
         </div>
         <button class="btn small ghost" id="delay-btn" title="Klanten laten weten dat je uitloopt">⏱ Uitloop</button>
         <button class="btn small ghost" id="wl-btn" title="Klanten die wachten op een plek">Wachtlijst</button>
         <button class="btn small" id="new-appt">+ Afspraak</button>
       </div>
+      <div class="move-bar hidden" id="move-bar"></div>
       <div class="calendar" id="calendar"></div>
     </section>
 
@@ -70,6 +73,7 @@
           <button data-sub="bonnen">Bonnen</button>
           <button data-sub="dag">Dagafsluiting</button>
           <button data-sub="cadeaubonnen">Cadeaubonnen</button>
+          <button data-sub="facturen">Facturen</button>
         </div>
       </div>
       <div data-kassa="verkoop" class="pos">
@@ -92,6 +96,15 @@
       <div data-kassa="cadeaubonnen" class="page hidden">
         <div class="toolbar" style="padding-left:0"><input id="gc-q" class="search" placeholder="Zoek op code"></div>
         <div class="card" id="gc-list"></div>
+      </div>
+      <div data-kassa="facturen" class="page hidden">
+        <div class="toolbar" style="padding-left:0">
+          <div class="seg" id="inv-filter"><button data-st="open" class="on">Open</button><button data-st="paid">Betaald</button><button data-st="all">Alle</button></div>
+          <input id="inv-q" class="search" data-clear placeholder="Zoek op nummer of naam">
+          <span class="grow"></span><button class="btn" id="inv-new">+ Nieuwe factuur</button>
+        </div>
+        <p class="meta-line" id="inv-sum"></p>
+        <div class="card" id="inv-list"></div>
       </div>
     </section>
 
@@ -145,7 +158,7 @@
     <!-- Behandelingen -->
     <section data-view="behandelingen" class="view hidden">
       <div class="page">
-        <div class="toolbar"><h2 class="grow">Behandelingen</h2><button class="btn small ghost" id="svc-cats">Categorieën</button><button class="btn small ghost" id="svc-prices">Prijzen wijzigen…</button><button class="btn small" id="add-service">+ Behandeling</button></div>
+        <div class="toolbar"><h2 class="grow">Behandelingen</h2><button class="btn small ghost" id="svc-cats">Categorieën</button><button class="btn small" id="add-service">+ Behandeling</button></div>
         <p class="meta-line" style="margin:-.4rem 0 .8rem">Sleep een behandeling (⋮⋮) naar boven of beneden, of naar een andere categorie. Zo staat hij ook op de boekingspagina.</p>
         <div id="price-plans"></div>
         <div class="card"><table class="tbl" id="svc-table"></table></div>
@@ -176,7 +189,7 @@
         <div id="r-rooster">
           <h2 class="r-week" id="r-week"></h2>
           <div class="card roster-card"><div id="roster-grid" class="roster-grid"></div></div>
-          <p class="hint">Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. ↻ = herhaalt. De online agenda volgt dit rooster, min afwezigheden.</p>
+          <p class="hint">Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Met ☕ voeg je een (terugkerende) pauze toe; die staat in de agenda als blok en is online niet te boeken. ↻ = herhaalt. De online agenda volgt dit rooster, min afwezigheden en pauzes.</p>
         </div>
         <div id="r-afwezig" class="hidden">
           <div class="card"><table class="tbl" id="abs-table"></table></div>
@@ -196,7 +209,7 @@
     <section data-view="instellingen" class="view hidden">
       <div class="page">
         <div class="set-layout">
-          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="behandelingen">Behandelingen</button><button type="button" data-set="export">Export</button></nav>
+          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="behandelingen">Behandelingen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button></nav>
           <form class="card" id="settings-form">
             <div class="set-pane" data-pane="salon">
           <h2>Salon</h2>
@@ -219,6 +232,11 @@
             <label><span>Minimaal vooraf (min)</span><input name="min_notice_min" type="number" min="0"></label>
             <label><span>Max. dagen vooruit</span><input name="max_days_ahead" type="number" min="1"></label>
           </div>
+          <h2>Agenda</h2>
+          <label style="max-width:360px"><span>Kleur van afspraken</span><select name="agenda_color">
+            <option value="service">Kleur van de behandeling (anders van de medewerker)</option>
+            <option value="staff">Kleur van de medewerker</option></select></label>
+          <p class="meta-line">De kleur per behandeling stel je in bij <em>Behandelingen</em>.</p>
             </div>
             <div class="set-pane" data-pane="berichten">
           <h2>Berichten aan klanten</h2>
@@ -272,6 +290,16 @@
             <label><span>Wisselgeld per dag (€)</span><input name="cash_float" inputmode="decimal"></label>
           </div>
           <label><span>Tekst onderaan de bon</span><input name="receipt_footer"></label>
+          <h3>Facturen</h3>
+          <div class="row3">
+            <label><span>IBAN (voor overmaken)</span><input name="iban" placeholder="NL00 RABO 0123 4567 89"></label>
+            <label><span>Ten name van</span><input name="iban_name" placeholder="zelfde als de salonnaam"></label>
+            <label><span>Betalen binnen (dagen)</span><input name="invoice_due_days" type="number" min="0" max="120"></label>
+          </div>
+          <label><span>Tekst onderaan de factuur</span><input name="invoice_footer" placeholder="bv. Bedankt voor je bezoek!"></label>
+          <label><span>Onderwerp van de factuurmail</span><input name="invoice_subject"></label>
+          <label><span>Factuurmail</span><textarea name="invoice_template" rows="5"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Je kunt {voornaam} {naam} {nummer} {bedrag} {vervaldatum} {link} {salon} gebruiken; {link} opent de factuur (bekijken, printen en betalen). Facturen nummeren vanzelf per jaar (F2026-0001…).</p>
             </div>
             <div class="set-pane" data-pane="betalen">
           <h2>Online betalen</h2>
@@ -297,8 +325,19 @@
             <div class="set-pane" data-pane="behandelingen">
           <h2>Categorieën van behandelingen</h2>
           <div id="set-cats"></div>
-          <div class="set-actions"><button type="button" class="btn small ghost" id="set-cats-edit">Categorieën aanpassen</button> <button type="button" class="btn small ghost" id="set-prices">Prijzen wijzigen…</button></div>
+          <div class="set-actions"><button type="button" class="btn small ghost" id="set-cats-edit">Categorieën aanpassen</button></div>
           <p class="meta-line">De volgorde van de behandelingen zelf verander je door ze te slepen bij <em>Behandelingen</em>.</p>
+            </div>
+            <div class="set-pane" data-pane="prijzen">
+          <h2>Prijswijzigingen</h2>
+          <p class="meta-line" style="margin-top:0">Pas prijzen aan met een percentage of per behandeling, meteen of vanaf een datum. Zo zet je de prijzen voor het nieuwe jaar alvast klaar: tot die datum gelden de huidige prijzen, daarna gaan de nieuwe vanzelf in.</p>
+          <div class="set-actions" style="margin-bottom:.8rem"><button type="button" class="btn small" id="set-prices">+ Nieuwe prijswijziging…</button></div>
+          <h3>Gepland</h3>
+          <div id="set-price-plans"></div>
+          <h3>Prijzen nu en straks</h3>
+          <div id="set-price-table"></div>
+          <h3>Eerder doorgevoerd</h3>
+          <div id="set-price-hist"></div>
             </div>
             <div class="set-pane" data-pane="export">
           <h2>Export voor de boekhouder</h2>
@@ -337,6 +376,8 @@
   <script src="berichten.js"></script>
   <script src="prijzen.js"></script>
   <script src="agenda-extra.js"></script>
+  <script src="agenda-maand.js"></script>
+  <script src="facturen.js"></script>
   <script src="betalen.js"></script>
   <script src="instellingen.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>

@@ -34,7 +34,7 @@
       const st = STATUS[p.status];
       const lost = a && a.status === 'cancelled';
       $('#box').innerHTML = `
-        <h2>${p.kind === 'deposit' ? 'Aanbetaling voor je afspraak' : 'Betaalverzoek'}</h2>
+        <h2>${p.kind === 'deposit' ? 'Aanbetaling voor je afspraak' : p.kind === 'invoice' ? 'Factuur betalen' : 'Betaalverzoek'}</h2>
         <div class="summary"><dl>
           <dt>Omschrijving</dt><dd>${esc(p.description)}</dd>
           ${a ? `<dt>Afspraak</dt><dd>${esc(a.service_name || '')} bij ${esc(a.staff_name)}<br>${longDate(a.date)}, ${a.start} – ${a.end}</dd>` : ''}
@@ -53,7 +53,8 @@
               <button class="btn" data-sim="paid">Betaling gelukt</button>
               <button class="btn ghost" data-sim="failed">Betaling mislukt</button>
             </div></div>` : ''}
-        ${a && a.token ? `<p style="margin-top:1rem"><a href="afspraak.html?t=${encodeURIComponent(a.token)}">Bekijk je afspraak</a></p>` : ''}`;
+        ${a && a.token ? `<p style="margin-top:1rem"><a href="afspraak.html?t=${encodeURIComponent(a.token)}">Bekijk je afspraak</a></p>` : ''}
+        ${p.invoice_token ? `<p style="margin-top:1rem"><a href="factuur.html?t=${encodeURIComponent(p.invoice_token)}">Bekijk de factuur</a></p>` : ''}`;
       $('#pay')?.addEventListener('click', start);
       document.querySelectorAll('[data-sim]').forEach((b) => b.addEventListener('click', async () => {
         try { render(await api(`/api/pay/${T}/demo`, { method: 'POST', body: { status: b.dataset.sim } })); }

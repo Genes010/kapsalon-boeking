@@ -42,6 +42,7 @@ function showKassaSub(sub) {
     loadReport();
   }
   if (sub === 'cadeaubonnen') loadGiftcards();
+  if (sub === 'facturen') loadInvoices();
 }
 
 /** Afspraak afrekenen: vanuit de agenda naar de kassa */

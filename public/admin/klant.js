@@ -149,7 +149,7 @@ const CUST_TABS = [
 
 function renderCustomerPage() {
   const c = CU.data;
-  const count = { afspraken: c.appointments.length, aankopen: c.products.length, behandelingen: c.services.length, facturen: c.sales.length, recepten: c.recipes.length };
+  const count = { afspraken: c.appointments.length, aankopen: c.products.length, behandelingen: c.services.length, facturen: c.sales.length + (c.invoices?.length || 0), recepten: c.recipes.length };
   $('#cust-head').innerHTML = `
     <button class="cust-photo-btn" id="cust-photo-btn" title="Foto toevoegen of wijzigen">${avatarHtml(c, 56)}<span class="cam">📷</span></button>
     <div><h2>${esc(fullName(c))}</h2>
@@ -304,7 +304,7 @@ function noteEditor(c, note) {
 
 const EV_ICON = {
   appt_created: '📅', appt_online: '🌐', appt_moved: '↔️', appt_changed: '✏️', appt_cancelled: '✖️', no_show: '🚫', no_show_undo: '↩️',
-  sale: '🛒', credit: '↩️', customer_created: '👤', customer_updated: '👤', recipe: '🎨', whatsapp: '💬', import: '📄', payment: '💶',
+  sale: '🛒', credit: '↩️', customer_created: '👤', customer_updated: '👤', recipe: '🎨', whatsapp: '💬', import: '📄', payment: '💶', invoice: '🧾',
 };
 function historyList(events) {
   if (!events.length) return '<p class="muted-txt">Nog geen geschiedenis.</p>';
@@ -412,11 +412,18 @@ function renderCustLines(kind) {
 }
 
 function renderCustInvoices(body, c) {
-  body.innerHTML = `<div class="card"><h3>Facturen en bonnen${c.sales.length ? ` · ${euro(c.stats.revenue_cents)}` : ''}</h3>
+  const inv = c.invoices || [];
+  body.innerHTML = `<div class="card"><div class="toolbar" style="padding:0"><h3 style="margin:0">Facturen</h3><span class="grow"></span><button class="btn small" id="ci-new">+ Factuur maken</button></div>
+    ${inv.length ? `<table class="tbl"><tr><th>Datum</th><th>Nummer</th><th>Status</th><th style="text-align:right">Bedrag</th></tr>
+      ${inv.map((x) => `<tr data-inv="${x.id}" class="clickable"><td>${dmyDate(x.date)}</td><td><code>${esc(x.number)}</code></td><td>${invPill(x)}</td>
+        <td style="text-align:right"><strong>${euro(x.total_cents)}</strong></td></tr>`).join('')}</table>` : '<p class="muted-txt">Nog geen facturen voor deze klant.</p>'}</div>
+    <div class="card"><h3>Kassabonnen${c.sales.length ? ` · ${euro(c.stats.revenue_cents)}` : ''}</h3>
     ${c.sales.length ? `<table class="tbl"><tr><th>Datum</th><th>Nummer</th><th></th><th style="text-align:right">Bedrag</th></tr>
       ${c.sales.map((s) => `<tr data-sale="${s.id}"><td>${dmyTime(s.created_at)}</td><td><code>${esc(s.number)}</code></td><td>${s.credit_of ? '<span class="tag">creditbon</span>' : ''}</td>
         <td style="text-align:right"><strong>${euro(s.total_cents)}</strong></td></tr>`).join('')}</table>`
       : '<p class="muted-txt">Nog geen bonnen.</p>'}</div>`;
+  $('#ci-new').onclick = () => openInvoiceEditor({ customer: c });
+  $$('[data-inv]', body).forEach((tr) => (tr.onclick = () => openInvoice(Number(tr.dataset.inv))));
   $$('[data-sale]', body).forEach((tr) => (tr.onclick = () => openSale(Number(tr.dataset.sale))));
 }
 
