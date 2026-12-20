@@ -6,9 +6,10 @@
   <meta name="robots" content="noindex">
   <title>Je afspraak</title>
   <link rel="stylesheet" href="style.css">
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t})()</script>
 </head>
 <body>
-  <header class="site-header"><div class="wrap"><h1 id="salon-name">Je afspraak</h1></div></header>
+  <header class="site-header"><div class="wrap"><h1 id="salon-name">Je afspraak</h1><button class="theme-toggle" data-theme-toggle></button></div></header>
   <main class="wrap" style="padding-top:1.5rem">
     <section class="card" id="box"><div class="empty">Laden…</div></section>
     <p><a href="./">Nieuwe afspraak maken</a></p>

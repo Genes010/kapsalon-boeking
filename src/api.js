@@ -426,6 +426,33 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     }
     return created(staffMember(id));
   });
+  /**
+   * Medewerker verwijderen. Zonder afspraken of bonnen: echt weg, met rooster en afwezigheden.
+   * Wel historie: op inactief, rooster stopt vandaag, zodat agenda en bonnen blijven kloppen.
+   */
+  admin('DELETE', 'staff/(\\d+)', ({ m }) => {
+    const st = staffMember(m[1]);
+    if (!st) throw notFound('Medewerker');
+    const today = now().date;
+    const future = db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE staff_id = ? AND status = 'booked' AND date >= ? AND customer_id IS NOT NULL").get(st.id, today).n;
+    if (future) throw bad(`${st.name} heeft nog ${future} afspra${future === 1 ? 'ak' : 'ken'} vanaf vandaag. Verzet of annuleer die eerst.`);
+    const history = db.prepare('SELECT COUNT(*) AS n FROM appointments WHERE staff_id = ? AND (customer_id IS NOT NULL OR date < ?)').get(st.id, today).n
+      + db.prepare('SELECT COUNT(*) AS n FROM sale_lines WHERE staff_id = ?').get(st.id).n;
+    return tx(db, () => {
+      if (!history) {
+        db.prepare('DELETE FROM appointments WHERE staff_id = ?').run(st.id); // alleen toekomstige blokkades
+        db.prepare('DELETE FROM shifts WHERE staff_id = ?').run(st.id);
+        db.prepare('DELETE FROM absences WHERE staff_id = ?').run(st.id);
+        db.prepare('DELETE FROM staff WHERE id = ?').run(st.id);
+        return { deleted: true };
+      }
+      db.prepare('UPDATE staff SET active = 0 WHERE id = ?').run(st.id);
+      db.prepare('DELETE FROM shifts WHERE staff_id = ? AND start_date >= ?').run(st.id, today);
+      db.prepare('UPDATE shifts SET end_date = ? WHERE staff_id = ? AND (end_date IS NULL OR end_date >= ?)').run(addDays(today, -1), st.id, today);
+      db.prepare("DELETE FROM appointments WHERE staff_id = ? AND date >= ? AND customer_id IS NULL").run(st.id, today);
+      return { deleted: false, deactivated: true };
+    });
+  });
   admin('PUT', 'staff/(\\d+)', ({ b, m }) => {
     const v = readStaff(b);
     if (b.work_days === undefined) v.work_days = staffMember(m[1])?.work_days ?? ''; // werkdagen staan nu in het rooster

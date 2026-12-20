@@ -60,6 +60,9 @@ function addClearButton(input) {
   wrap.className = 'clear-wrap';
   if (cs.maxWidth !== 'none') wrap.style.maxWidth = cs.maxWidth;
   input.style.maxWidth = 'none';
+  // In een kolom (flex-direction: column) niet in de hoogte laten groeien, anders zakt het kruisje onder het veld
+  const pcs = input.parentNode.nodeType === 1 ? getComputedStyle(input.parentNode) : null;
+  if (pcs && pcs.display.includes('flex') && pcs.flexDirection.startsWith('column')) wrap.style.flex = 'none';
   input.parentNode.insertBefore(wrap, input);
   wrap.appendChild(input);
   const btn = document.createElement('button');
@@ -95,4 +98,25 @@ function addClearButton(input) {
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
+})();
+
+// ---------- Licht / donker ----------
+(function () {
+  const root = document.documentElement;
+  const label = (b) => {
+    const dark = root.dataset.theme === 'dark';
+    b.textContent = dark ? '☀' : '☾';
+    b.title = dark ? 'Lichte modus' : 'Donkere modus';
+    b.setAttribute('aria-label', b.title);
+  };
+  const init = () => document.querySelectorAll('[data-theme-toggle]').forEach((b) => {
+    label(b);
+    b.addEventListener('click', () => {
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      document.querySelectorAll('[data-theme-toggle]').forEach(label);
+    });
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();

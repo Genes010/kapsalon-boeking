@@ -216,7 +216,7 @@ function renderCalendar(from, days) {
   cal.dataset.key = S.mode;
 
   const hourPx = 60 * PX_PER_MIN;
-  const bg = `repeating-linear-gradient(to bottom, #ebe4de 0 1px, transparent 1px ${hourPx / 2}px, #f5f1ed ${hourPx / 2}px ${hourPx / 2 + 1}px, transparent ${hourPx / 2 + 1}px ${hourPx}px)`;
+  const bg = `repeating-linear-gradient(to bottom, var(--grid1, #ebe4de) 0 1px, transparent 1px ${hourPx / 2}px, var(--grid2, #f5f1ed) ${hourPx / 2}px ${hourPx / 2 + 1}px, transparent ${hourPx / 2 + 1}px ${hourPx}px)`;
   const now = new Date();
   const todayISO = fmtISO(now);
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -681,9 +681,20 @@ function openStaff(s) {
         <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem"><input type="checkbox" name="active" style="width:auto" ${s.active !== 0 ? 'checked' : ''}> Actief</label>
       </div>
       <div id="staff-msg"></div>
-      <div class="actions"><span></span><button class="btn">Opslaan</button></div>
+      <div class="actions">${s.id ? '<button type="button" class="btn ghost danger-ghost" id="staff-del">Verwijderen</button>' : '<span></span>'}<button class="btn">Opslaan</button></div>
     </form>`);
   if ($('#staff-roster')) $('#staff-roster').onclick = () => { closeModal(); R.sub = 'rooster'; switchTab('rooster'); };
+  if (s.id) $('#staff-del').onclick = async () => {
+    if (!confirm(`${s.name} verwijderen?\n\nHeeft ${s.name} al afspraken of bonnen gehad, dan wordt de medewerker op inactief gezet zodat de agenda en de bonnen blijven kloppen.`)) return;
+    try {
+      const r = await api(`/api/admin/staff/${s.id}`, { method: 'DELETE' });
+      await loadBoot();
+      closeModal();
+      renderStaffTable();
+      renderStaffFilter();
+      toast(r.deleted ? `${s.name} is verwijderd` : `${s.name} is op inactief gezet (er is historie) en uit het rooster gehaald`);
+    } catch (err) { $('#staff-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  };
   $('#staff-form').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;

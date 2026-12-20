@@ -153,3 +153,25 @@ test('agenda geeft per medewerker de werktijden en afwezigheden mee', async () =
   const info = await call('GET', 'info');
   assert.ok(info.body.staff.find((s) => s.id === 1).work_days.includes('2'));
 });
+
+test('medewerker verwijderen: zonder historie echt weg, met afspraken eerst verzetten, daarna inactief', async () => {
+  const a = await call('POST', 'admin/staff', { name: 'Tijdelijk', work_days: [2, 3] });
+  assert.equal(a.status, 201);
+  await call('POST', 'admin/absences', { description: 'Vrij', staff_id: a.body.id, start_date: '2026-12-29' });
+  const del = await call('DELETE', `admin/staff/${a.body.id}`);
+  assert.deepEqual(del.body, { deleted: true });
+  assert.ok(!(await call('GET', 'admin/roster?from=2026-12-21&days=7')).body.staff.some((s) => s.id === a.body.id));
+
+  const b = await call('POST', 'admin/staff', { name: 'Met klant', work_days: [2] });
+  const appt = await call('POST', 'admin/appointments', { staff_id: b.body.id, service_id: 1, date: '2026-12-22', start: '10:00', customer: { first_name: 'Els', phone: '0611111111' }, force: true });
+  assert.equal(appt.status, 201);
+  const refused = await call('DELETE', `admin/staff/${b.body.id}`);
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /1 afspraak/);
+  await call('DELETE', `admin/appointments/${appt.body.id}`); // geannuleerd, blijft als historie
+  const deact = await call('DELETE', `admin/staff/${b.body.id}`);
+  assert.deepEqual(deact.body, { deleted: false, deactivated: true });
+  const r = (await call('GET', 'admin/roster?from=2026-12-21&days=7')).body.staff.find((s) => s.id === b.body.id);
+  assert.equal(r.active, 0);
+  assert.equal(r.planned_min, 0);
+});

@@ -475,7 +475,7 @@ async function loadReport() {
       const v = parseEuro(input.value);
       const has = input.value.trim() !== '' && Number.isFinite(v);
       el.textContent = has ? signedEuro(v - expected) : '–';
-      el.className = has ? (v - expected ? 'neg' : 'pos') : '';
+      el.className = has ? (v - expected ? 'neg' : 'ok-txt') : '';
       return has ? v - expected : null;
     };
     const upd = () => {
@@ -511,7 +511,7 @@ async function loadReport() {
 const signedEuro = (d) => (d === 0 ? '€ 0,00 ✓' : `${d > 0 ? '+' : '−'}${euro(Math.abs(d))}`);
 
 function diffRow(d) {
-  return `<tr><td>Verschil</td><td style="text-align:right" class="${d ? 'neg' : 'pos'}"><strong>${signedEuro(d)}</strong></td></tr>`;
+  return `<tr><td>Verschil</td><td style="text-align:right" class="${d ? 'neg' : 'ok-txt'}"><strong>${signedEuro(d)}</strong></td></tr>`;
 }
 
 // ---------- Cadeaubonnen ----------
