@@ -185,3 +185,31 @@ test('product met inhoud komt zo op de bon', async () => {
   const r = await call('POST', 'sales', { lines: [{ kind: 'product', ref_id: p.id }], payments: [{ method: 'pin', amount_cents: 1595 }] });
   assert.equal(r.body.lines[0].description, 'Droogshampoo 200 ml');
 });
+
+test('pakbon (foto): bestaande producten alleen voorraad erbij, nieuwe zonder prijs niet in de kassa', async () => {
+  const before = (await call('GET', 'products')).body;
+  const olie = before.find((p) => p.sku === 'VZ-003');
+  const rows = [
+    { row: 5, sku: 'VZ-003', name: 'Haarolie herstellend', category: '', size: '100 ml', purchase_price_cents: null, price_cents: null, vat_rate: null, stock: 3 },
+    { row: 6, sku: 'PB-900', name: 'Curl Cream', category: '', size: '150 ml', purchase_price_cents: null, price_cents: null, vat_rate: null, stock: 5 },
+  ];
+  const r = await call('POST', 'products/import', { rows, stock_mode: 'add', source: 'foto' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.rows.map((x) => [x.action, x.changes, x.stock_to, x.no_price]), [
+    ['update', ['voorraad'], olie.stock + 3, undefined],
+    ['new', undefined, 5, true],
+  ]);
+  const after = (await call('GET', 'products')).body;
+  const o = after.find((p) => p.sku === 'VZ-003');
+  assert.equal(o.name, olie.name); // naam van de pakbon overschrijft niets
+  assert.equal(o.price_cents, olie.price_cents);
+  const cc = after.find((p) => p.sku === 'PB-900');
+  assert.equal(cc.active, 0);
+  assert.equal(cc.price_cents, 0);
+  const moves = (await call('GET', `products/${o.id}/moves`)).body;
+  assert.equal(moves[0].reason, 'Import pakbon (levering)');
+  // Een Excel zonder prijs werkt ook voor bestaande producten: prijs blijft staan
+  const x = await call('POST', 'products/import', { rows: [{ row: 2, sku: 'VZ-003', name: 'Haarolie', stock: 1 }], stock_mode: 'set' });
+  assert.equal(x.status, 200, JSON.stringify(x.body));
+  assert.equal((await call('GET', 'products')).body.find((p) => p.sku === 'VZ-003').price_cents, olie.price_cents);
+});

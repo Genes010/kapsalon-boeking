@@ -160,7 +160,7 @@ export async function readTable(file) {
 }
 
 /** Lees een bestand als lijst werkbladen [{name, rows}] (CSV: één blad) */
-export async function readBook(file) {
+export async function readBook(file, { onProgress } = {}) {
   const buf = await file.arrayBuffer();
   // Op de inhoud afgaan, niet op de extensie: exports hebben vaak een 'verkeerde' extensie
   const b = new Uint8Array(buf, 0, Math.min(8, buf.byteLength));
@@ -168,6 +168,10 @@ export async function readBook(file) {
   if (starts(0x50, 0x4b)) return readWorkbook(buf); // zip: .xlsx
   if (starts(0xd0, 0xcf, 0x11, 0xe0)) return (await import('./xls.js')).readXls(buf); // oud .xls
   if (starts(0x25, 0x50, 0x44, 0x46)) return Object.assign(await (await import('./pdftable.js')).readPdf(buf, file.name), { isPdf: true }); // %PDF
+  // Foto (JPG, PNG, WebP, HEIC): tekst herkennen
+  const isImage = starts(0xff, 0xd8) || starts(0x89, 0x50, 0x4e, 0x47) || (starts(0x52, 0x49, 0x46, 0x46) && new TextDecoder().decode(new Uint8Array(buf, 8, 4)) === 'WEBP')
+    || (buf.byteLength > 12 && new TextDecoder().decode(new Uint8Array(buf, 4, 4)) === 'ftyp') || /^image\//.test(file.type || '');
+  if (isImage) return Object.assign(await (await import('./ocr.js')).readImage(new Blob([buf], { type: file.type || 'image/jpeg' }), file.name, onProgress), { isPhoto: true });
   const text = new TextDecoder().decode(buf);
   if (/^\s*</.test(text)) throw new Error('Dit bestand kan niet worden gelezen. Open het in Excel en sla het op als .xlsx.');
   return [{ name: file.name, rows: readCsv(text) }];
@@ -253,7 +257,7 @@ export const PRODUCT_FIELDS = [
   { key: 'purchase', label: 'Inkoopprijs', words: ['inkoop', 'salonprijs', 'kostprijs', 'groothandel', 'netto', 'wholesale', 'salon', '=cost'] },
   { key: 'price', label: 'Verkoopprijs', words: ['verkoop', 'retail', 'consumentenprijs', 'consument', 'adviesprijs', 'winkelprijs', 'rrp', 'prijs', 'price'] },
   { key: 'vat', label: 'Btw', words: ['btw', 'vat', 'tarief'] },
-  { key: 'stock', label: 'Voorraad', words: ['voorraad', 'aantal', 'stock', 'opvoorraad', 'quantity', '=qty'] },
+  { key: 'stock', label: 'Voorraad / aantal', words: ['voorraad', 'geleverd', 'aantal', 'stock', 'opvoorraad', 'quantity', 'delivered', '=qty', '=aant', '=st', '=stuks', 'besteld'] },
   { key: 'size', label: 'Inhoud / grootte', words: ['inhoud', 'grootte', 'grote', 'maat', 'milliliter', 'volume', 'content', '=size', '=ml'] },
   { key: 'category', label: 'Categorie / lijn', words: ['categorie', 'lijn', 'productlijn', 'serie', 'merk', 'groep', 'category', '=line', '=brand', '=range'] },
   { key: 'name', label: 'Productnaam', words: ['productnaam', 'naam', 'product', 'omschrijving', 'artikel', 'benaming', 'description', '=name'] },
@@ -310,7 +314,10 @@ export function parseVat(v) {
 
 export function parseStock(v) {
   if (v === null || v === undefined || v === '') return null;
-  const n = Number(String(v).replace(',', '.'));
+  let s = String(v).trim().replace(/\s*(st|stk|stuks|pcs|x)\.?$/i, '').replace(/^x\s*/i, '');
+  // Tekstherkenning leest soms O voor 0 en l/I/| voor 1
+  if (/^[\dOolI|]+$/.test(s) && /\d/.test(s)) s = s.replace(/[Oo]/g, '0').replace(/[lI|]/g, '1');
+  const n = Number(s.replace(',', '.'));
   return Number.isFinite(n) && Number.isInteger(n) ? n : NaN;
 }
 
@@ -322,7 +329,7 @@ export function parseSize(v, header = '') {
     const unit = h.includes('ml') || h.includes('milliliter') ? 'ml' : h.endsWith('gr') || h.includes('gram') ? 'g' : '';
     return `${String(v).replace('.', ',')}${unit ? ` ${unit}` : ''}`;
   }
-  return String(v).trim();
+  return String(v).trim().replace(/(\d)\s*m[Il1|!](?![a-z])/g, '$1 ml');
 }
 
 /**
@@ -395,8 +402,14 @@ export function rowsToProducts(rows, map, header = [], firstRow = 2, { purchaseI
       vat_rate: parseVat(cell(r, 'vat')),
       stock: parseStock(cell(r, 'stock')),
     };
+    // Geen inhoudkolom, maar de inhoud staat achter de naam (bv. 'Repair Shampoo 300 ml'): apart zetten
+    if (!data.size && (map.size === undefined || map.size === null)) {
+      const m = data.name.match(/^(.*\S)\s+(\d+(?:[.,]\d+)?\s*(?:ml|m[Il1|!]|l|ltr|liter|cl|g|gr|gram|kg))\.?$/i);
+      if (m) { data.name = m[1]; data.size = parseSize(m[2]).replace(/(\d)(?=[a-z])/i, '$1 '); }
+    }
     if (!data.name) errors.push('geen productnaam');
-    if (data.price_cents === null) errors.push('geen verkoopprijs');
+    // Zonder verkoopprijskolom (bv. een pakbon) is een lege prijs geen fout
+    if (data.price_cents === null) { if (map.price !== undefined && map.price !== null) errors.push('geen verkoopprijs'); }
     else if (Number.isNaN(data.price_cents) || data.price_cents < 0) errors.push('verkoopprijs onleesbaar');
     if (Number.isNaN(data.purchase_price_cents)) errors.push('inkoopprijs onleesbaar');
     if (Number.isNaN(data.vat_rate)) errors.push('btw moet 0, 9 of 21 zijn');

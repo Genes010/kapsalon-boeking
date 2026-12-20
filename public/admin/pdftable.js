@@ -31,7 +31,7 @@ export function itemsToRows(items) {
       const c = cells[cells.length - 1];
       const gap = c ? t.x - c.x1 : Infinity;
       if (c && gap < Math.max(1.5, 0.45 * t.h)) {
-        c.text += (gap > 0.12 * t.h && !c.text.endsWith(' ') && !t.str.startsWith(' ') ? ' ' : '') + t.str;
+        c.text += ((gap > 0.12 * t.h || t.word) && !c.text.endsWith(' ') && !t.str.startsWith(' ') ? ' ' : '') + t.str;
         c.x1 = Math.max(c.x1, t.x + t.w);
       } else cells.push({ text: t.str, x0: t.x, x1: t.x + t.w });
     }

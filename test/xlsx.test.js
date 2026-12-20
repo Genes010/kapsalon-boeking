@@ -170,3 +170,32 @@ test('pdf-tekst naar tabel: gecentreerde koppen, euroteken los, tussenkopjes, ko
     ['20001', '8000000000035', 'Haarolie', '100 ml', '€ 20.00', '€ -'],
   ]);
 });
+
+test('foto: scheve woorden rechtzetten, inhoud uit de omschrijving, OCR-foutjes in aantallen', async () => {
+  const { wordsToItems } = await import('../public/admin/ocr.js');
+  const { itemsToRows } = await import('../public/admin/pdftable.js');
+  const a = (3 * Math.PI) / 180; // 3 graden scheef
+  const rot = (x, y) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+  const line = (y, words) => {
+    const ws = words.map(([text, x, w]) => {
+      const [cx, cy] = rot(x + w / 2, y + 14);
+      return { text, confidence: 90, bbox: { x0: cx - w / 2, x1: cx + w / 2, y0: cy - 14, y1: cy + 14 } };
+    });
+    const [bx0, by0] = rot(words[0][1], y + 24), [bx1, by1] = rot(words[words.length - 1][1] + 60, y + 24);
+    return { words: ws, bbox: { y0: Math.min(...ws.map((w) => w.bbox.y0)), y1: Math.min(...ws.map((w) => w.bbox.y0)) + 30 }, baseline: { x0: bx0, y0: by0, x1: bx1, y1: by1 } };
+  };
+  const lines = [
+    line(100, [['Art.nr.', 100, 70], ['Omschrijving', 260, 140], ['Geleverd', 800, 100]]),
+    line(150, [['KS-1001', 100, 80], ['Repair', 260, 70], ['Shampoo', 338, 95], ['300', 441, 40], ['mI', 489, 22], ['6', 880, 14]]),
+    line(195, [['KS-1002', 100, 80], ['Föhnborstel', 260, 120], ['rond', 388, 50], ['1O', 868, 26]]),
+  ];
+  const rows = itemsToRows(wordsToItems(lines));
+  assert.deepEqual(rows, [['Art.nr.', 'Omschrijving', 'Geleverd'], ['KS-1001', 'Repair Shampoo 300 mI', '6'], ['KS-1002', 'Föhnborstel rond', '1O']]);
+  const map = guessColumns(rows[0]);
+  assert.deepEqual(map, { sku: 0, stock: 2, name: 1 });
+  const items = rowsToProducts(rows.slice(1), map, rows[0]);
+  assert.deepEqual(items.map((i) => [i.data.name, i.data.size, i.data.stock, i.errors]), [
+    ['Repair Shampoo', '300 ml', 6, []],
+    ['Föhnborstel rond', '', 10, []],
+  ]);
+});

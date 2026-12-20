@@ -8,6 +8,12 @@ function bindProducts() {
   $('#prod-q').oninput = debounce(renderProducts, 150);
   $('#prod-export').onclick = exportProducts;
   $('#prod-import').onclick = () => $('#prod-file').click();
+  $('#prod-photo-btn').onclick = () => $('#prod-photo').click();
+  $('#prod-photo').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) startImport(f, $('#prod-photo-btn'));
+  };
   $('#prod-file').onchange = (e) => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -152,13 +158,19 @@ function downloadTemplate() {
 // ---------- Import ----------
 const IMP = { file: null, sheets: [], sheet: 0, rows: [], header: [], map: {}, items: [], mode: 'set', plan: null, purchaseIncl: false, priceIncl: true, vat: null };
 
-async function startImport(file) {
-  const btn = $('#prod-import');
-  btn.disabled = true;
+async function startImport(file, btn = $('#prod-import')) {
+  const label = btn.textContent;
+  $('#prod-import').disabled = $('#prod-photo-btn').disabled = true;
   btn.textContent = 'Bestand lezen…';
   try {
-    const sheets = await window.XLSXLite.readBook(file);
-    Object.assign(IMP, { file, sheets, mode: 'set', isPdf: /\.pdf$/i.test(file.name) || sheets.isPdf });
+    const sheets = await window.XLSXLite.readBook(file, { onProgress: (t) => { btn.textContent = t; } });
+    const isPhoto = !!sheets.isPhoto;
+    if (IMP.photoUrl) URL.revokeObjectURL(IMP.photoUrl);
+    Object.assign(IMP, {
+      file, sheets, isPhoto, isPdf: !!sheets.isPdf,
+      mode: isPhoto ? 'add' : 'set', // een pakbon is een levering
+      photoUrl: isPhoto ? URL.createObjectURL(file) : null,
+    });
     // Begin bij het eerste tabblad waarin een koprij met naam en verkoopprijs staat
     const first = sheets.findIndex((sh) => {
       const hi = window.XLSXLite.findHeaderRow(sh.rows);
@@ -169,8 +181,8 @@ async function startImport(file) {
   } catch (e) {
     toast(e.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Importeren';
+    $('#prod-import').disabled = $('#prod-photo-btn').disabled = false;
+    btn.textContent = label;
   }
 }
 
@@ -211,11 +223,13 @@ function renderImport() {
   const bad = IMP.items.filter((i) => i.errors.length);
   const colOpts = (key) => `<option value="">— niet gebruiken —</option>` +
     IMP.header.map((h, i) => `<option value="${i}" ${IMP.map[key] === i ? 'selected' : ''}>${esc(h || `Kolom ${i + 1}`)}</option>`).join('');
-  const required = { name: true, price: true };
+  const required = { name: true };
   openModal('Producten importeren', `
     <p class="meta-line" style="margin-top:0">${esc(IMP.file.name)} · ${IMP.items.length} producten gevonden${IMP.headerRow ? ` (koprij is rij ${IMP.headerRow})` : ''} · <button class="linkish" id="imp-template">sjabloon downloaden</button></p>
     ${IMP.sheets.length > 1 ? `<label><span>Tabblad</span><select id="imp-sheet">${IMP.sheets.map((sh, i) => `<option value="${i}" ${i === IMP.sheet ? 'selected' : ''}>${esc(sh.name)}</option>`).join('')}</select></label>
       <p class="meta-line" style="margin-top:-.25rem">Dit bestand heeft ${IMP.sheets.length} tabbladen. Importeer ze één voor één.</p>` : ''}
+    ${IMP.isPhoto ? `<div class="msg info imp-photo"><a href="${IMP.photoUrl}" target="_blank" rel="noopener"><img src="${IMP.photoUrl}" alt="Foto"></a>
+      <div>De tekst is herkend uit een foto. Controleer vooral de <strong>artikelnummers</strong> en <strong>aantallen</strong> in het voorbeeld hieronder; klik op de foto om hem groot te bekijken.</div></div>` : ''}
     ${IMP.isPdf ? '<div class="msg info">Een pdf heeft geen echte tabel: de kolommen zijn afgeleid uit de opmaak. Kijk het voorbeeld hieronder goed na. Heb je de lijst ook als Excel-bestand, gebruik dat dan liever.</div>' : ''}
     ${IMP.map.category === undefined && IMP.items.some((i) => i.data.category) ? '<p class="meta-line">Er is geen kolom voor de lijn: de tussenkopjes in het bestand (zoals de naam van een productlijn boven een groep producten) worden als categorie / lijn gebruikt.</p>' : ''}
     <h3>Kolommen</h3>
@@ -251,13 +265,14 @@ function renderImport() {
   $$('[name=imp-sincl]').forEach((r) => (r.onchange = () => { IMP.priceIncl = r.value === '1'; recalc(); }));
   if ($('#imp-vat')) $('#imp-vat').onchange = (e) => { IMP.vat = e.target.value === '' ? null : Number(e.target.value); recalc(); };
   $('#imp-go').onclick = () => runImport(ok);
-  if (IMP.map.name === undefined || IMP.map.price === undefined) {
-    $('#imp-preview').innerHTML = `<div class="msg err">Kies welke kolom de productnaam en de verkoopprijs (incl. btw) bevat.${IMP.map.price === undefined && IMP.map.purchase !== undefined ? ' Dit tabblad lijkt alleen een inkoopprijs te hebben; producten zonder verkoopprijs kunnen niet in de kassa.' : ''}</div>`;
+  if (IMP.map.name === undefined) {
+    $('#imp-preview').innerHTML = `<div class="msg err">Kies welke kolom de productnaam bevat.${IMP.isPhoto ? ' Staat de pakbon helemaal en recht op de foto?' : ''}</div>`;
     return;
   }
   preview(ok);
 }
 
+const srcOf = () => (IMP.isPhoto ? 'foto' : IMP.isPdf ? 'pdf' : 'excel');
 const seg = (name, opts, val) => `<span class="seg-radio">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${v === val ? 'checked' : ''}><span>${l}</span></label>`).join('')}</span>`;
 const order = (k) => ['sku', 'name', 'category', 'size', 'purchase', 'price', 'vat', 'stock', 'barcode'].indexOf(k);
 const toPayload = (items) => items.map((i) => ({ row: i.row, ...i.data }));
@@ -269,7 +284,7 @@ async function preview(ok) {
     return;
   }
   try {
-    const r = await api('/api/admin/products/import', { method: 'POST', body: { rows: toPayload(ok), stock_mode: IMP.mode, dry_run: true } });
+    const r = await api('/api/admin/products/import', { method: 'POST', body: { rows: toPayload(ok), stock_mode: IMP.mode, dry_run: true, source: srcOf() } });
     IMP.plan = r;
     const label = { new: 'nieuw', update: 'bijwerken', same: 'ongewijzigd' };
     const byRow = new Map(ok.map((i) => [i.row, i.data]));
@@ -282,11 +297,13 @@ async function preview(ok) {
         return `<tr><td>${x.row}</td><td><span class="pill ${x.action === 'new' ? 'new' : x.action === 'update' ? 'upd' : 'same'}">${label[x.action]}</span></td>
           <td>${esc(x.name)}${d.size ? ` <span class="muted-txt">${esc(d.size)}</span>` : ''}${d.sku ? `<div class="meta-line" style="margin:0"><code>${esc(d.sku)}</code></div>` : ''}</td>
           <td style="text-align:right">${d.purchase_price_cents === null ? '<span class="muted-txt">–</span>' : euro(d.purchase_price_cents)}</td>
-          <td style="text-align:right">${euro(d.price_cents)}</td>
+          <td style="text-align:right">${d.price_cents === null ? (x.no_price ? '<span class="tag" title="Vul later een prijs in; tot dan staat het product niet in de kassa">geen prijs</span>' : '<span class="muted-txt" title="Bestaande prijs blijft">–</span>') : euro(d.price_cents)}</td>
           <td>${d.vat_rate === null ? `<span class="muted-txt">${x.action === 'new' ? '21%' : '–'}</span>` : `${d.vat_rate}%`}</td>
           <td style="text-align:right">${x.stock_from !== x.stock_to ? `${x.stock_from} → <strong>${x.stock_to}</strong>` : x.stock_to}</td>
           <td class="meta-line">${x.action === 'update' ? esc(x.changes.join(', ')) : ''}</td></tr>`;
       }).join('')}</table></div>`;
+    const noPrice = r.rows.filter((x) => x.no_price).length;
+    if (noPrice) $('#imp-preview').insertAdjacentHTML('beforeend', `<p class="meta-line">${noPrice} ${noPrice === 1 ? 'nieuw product heeft' : 'nieuwe producten hebben'} nog geen verkoopprijs. ${noPrice === 1 ? 'Het wordt' : 'Ze worden'} wel aangemaakt met de voorraad, maar ${noPrice === 1 ? 'komt' : 'komen'} pas in de kassa als je een prijs invult (zie "niet in kassa" bij Producten).</p>`);
     $('#imp-go').disabled = !(r.summary.created + r.summary.updated);
     $('#imp-go').textContent = `Importeren (${r.summary.created + r.summary.updated})`;
     $('#imp-msg').innerHTML = '';
@@ -299,7 +316,7 @@ async function preview(ok) {
 async function runImport(ok) {
   $('#imp-go').disabled = true;
   try {
-    const r = await api('/api/admin/products/import', { method: 'POST', body: { rows: toPayload(ok), stock_mode: IMP.mode } });
+    const r = await api('/api/admin/products/import', { method: 'POST', body: { rows: toPayload(ok), stock_mode: IMP.mode, source: srcOf() } });
     await loadBoot();
     closeModal();
     renderProducts();

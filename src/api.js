@@ -497,7 +497,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       };
       const fail = (msg) => { throw bad(`Rij ${rowNo}: ${msg}`); };
       if (!r.name) fail('productnaam ontbreekt');
-      if (!isCents(r.price_cents) || r.price_cents < 0) fail('verkoopprijs ontbreekt of is ongeldig');
+      // Zonder verkoopprijs (bv. een pakbon): bestaande producten houden hun prijs,
+      // nieuwe producten worden aangemaakt maar staan nog niet in de kassa.
+      if (r.price_cents !== null && (!isCents(r.price_cents) || r.price_cents < 0)) fail('verkoopprijs ongeldig');
       if (r.purchase_price_cents !== null && (!isCents(r.purchase_price_cents) || r.purchase_price_cents < 0)) fail('inkoopprijs ongeldig');
       if (r.vat_rate !== null && !VAT_RATES.includes(r.vat_rate)) fail('btw moet 0, 9 of 21 zijn');
       if (r.stock !== null && (!Number.isInteger(r.stock) || Math.abs(r.stock) > 100000)) fail('voorraad ongeldig');
@@ -507,13 +509,16 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
       const ex = findExisting(r);
       if (!ex) {
-        const v = { ...r, category: r.category || 'Overig', vat_rate: r.vat_rate ?? 21, active: 1, sort: 0 };
-        return { row: rowNo, action: 'new', name: r.name, v, stock_from: 0, stock_to: r.stock ?? 0 };
+        const noPrice = r.price_cents === null;
+        const v = { ...r, price_cents: r.price_cents ?? 0, category: r.category || 'Overig', vat_rate: r.vat_rate ?? 21, active: noPrice ? 0 : 1, sort: 0 };
+        return { row: rowNo, action: 'new', name: r.name, v, stock_from: 0, stock_to: r.stock ?? 0, ...(noPrice ? { no_price: true } : {}) };
       }
+      // Pakbon (foto): bij bestaande producten alleen de voorraad, de omschrijving op de bon is vaak anders
+      if (b.source === 'foto') Object.assign(r, { sku: '', name: ex.name, category: '', size: '', purchase_price_cents: null, price_cents: null, vat_rate: null, barcode: '' });
       // Lege cellen laten bestaande gegevens staan
       const v = {
         sku: r.sku || ex.sku, name: r.name, category: r.category || ex.category, size: r.size || ex.size,
-        purchase_price_cents: r.purchase_price_cents ?? ex.purchase_price_cents, price_cents: r.price_cents,
+        purchase_price_cents: r.purchase_price_cents ?? ex.purchase_price_cents, price_cents: r.price_cents ?? ex.price_cents,
         vat_rate: r.vat_rate ?? ex.vat_rate, barcode: r.barcode || ex.barcode, active: ex.active, sort: ex.sort,
       };
       const labels = { sku: 'artikelnr', name: 'naam', category: 'lijn', size: 'inhoud', purchase_price_cents: 'inkoop', price_cents: 'verkoop', vat_rate: 'btw', barcode: 'barcode' };
@@ -533,7 +538,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
     tx(db, () => {
       const ts = stamp();
-      const reason = mode === 'add' ? 'Import Excel (levering)' : 'Import Excel (telling)';
+      const src = { excel: 'Excel', pdf: 'pdf', foto: 'pakbon' }[b.source] || 'Excel';
+      const reason = mode === 'add' ? `Import ${src} (levering)` : `Import ${src} (telling)`;
       for (const p of plan) {
         if (p.action === 'new') {
           const id = insertProduct(p.v, p.stock_to);
