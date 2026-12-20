@@ -60,7 +60,7 @@ function open() {
     persist();
   }
   loadedVersion = saved ? JSON.parse(saved).v : loadedVersion;
-  api = createApi(db);
+  api = createApi(db, { demo: true });
 }
 function persist() {
   loadedVersion = Date.now();

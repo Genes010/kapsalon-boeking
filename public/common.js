@@ -128,3 +128,11 @@ function addClearButton(input) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();
+
+/** Naam of logo van de salon bovenaan de pagina's voor klanten */
+function setSalonHeader(info) {
+  const h = document.getElementById('salon-name');
+  if (!h) return;
+  h.textContent = info.salon_name;
+  if (info.logo) h.innerHTML = `<img class="site-logo" src="${esc(info.logo)}" alt="${esc(info.salon_name)}">`;
+}

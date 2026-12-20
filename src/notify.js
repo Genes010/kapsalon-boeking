@@ -3,6 +3,7 @@
 // Alleen op de server; zonder instellingen blijft alles 'handmatig' (de salon verstuurt zelf).
 import nodemailer from 'nodemailer';
 import { localStamp } from './checkout.js';
+import { getSettings } from './schema.js';
 
 /** Welke kanalen zijn ingesteld (omgevingsvariabelen) */
 export function channelsFromEnv(env = process.env) {
@@ -40,6 +41,30 @@ async function sendWhatsApp(env, to, text, fetchFn) {
   }
 }
 
+const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/**
+ * E-mail als HTML met het logo van de salon bovenaan (als bijlage met cid, dat tonen ook Gmail en Outlook),
+ * links klikbaar, en de gewone tekst ernaast voor mailprogramma's zonder HTML.
+ */
+export function mailParts(body, settings) {
+  const html = escHtml(body)
+    .replace(/(https?:\/\/[^\s<]+)/g, (u) => `<a href="${u}" style="color:#a0624a">${u}</a>`)
+    .replace(/\n/g, '<br>');
+  const logo = settings.logo && /^data:image\//.test(settings.logo) ? settings.logo : '';
+  const head = logo
+    ? `<img src="cid:logo@salon" alt="${escHtml(settings.salon_name)}" style="max-width:240px;max-height:80px;display:block;margin:0 0 20px">`
+    : `<div style="font-size:20px;font-weight:700;margin:0 0 20px">${escHtml(settings.salon_name)}</div>`;
+  const foot = [settings.salon_name, settings.address, settings.phone].filter(Boolean).map(escHtml).join(' · ');
+  return {
+    text: body,
+    html: `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f2ee;font-family:Arial,Helvetica,sans-serif;color:#2b2420">
+<div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:28px 28px 20px">${head}<div style="font-size:15px;line-height:1.55">${html}</div>
+<div style="border-top:1px solid #eee;margin-top:24px;padding-top:12px;font-size:12px;color:#8a7f78">${foot}</div></div></body></html>`,
+    attachments: logo ? [{ filename: 'logo.png', path: logo, cid: 'logo@salon' }] : [],
+  };
+}
+
 /**
  * Verstuur alles wat klaarstaat. Mislukt het, dan nog een paar keer opnieuw; daarna 'failed' (zichtbaar in de agenda).
  * @returns {Promise<number>} aantal verstuurd
@@ -52,7 +77,7 @@ export async function sendPending(db, { env = process.env, fetchFn = fetch, tran
     try {
       if (!ch[m.channel]) throw new Error('Kanaal niet ingesteld');
       if (m.channel === 'email') {
-        await (transport || (transport = mailer(env))).sendMail({ from: env.MAIL_FROM, to: m.to_addr, subject: m.subject, text: m.body });
+        await (transport || (transport = mailer(env))).sendMail({ from: env.MAIL_FROM, to: m.to_addr, subject: m.subject, ...mailParts(m.body, getSettings(db)) });
       } else {
         await sendWhatsApp(env, m.to_addr, m.body, fetchFn);
       }

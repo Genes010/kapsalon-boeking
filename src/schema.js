@@ -276,6 +276,52 @@ CREATE TABLE IF NOT EXISTS closings (
   notes               TEXT NOT NULL DEFAULT '',
   closed_at           TEXT NOT NULL
 );
+
+-- Geplande prijswijzigingen (bv. per 1 januari): gaan vanzelf in op de startdatum
+CREATE TABLE IF NOT EXISTS price_changes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind        TEXT NOT NULL DEFAULT 'service',   -- service | product
+  ref_id      INTEGER NOT NULL,
+  price_cents INTEGER NOT NULL,
+  start_date  TEXT NOT NULL,
+  note        TEXT NOT NULL DEFAULT '',
+  created_by  TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  applied_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_price_changes ON price_changes(applied_at, start_date);
+
+-- Terugkerende pauzes per medewerker (blokkeren de agenda en online boeken)
+CREATE TABLE IF NOT EXISTS breaks (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  staff_id     INTEGER NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  label        TEXT NOT NULL DEFAULT 'Pauze',
+  start_date   TEXT NOT NULL,                     -- eerste dag; de weekdag volgt hieruit
+  end_date     TEXT,                              -- leeg = geen einde
+  start_min    INTEGER NOT NULL,
+  duration_min INTEGER NOT NULL,
+  repeat       TEXT NOT NULL DEFAULT 'weekly',    -- none | weekly | biweekly | 4weekly
+  skip_dates   TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL
+);
+
+-- Online betalingen (Mollie): aanbetalingen bij online boeken en betaalverzoeken per mail
+CREATE TABLE IF NOT EXISTS online_payments (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider       TEXT NOT NULL DEFAULT 'mollie',
+  provider_id    TEXT UNIQUE,
+  kind           TEXT NOT NULL,                   -- deposit | request
+  appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL,
+  customer_id    INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+  amount_cents   INTEGER NOT NULL,
+  description    TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL DEFAULT 'open',    -- open | paid | failed | expired | canceled (bij Mollie afgebroken) | revoked (door de salon ingetrokken)
+  checkout_url   TEXT NOT NULL DEFAULT '',
+  token          TEXT NOT NULL UNIQUE,
+  created_at     TEXT NOT NULL,
+  paid_at        TEXT,
+  used_sale_id   INTEGER                          -- verrekend op deze bon
+);
 `;
 
 const hasColumn = (db, table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -289,6 +335,11 @@ export function migrate(db) {
   db.exec(SCHEMA);
   // Kolommen die later zijn toegevoegd aan bestaande tabellen
   addColumn(db, 'services', 'vat_rate', 'INTEGER NOT NULL DEFAULT 9');
+  addColumn(db, 'staff', 'slot_step_min', 'INTEGER'); // leeg = stapgrootte van de salon
+  // Aanbetaling bij online boeken: '' (geen), 'open' (nog betalen vóór deposit_due), 'paid'
+  addColumn(db, 'appointments', 'deposit_status', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'appointments', 'deposit_cents', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'appointments', 'deposit_due', 'TEXT');
   addColumn(db, 'appointments', 'sale_id', 'INTEGER REFERENCES sales(id)');
   // Pincontrole bij dagafsluiting: kassa versus pinautomaat
   addColumn(db, 'closings', 'expected_pin_cents', 'INTEGER NOT NULL DEFAULT 0');

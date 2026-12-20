@@ -58,7 +58,7 @@ export function seedDemo(db) {
 
   // Afrekenen van afspraken in het verleden, met de echte kassa-logica
   let stampNow = '';
-  const api = createApi(db, { now: () => now, stamp: () => stampNow });
+  const api = createApi(db, { now: () => now, stamp: () => stampNow, demo: true });
   past.sort((a, b) => a.date.localeCompare(b.date) || a.t - b.t);
   for (const p of past) {
     const hh = String(Math.floor(p.t / 60)).padStart(2, '0');
@@ -84,4 +84,6 @@ export function seedDemo(db) {
     customer_id: 3, service_id: services[2].id, staff_id: null, date_from: now.date, date_to: addDays(now.date, 21),
     days: [4, 6], parts: ['morning'], channel: 'whatsapp', notes: 'Liefst op zaterdagochtend',
   }, { admin: true, actor: 'Sanne' });
+  // Aanbetaling voor nieuwe klanten aan, zodat je het (nagebootste) online betalen kunt proberen
+  api.handle('PUT', 'admin/settings', new URLSearchParams(), { deposit_enabled: true, deposit_who: 'new', deposit_type: 'fixed', deposit_amount_cents: 1000 }, { admin: true });
 }

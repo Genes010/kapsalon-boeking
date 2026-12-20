@@ -14,7 +14,7 @@ const parseEuro = (s) => {
   return Number.isFinite(n) ? Math.round(n * 100) : NaN;
 };
 const euroInput = (c) => (c / 100).toFixed(2).replace('.', ',');
-const METHODS = { cash: 'Contant', pin: 'Pin', giftcard: 'Cadeaubon' };
+const METHODS = { cash: 'Contant', pin: 'Pin', giftcard: 'Cadeaubon', online: 'Online betaald' };
 
 function bindKassa() {
   $$('#kassa-seg [data-sub]').forEach((b) => (b.onclick = () => showKassaSub(b.dataset.sub)));
@@ -269,11 +269,12 @@ function renderTicket() {
         <button class="btn ghost" data-pay="pin" ${!t.lines.length ? 'disabled' : ''}>Pin</button>
         <button class="btn ghost" data-pay="cash" ${!t.lines.length ? 'disabled' : ''}>Contant</button>
         <button class="btn ghost" data-pay="giftcard" ${!t.lines.length ? 'disabled' : ''}>Cadeaubon</button>
+        ${onlinePayButtons()}
       </div>
       ${t.payments.map((p, i) => `<div class="pay-row" data-p="${i}">
-        <span class="grow">${METHODS[p.method]}${p.code ? ` <code>${esc(p.code)}</code>` : ''}</span>
+        <span class="grow">${METHODS[p.method]}${p.code ? ` <code>${esc(p.code)}</code>` : ''}${p.label ? ` <small>(${esc(p.label)})</small>` : ''}</span>
         ${p.method === 'cash' ? [500, 1000, 2000, 5000, 10000].filter((c) => c > tot.due - (tot.paid - p.amount_cents)).slice(0, 3).map((c) => `<button class="chip" data-cash="${c}">${euro(c)}</button>`).join('') : ''}
-        <input class="pay-amt" value="${euroInput(p.amount_cents)}" inputmode="decimal" style="width:100px;text-align:right">
+        <input class="pay-amt" value="${euroInput(p.amount_cents)}" inputmode="decimal" style="width:100px;text-align:right" ${p.method === 'online' ? 'disabled title="Een online betaling verreken je in één keer"' : ''}>
         <button class="iconbtn sm pay-del">×</button></div>`).join('')}
       <div class="row-inline pay-rest ${tot.rest < 0 ? 'change' : tot.rest > 0 ? 'due' : 'ok'}">
         <span class="grow">${tot.rest < 0 ? 'Wisselgeld' : tot.rest > 0 ? 'Nog te betalen' : 'Betaald'}</span><strong>${euro(Math.abs(tot.rest))}</strong></div>
@@ -317,6 +318,8 @@ function renderTicket() {
   $('[data-tipround]', root)?.addEventListener('click', () => setTip(Math.ceil(tot.total / 500) * 500 - tot.total));
   $('#tk-tip-staff')?.addEventListener('change', (e) => { t.tip_staff_id = e.target.value ? Number(e.target.value) : null; });
   $$('[data-pay]', root).forEach((b) => (b.onclick = () => addPayment(b.dataset.pay)));
+  $$('[data-online]', root).forEach((b) => (b.onclick = () => addOnlinePayment(b.dataset.online)));
+  loadOnlineCredits();
   $$('.pay-row', root).forEach((row) => {
     const p = t.payments[Number(row.dataset.p)];
     $('.pay-amt', row).onchange = (e) => {
@@ -390,7 +393,7 @@ async function submitSale(allowNegative) {
     discount_cents: tot.discount,
     tip_cents: tot.tip,
     tip_staff_id: tot.tip ? t.tip_staff_id : null,
-    payments: t.payments.map(({ method, amount_cents, code }) => ({ method, amount_cents, code })),
+    payments: t.payments.map(({ method, amount_cents, code, payment_id }) => ({ method, amount_cents, code, payment_id })),
     allow_negative_stock: allowNegative,
   };
   $('#tk-pay').disabled = true;
@@ -492,7 +495,7 @@ async function loadReport() {
           <tr><td colspan="2" class="meta-line">${r.count} bonnen${r.credits ? `, ${r.credits} creditbon(nen)` : ''}${r.discount_cents ? ` · korting op bonnen ${euro(r.discount_cents)}` : ''}</td></tr>
         </table>
         <h3>Betaalwijzen</h3>
-        <table class="tbl plain">${row('Pin', r.payments.pin)}${row('Contant', r.payments.cash)}${row('Cadeaubon ingewisseld', r.payments.giftcard)}
+        <table class="tbl plain">${row('Pin', r.payments.pin)}${row('Contant', r.payments.cash)}${row('Cadeaubon ingewisseld', r.payments.giftcard)}${r.payments.online ? row('Online vooraf betaald', r.payments.online) : ''}
           ${r.tips_cents ? `<tr><td colspan="2" class="meta-line">Inclusief ${euro(r.tips_cents)} fooi</td></tr>` : ''}</table>
         ${r.tips_cents ? `<h3>Fooi</h3><table class="tbl plain">${r.tips.map((x) => row(esc(x.name), x.cents)).join('')}${row('Totaal fooi', r.tips_cents, true)}
           <tr><td colspan="2" class="meta-line">Fooi telt niet mee in de omzet en de btw, maar zit wel in de kas en in het pintotaal.</td></tr></table>` : ''}

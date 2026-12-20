@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Betalen</title>
+  <link rel="stylesheet" href="style.css">
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t})()</script>
+</head>
+<body>
+  <header class="site-header"><div class="wrap"><h1 id="salon-name">Betalen</h1><button class="theme-toggle" data-theme-toggle></button></div></header>
+  <main class="wrap" style="padding-top:1.5rem">
+    <section class="card" id="box"><div class="empty">Laden…</div></section>
+  </main>
+  <script src="common.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const token = params.get('t') || '';
+    const back = params.get('terug') === '1';
+    const T = encodeURIComponent(token);
+    const fmtDue = (s) => s ? s.slice(11, 16) : '';
+    const STATUS = {
+      paid: ['ok', '✓ Betaald. Dank je wel!'],
+      failed: ['err', 'De betaling is niet gelukt. Probeer het nog een keer.'],
+      canceled: ['err', 'De betaling is geannuleerd. Je kunt het nog een keer proberen.'],
+      expired: ['err', 'Deze betaling is verlopen.'],
+      revoked: ['err', 'Dit betaalverzoek is ingetrokken door de salon.'],
+    };
+
+    function render(p) {
+      setSalonHeader({ salon_name: p.salon_name, logo: p.logo });
+      const a = p.appointment;
+      const st = STATUS[p.status];
+      const lost = a && a.status === 'cancelled';
+      $('#box').innerHTML = `
+        <h2>${p.kind === 'deposit' ? 'Aanbetaling voor je afspraak' : 'Betaalverzoek'}</h2>
+        <div class="summary"><dl>
+          <dt>Omschrijving</dt><dd>${esc(p.description)}</dd>
+          ${a ? `<dt>Afspraak</dt><dd>${esc(a.service_name || '')} bij ${esc(a.staff_name)}<br>${longDate(a.date)}, ${a.start} – ${a.end}</dd>` : ''}
+          <dt>Bedrag</dt><dd><strong>${euro(p.amount_cents)}</strong></dd>
+        </dl></div>
+        ${st ? `<div class="msg ${st[0]}">${st[1]}</div>` : ''}
+        ${p.status === 'paid' && lost ? `<div class="msg info">Je betaling kwam binnen nadat de afspraak was vervallen. De salon neemt contact met je op${p.phone ? ` (of bel ${esc(p.phone)})` : ''}.</div>` : ''}
+        ${p.status !== 'paid' && lost ? `<div class="msg err">Deze afspraak is vervallen${a.deposit_status === 'expired' ? ', omdat de aanbetaling niet op tijd binnen was' : ''}. Maak gerust een nieuwe afspraak.</div>` : ''}
+        ${p.due && p.status !== 'paid' ? `<p>Betaal vóór <strong>${fmtDue(p.due)}</strong> uur, anders vervalt de afspraak en komt de plek weer vrij.</p>` : ''}
+        ${p.deposit_text ? `<p class="hint">${esc(p.deposit_text)}</p>` : ''}
+        <div id="msg"></div>
+        ${p.can_pay ? `<div class="actions"><span></span><button class="btn" id="pay">Betaal ${euro(p.amount_cents)}</button></div>` : ''}
+        ${p.can_pay && p.demo ? `<div id="demo-box" class="msg info hidden" style="margin-top:1rem">
+            <strong>Demo:</strong> hier zou nu de betaalpagina van Mollie (iDEAL, Bancontact, creditcard) openen. Kies hoe het afloopt:
+            <div class="actions" style="justify-content:flex-start;gap:.5rem;margin-top:.6rem">
+              <button class="btn" data-sim="paid">Betaling gelukt</button>
+              <button class="btn ghost" data-sim="failed">Betaling mislukt</button>
+            </div></div>` : ''}
+        ${a && a.token ? `<p style="margin-top:1rem"><a href="afspraak.html?t=${encodeURIComponent(a.token)}">Bekijk je afspraak</a></p>` : ''}`;
+      $('#pay')?.addEventListener('click', start);
+      document.querySelectorAll('[data-sim]').forEach((b) => b.addEventListener('click', async () => {
+        try { render(await api(`/api/pay/${T}/demo`, { method: 'POST', body: { status: b.dataset.sim } })); }
+        catch (e) { $('#msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+      }));
+    }
+
+    async function start() {
+      const btn = $('#pay');
+      btn.disabled = true;
+      try {
+        const r = await api(`/api/pay/${T}/start`, { method: 'POST' });
+        if (r.checkout_url) { location.href = r.checkout_url; return; }
+        if (r.demo) { $('#demo-box').classList.remove('hidden'); btn.classList.add('hidden'); }
+      } catch (e) {
+        $('#msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+        btn.disabled = false;
+      }
+    }
+
+    async function load(tries = 0) {
+      let p = await api(`/api/pay/${T}`);
+      if (back && p.status !== 'paid') {
+        // Terug van Mollie: status bij Mollie navragen (de webhook kan nog onderweg zijn)
+        try { p = await api(`/api/pay/${T}/refresh`, { method: 'POST' }); } catch { /* dan de laatst bekende status */ }
+        if (p.status === 'open' && tries < 5) {
+          $('#box').innerHTML = '<div class="empty">Betaling controleren…</div>';
+          setTimeout(() => load(tries + 1).catch(showErr), 2000);
+          return;
+        }
+      }
+      render(p);
+    }
+    const showErr = (e) => { $('#box').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; };
+    load().catch(showErr);
+  </script>
+</body>
+</html>

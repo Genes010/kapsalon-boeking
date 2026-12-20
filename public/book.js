@@ -8,7 +8,7 @@ async function init() {
   state.info = await api('/api/info');
   const i = state.info;
   document.title = `Afspraak maken – ${i.salon_name}`;
-  $('#salon-name').textContent = i.salon_name;
+  setSalonHeader(i);
   $('#salon-meta').textContent = [i.address, i.phone].filter(Boolean).join(' · ');
   $('#footer').textContent = `Openingstijden: ${openingHoursText(i.opening_hours)}`;
   state.month = i.today.slice(0, 7);
@@ -162,6 +162,7 @@ async function openFromWaitlist(token, date) {
 
 function show(step) {
   state.step = step;
+  if (step === 4) depositNote();
   $$('[data-panel]').forEach((p) => p.classList.toggle('hidden', Number(p.dataset.panel) !== step));
   $$('#steps li').forEach((li) => {
     const n = Number(li.dataset.step);
@@ -463,6 +464,22 @@ function renderSummary(el, extra = {}) {
   </dl>`;
 }
 
+/** Melding over de aanbetaling bij het bevestigen (alleen als de salon dat vraagt) */
+function depositNote() {
+  const d = state.info?.deposit;
+  const box = $('#deposit-note');
+  if (!box) return;
+  const price = state.service?.price_cents || 0;
+  let amount = d ? (d.type === 'percent' ? Math.round((price * d.percent) / 100) : d.amount_cents) : 0;
+  if (price) amount = Math.min(amount, price);
+  const show = d && amount >= 100 && (d.who === 'all' || !state.me);
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  box.innerHTML = `<strong>Aanbetaling ${euro(amount)}</strong>${d.who === 'all' ? '' : ' (voor nieuwe klanten)'}. Na het bevestigen betaal je die online, binnen ${d.minutes} minuten; anders vervalt de afspraak. ${esc(d.text || '')}
+    ${d.who === 'all' ? '' : '<br><small>Ben je al eerder bij ons geweest met hetzelfde e-mailadres? Dan hoef je niets aan te betalen.</small>'}`;
+  $('#submit').textContent = 'Bevestigen en aanbetalen';
+}
+
 async function submit(e) {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -482,6 +499,12 @@ async function submit(e) {
       },
     });
     try { localStorage.setItem(ME_KEY, r.token); } catch { /* privé-modus */ }
+    if (r.payment_url) {
+      // Aanbetaling nodig: door naar de betaalpagina
+      $('#form-msg').innerHTML = '<div class="msg ok">Je afspraak is vastgelegd. Je gaat nu naar de betaalpagina voor de aanbetaling…</div>';
+      location.href = r.payment_url;
+      return;
+    }
     renderSummary($('#done-summary'), { staff_name: r.appointment.staff_name });
     const url = new URL(`afspraak.html?t=${encodeURIComponent(r.token)}`, APP_BASE).href;
     $('#manage-link').href = url;

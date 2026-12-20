@@ -49,6 +49,21 @@ Website voor een kapsalon met twee delen:
 - **Mailing** (*Klanten → ✉ Mailing*): kies wie de mail krijgt, bijvoorbeeld: laatste bezoek langer geleden dan 8 weken, minimaal een aantal bezoeken, een behandeling gehad, en alleen klanten zonder geplande afspraak. Je ziet meteen hoeveel klanten en wie. Het onderwerp en de tekst komen uit de instellingen en kun je per mailing aanpassen. Met e-mail ingesteld gaat de mailing automatisch, elke klant een eigen mail met naam. Zonder e-mail kun je de adressen kopiëren of je mailprogramma openen met iedereen in BCC (dan zonder naam in de tekst), of per klant een mail klaarzetten. Bij een klant kun je *Geen mailings sturen* aanvinken (Gegevens). Stuur mailings alleen aan klanten die daar toestemming voor gaven (AVG); zet in de mail hoe ze zich kunnen afmelden.
 - **Zwarte lijst**: op de klantpagina *🚫 Op de zwarte lijst* (met een reden, alleen voor de salon). Die klant kan dan niet meer online boeken of zich op de wachtlijst zetten (herkend aan het e-mailadres of het mobiele nummer) en krijgt de melding om de salon te bellen. In de klantenlijst en bij het kiezen van een klant staat *zwarte lijst*; maak je zelf een afspraak voor zo'n klant, dan krijg je een waarschuwing. Opheffen kan op de klantpagina.
 - **Slepen in de weekweergave**: een afspraak kun je over de hele week slepen, naar elke dag.
+- **Verplaatsen naar een andere week**: open een afspraak en kies *↔ Verplaatsen naar een andere dag of tijd…*. Kies een datum (of snel: 1 t/m 8 weken later) en eventueel een andere medewerker. Je ziet de vrije tijden van die dag en, is die dag vol, de eerstvolgende vrije tijden daarna. Klik een tijd (of vul zelf een tijd in) en bevestig bij *Afspraak naar deze tijd verplaatsen?*. De agenda springt daarna naar de nieuwe dag.
+- **Eerste vrije tijd zoeken**: bij een nieuwe afspraak zoekt *⚡ Eerste vrije tijd zoeken* de eerstvolgende vrije plekken voor de gekozen behandeling (bij iedereen, of alleen bij één medewerker). Klik een tijd en datum, tijd en medewerker staan ingevuld.
+- **Tijdstappen online boeken**: bij *Instellingen → Agenda en online boeken* stel je in om de hoeveel minuten een klant online kan kiezen (5 t/m 120, bv. 15, 30 of 45). Per medewerker kan het anders: open de medewerker en vul *Tijdstappen online* in (leeg = die van de salon). Met 45 minuten ziet de klant bij die medewerker 09:00, 09:45, 10:30, …
+- **Terugkerende pauze**: in de agenda via *☕ Terugkerende pauze* (in het venster van een nieuwe afspraak). Kies medewerker, dag, begintijd, duur en herhaling (niet, wekelijks, tweewekelijks of elke 4 weken, eventueel tot een einddatum). De pauze staat als blok in de agenda en is online niet te boeken. Klik op een pauze om hem te wijzigen of te verwijderen, voor alleen die dag, die dag en alle volgende, of de hele reeks. Plan je zelf een afspraak in de pauze, dan krijg je een waarschuwing.
+- **Inwerktijd in de agenda**: een afspraak met inwerktijd staat als twee delen (*1/2* en *2/2*), allebei met de naam, de behandeling en de tijden, in de kleur van de medewerker en verbonden door een stippellijn met de inwerktijd erop. De tijd ertussen is vrij: daar kun je in klikken om een afspraak te maken.
+- **Categorieën en volgorde van behandelingen**: bij *Behandelingen → Categorieën* (of *Instellingen → Behandelingen*) hernoem, sorteer, voeg toe en verwijder je categorieën (bij verwijderen kies je waar de behandelingen heen gaan). Behandelingen zet je op volgorde door ze aan het handvat ⋮⋮ te slepen, ook naar een andere categorie; de variaties gaan mee. Die volgorde geldt voor de boekingspagina, de kassa en de lijsten. (Het oude veld *Volgorde* is daarmee vervallen.)
+- **Prijzen wijzigen op een datum**: *Behandelingen → Prijzen wijzigen…*: kies de ingangsdatum (bv. 1 januari), behandelingen en/of producten, en een percentage (met afronden op 10 of 50 cent of hele euro's) of per behandeling een nieuwe prijs. Je ziet eerst oud en nieuw. Tot die datum gelden de huidige prijzen; in de lijsten staat *→ € 45,00 per 01-01-2027*. Op de ingangsdatum gaan de nieuwe prijzen vanzelf in. Een geplande wijziging is te annuleren.
+- **Instellingen in tabbladen**: Salon, Agenda en online boeken, Berichten, Wachtlijst, Kassa, Online betalen, Behandelingen en Export.
+- **Logo**: bij *Instellingen → Salon* upload je een logo (wordt verkleind tot max. 480 × 160 px). Het staat bovenaan de boekingspagina, de afspraak- en betaalpagina, en bovenaan elke e-mail die de server verstuurt (die e-mails zijn nu ook opgemaakt, met klikbare links).
+- **Export voor de boekhouder**: *Instellingen → Export*: kies een periode (vorige maand, kwartaal, jaar of zelf) en download een Excel-bestand met de tabbladen *Overzicht* (omzet, btw per tarief, betaalwijzen, fooi, cadeaubonnen), *Bonnen* (per bon totaal, excl. btw, btw per tarief, betaalwijze), *Bonregels*, *Per dag* en *Dagafsluitingen*. Of de bonnen als CSV (met puntkomma's, opent goed in Nederlandse Excel en in de meeste boekhoudpakketten).
+- **Online betalen** (Mollie, zie *Online betalen met Mollie* hieronder):
+  - **Aanbetaling bij online boeken**: bij *Instellingen → Online betalen* zet je de aanbetaling aan, voor alleen nieuwe klanten of voor iedereen, als vast bedrag of als percentage van de prijs. Op de boekingspagina ziet de klant vóór het bevestigen hoeveel het is. Na het bevestigen gaat de klant naar de betaalpagina (iDEAL, Bancontact, creditcard, …). Betaalt de klant niet binnen de ingestelde tijd (standaard 30 minuten), dan vervalt de afspraak en komt de plek weer vrij. *Nieuwe klant* betekent: nog nooit geweest en geen andere vaststaande afspraak. In de agenda staat *aanbetaling open* of *✓ € 10,00 vooraf*.
+  - **Verrekenen in de kassa**: reken je af voor een klant met een betaalde aanbetaling (of betaalverzoek), dan staat er een knop *Online betaald € 10,00*. Die zet het bedrag op de bon; de rest betaalt de klant met pin of contant. Een online betaling kan maar op één bon. In de dagafsluiting en de export staat het als *online*.
+  - **Betaalverzoek**: op de klantpagina *💶 Betaalverzoek sturen*: bedrag en omschrijving, per e-mail of WhatsApp. De klant krijgt een betaallink. Je ziet de status (open, betaald, …) in hetzelfde venster en in de geschiedenis van de klant; een open verzoek kun je intrekken of de link kopiëren.
+  - Een aanbetaling **terugstorten** (bij op tijd annuleren) doe je in je Mollie-dashboard.
 
 **Medewerker verwijderen**: in het formulier van de medewerker. Zonder afspraken of bonnen wordt de medewerker echt verwijderd, samen met het rooster. Met historie wordt de medewerker op inactief gezet en stopt het rooster, zodat de agenda en de bonnen blijven kloppen. Staan er nog afspraken vanaf vandaag, dan moeten die eerst verzet of geannuleerd worden.
 
@@ -56,7 +71,7 @@ Website voor een kapsalon met twee delen:
 
 Btw-tarieven staan standaard op 9% voor behandelingen (kappersdiensten) en 21% voor producten. Dat is per behandeling en per product aan te passen. Laat je boekhouder dit even nakijken.
 
-Online boekingen en afspraken van de salon zitten in dezelfde agenda, dus een tijd die de salon vult is online niet meer te boeken. Een afspraak zonder klant werkt als blokkade (pauze, vrije middag).
+Online boekingen en afspraken van de salon zitten in dezelfde agenda, dus een tijd die de salon vult is online niet meer te boeken. Een afspraak zonder klant werkt als blokkade (eenmalig); voor een vaste pauze gebruik je *Terugkerende pauze*.
 
 ## Starten
 
@@ -85,6 +100,7 @@ Kopieer `.env.example` naar `.env` en vul in:
 | `PUBLIC_URL` | Adres van de site voor links in berichten, bv. `https://afspraak.jouwsalon.nl` (anders het adres waarmee de agenda geopend is) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Berichten (wachtlijst, herinneringen, no-show, mailing) automatisch per e-mail versturen (zie hieronder) |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_LANG` | Berichten (wachtlijst, herinneringen, uitloop) automatisch via WhatsApp versturen (zie hieronder) |
+| `MOLLIE_API_KEY` | Online betalen via Mollie: aanbetaling bij online boeken en betaalverzoeken (zie hieronder) |
 
 ### Berichten instellen (wachtlijst, herinneringen, mailing)
 
@@ -95,6 +111,18 @@ Zonder instellingen werkt de wachtlijst ook: berichten staan dan klaar om met é
 **WhatsApp**: automatisch versturen kan alleen via de **WhatsApp Business Platform (Cloud API)** van Meta, niet via de gewone WhatsApp-app. Je hebt een Meta Business-account nodig met een telefoonnummer dat nog niet in de WhatsApp-app gebruikt wordt, en Meta rekent per gesprek (enkele centen). Een bericht dat de salon begint moet een door Meta goedgekeurd **sjabloon** zijn: maak in WhatsApp Manager een sjabloon (categorie *Utility*, taal Nederlands) met als tekst alleen `{{1}}`, of een eigen tekst met `{{1}}` erin; het hele bericht (wachtlijst, herinnering, uitloop) komt op die plek. Vul daarna `WHATSAPP_TOKEN` (een permanente toegangstoken), `WHATSAPP_PHONE_ID` (de *Phone number ID*), `WHATSAPP_TEMPLATE` (naam van het sjabloon) en eventueel `WHATSAPP_LANG` (standaard `nl`) in. Dit is nog niet met een echt account getest; probeer het eerst met je eigen nummer op de wachtlijst.
 
 Na een herstart laat de server in het log zien welke kanalen aan staan; in de agenda zie je het bij Instellingen → Wachtlijst. Mislukt een bericht, dan probeert de server het nog een paar keer en staat het daarna als *mislukt* onder Berichten, met de reden en een knop om het zelf te versturen.
+
+### Online betalen met Mollie
+
+Online betalen loopt via [Mollie](https://www.mollie.com), een Nederlandse betaaldienst. De salon heeft dan geen aparte koppeling met de eigen bank nodig: Mollie ontvangt de betaling (iDEAL, Bancontact, creditcard, Apple Pay, …) en stort het geld door naar de bankrekening van de salon. Mollie rekent per betaling een klein bedrag (iDEAL rond de € 0,30); er is geen abonnement.
+
+1. Maak een account op mollie.com en rond de controle van je bedrijf af (KvK, bankrekening).
+2. Kopieer in het Mollie-dashboard bij *Developers → API keys* de **test-sleutel** (`test_...`).
+3. Zet die als `MOLLIE_API_KEY` bij de server (bij Railway: *Variables*), en zet `PUBLIC_URL` op het adres van de site (bv. `https://afspraak.jouwsalon.nl`). Mollie meldt via dat adres dat er betaald is (de webhook `/api/mollie/webhook`).
+4. Herstart. Het log meldt *Online betalen (Mollie): aan (testmodus)* en bij *Instellingen → Online betalen* staat *gekoppeld in de testmodus*. Zet de aanbetaling aan en boek zelf een afspraak: op de testpagina van Mollie kies je of de betaling lukt.
+5. Werkt alles, vervang de sleutel door de **live-sleutel** (`live_...`).
+
+Zonder `MOLLIE_API_KEY` wordt er nooit een aanbetaling gevraagd, ook als die aan staat. In de demo op GitHub Pages wordt het betalen nagebootst (daar staat de aanbetaling voor nieuwe klanten aan): op de betaalpagina kies je *Betaling gelukt* of *mislukt*.
 
 ## Testen
 
@@ -138,10 +166,11 @@ Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.i
 - Afmeldlink in mailings (nu zet je zelf *Geen mailings sturen* aan bij de klant)
 - Meerdere inlogaccounts (nu één gedeeld wachtwoord)
 - Welke medewerker welke behandeling doet (nu doet iedereen alles)
-- Online betalen bij het boeken
 - Pinautomaat koppelen (nu registreer je alleen dat er gepind is)
 - Bonnen automatisch e-mailen (nu via je eigen mailprogramma)
-- Export naar een boekhoudpakket of aanbetaling
+- Rechtstreekse koppeling met een boekhoudpakket (nu via de Excel/CSV-export)
+- Aanbetaling terugstorten vanuit de site (nu in het Mollie-dashboard)
+- Andere betaaldiensten dan Mollie
 
 ## Opbouw
 
@@ -155,7 +184,9 @@ src/checkout.js        kassa-rekenregels: korting, btw, wisselgeld
 src/api.js             alle API-logica (server en demo)
 src/app.js             Express: inloggen, API en statische bestanden
 src/auth.js            inloggen voor de salon
-public/                boekingspagina (index.html, book.js) en afspraakpagina
+src/notify.js          berichten versturen (e-mail met logo, WhatsApp)
+src/mollie.js          online betalen via Mollie
+public/                boekingspagina (index.html, book.js), afspraak- en betaalpagina
 public/admin/          agenda, kassa, rooster en beheer
 public/admin/xlsx.js   Excel (.xlsx) en CSV lezen en schrijven, zonder externe bibliotheek
 public/admin/xls.js    oud Excel-formaat (.xls) lezen

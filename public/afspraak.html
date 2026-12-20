@@ -19,7 +19,7 @@
     const token = new URLSearchParams(location.search).get('t') || '';
     async function load() {
       const [info, r] = await Promise.all([api('/api/info'), api(`/api/bookings/${encodeURIComponent(token)}`)]);
-      $('#salon-name').textContent = info.salon_name;
+      setSalonHeader(info);
       const a = r.appointment;
       try { localStorage.setItem('kapsalon-mijn-afspraak', token); } catch { /* privé-modus */ }
       const cancelled = a.status === 'cancelled';
@@ -31,7 +31,11 @@
           <dt>Datum</dt><dd>${longDate(a.date)}</dd>
           <dt>Tijd</dt><dd>${a.start} – ${a.end}</dd>
           ${a.price_cents != null ? `<dt>Prijs</dt><dd>${euro(a.price_cents)}</dd>` : ''}
+          ${a.deposit_status === 'paid' ? `<dt>Aanbetaling</dt><dd>✓ ${euro(a.deposit_cents)} betaald (wordt verrekend)</dd>` : ''}
         </dl></div>
+        ${a.deposit_status === 'open' && !cancelled ? `<div class="msg info"><strong>Nog te betalen: aanbetaling ${euro(a.deposit_cents)}</strong>, vóór ${a.deposit_due.slice(11, 16)} uur. Anders vervalt de afspraak.
+          ${a.pay_token ? `<div class="actions" style="justify-content:flex-start;margin-top:.5rem"><a class="btn" href="betalen.html?t=${encodeURIComponent(a.pay_token)}">Nu betalen</a></div>` : ''}</div>` : ''}
+        ${cancelled && a.deposit_status === 'expired' ? '<div class="msg err">De afspraak is vervallen, omdat de aanbetaling niet op tijd binnen was.</div>' : ''}
         <div id="msg"></div>
         ${r.can_cancel ? '<div class="actions"><span></span><button class="btn danger" id="cancel">Afspraak annuleren</button></div>'
           : cancelled ? '' : `<p class="empty">Annuleren of verzetten? Bel de salon: ${esc(r.phone)}</p>`}`;

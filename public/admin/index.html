@@ -145,7 +145,9 @@
     <!-- Behandelingen -->
     <section data-view="behandelingen" class="view hidden">
       <div class="page">
-        <div class="toolbar"><h2 class="grow">Behandelingen</h2><button class="btn small" id="add-service">+ Behandeling</button></div>
+        <div class="toolbar"><h2 class="grow">Behandelingen</h2><button class="btn small ghost" id="svc-cats">Categorieën</button><button class="btn small ghost" id="svc-prices">Prijzen wijzigen…</button><button class="btn small" id="add-service">+ Behandeling</button></div>
+        <p class="meta-line" style="margin:-.4rem 0 .8rem">Sleep een behandeling (⋮⋮) naar boven of beneden, of naar een andere categorie. Zo staat hij ook op de boekingspagina.</p>
+        <div id="price-plans"></div>
         <div class="card"><table class="tbl" id="svc-table"></table></div>
       </div>
     </section>
@@ -193,19 +195,33 @@
     <!-- Instellingen -->
     <section data-view="instellingen" class="view hidden">
       <div class="page">
-        <form class="card" id="settings-form" style="max-width:640px">
+        <div class="set-layout">
+          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="behandelingen">Behandelingen</button><button type="button" data-set="export">Export</button></nav>
+          <form class="card" id="settings-form">
+            <div class="set-pane" data-pane="salon">
           <h2>Salon</h2>
           <label><span>Naam</span><input name="salon_name"></label>
           <label><span>Adres</span><input name="address"></label>
           <label><span>Telefoon</span><input name="phone"></label>
-          <h2 style="margin-top:1.5rem">Kassa en bon</h2>
+          <h3>Logo</h3>
+          <div class="logo-row"><div class="logo-prev" id="logo-prev"></div>
+            <div><button type="button" class="btn small ghost" id="logo-pick">Logo kiezen</button> <button type="button" class="btn small ghost danger-ghost hidden" id="logo-del">Verwijderen</button>
+            <input type="file" id="logo-file" accept="image/*" hidden>
+            <p class="meta-line">Komt bovenaan de e-mails aan klanten en op de boekingspagina. PNG of JPG; wordt verkleind tot max. 480×160 px.</p></div></div>
+            </div>
+            <div class="set-pane" data-pane="agenda">
+          <h2>Openingstijden</h2>
+          <div id="hours"></div>
+          <h2>Online boeken</h2>
           <div class="row3">
-            <label><span>KvK-nummer</span><input name="kvk_number"></label>
-            <label><span>Btw-nummer</span><input name="vat_number"></label>
-            <label><span>Wisselgeld per dag (€)</span><input name="cash_float" inputmode="decimal"></label>
+            <label><span>Tijdstappen online (min)</span>
+              <input name="slot_step_min" type="number" min="5" max="120" step="5" list="step-list"><datalist id="step-list"><option>10</option><option>15</option><option>20</option><option>30</option><option>45</option><option>60</option></datalist></label>
+            <label><span>Minimaal vooraf (min)</span><input name="min_notice_min" type="number" min="0"></label>
+            <label><span>Max. dagen vooruit</span><input name="max_days_ahead" type="number" min="1"></label>
           </div>
-          <label><span>Tekst onderaan de bon</span><input name="receipt_footer"></label>
-          <h2 style="margin-top:1.5rem">Berichten aan klanten</h2>
+            </div>
+            <div class="set-pane" data-pane="berichten">
+          <h2>Berichten aan klanten</h2>
           <p class="meta-line" id="msg-channels" style="margin-top:0"></p>
           <details class="tpl-help"><summary>Welke woorden tussen { } kan ik gebruiken?</summary>
             <p class="meta-line">{voornaam} {achternaam} {naam} · {datum} {tijd} {behandeling} {medewerker} · {salon} {telefoon} · {link} (afspraak bekijken of annuleren) · {boeken} (de boekingspagina).
@@ -238,25 +254,66 @@
           <label><span>Onderwerp</span><input name="mailing_subject"></label>
           <label><span>Bericht</span><textarea name="mailing_template" rows="5"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Standaardtekst voor een mailing vanuit Klanten → Mailing. Je kunt hem per mailing nog aanpassen.</p>
-          <h2 style="margin-top:1.5rem">Wachtlijst</h2>
+            </div>
+            <div class="set-pane" data-pane="wachtlijst">
+          <h2>Wachtlijst</h2>
           <label class="radio"><input type="checkbox" name="waitlist_enabled"> Klanten kunnen zich online op de wachtlijst zetten als er geen geschikte tijd is</label>
           <label class="radio"><input type="checkbox" name="waitlist_auto"> Automatisch een bericht sturen als er een passende plek vrijkomt</label>
           <p class="meta-line" id="wl-channels"></p>
           <label><span>Onderwerp (e-mail)</span><input name="waitlist_subject"></label>
           <label><span>Bericht bij een vrije plek</span><textarea name="waitlist_template" rows="3"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Je kunt gebruiken: {voornaam} {naam} {behandeling} {datum} {tijden} {medewerker} {salon} {link}. Met {link} komt de klant direct bij het boeken van die dag. Iedereen op de wachtlijst bij wie de plek past krijgt bericht; wie het eerst boekt, heeft de plek.</p>
-          <h2 style="margin-top:1.5rem">Openingstijden</h2>
-          <div id="hours"></div>
-          <h2 style="margin-top:1.5rem">Online boeken</h2>
+            </div>
+            <div class="set-pane" data-pane="kassa">
+          <h2>Kassa en bon</h2>
           <div class="row3">
-            <label><span>Tijdstappen (min)</span>
-              <select name="slot_step_min"><option>5</option><option>10</option><option>15</option><option>20</option><option>30</option><option>60</option></select></label>
-            <label><span>Minimaal vooraf (min)</span><input name="min_notice_min" type="number" min="0"></label>
-            <label><span>Max. dagen vooruit</span><input name="max_days_ahead" type="number" min="1"></label>
+            <label><span>KvK-nummer</span><input name="kvk_number"></label>
+            <label><span>Btw-nummer</span><input name="vat_number"></label>
+            <label><span>Wisselgeld per dag (€)</span><input name="cash_float" inputmode="decimal"></label>
           </div>
-          <div id="settings-msg"></div>
-          <button class="btn">Opslaan</button>
-        </form>
+          <label><span>Tekst onderaan de bon</span><input name="receipt_footer"></label>
+            </div>
+            <div class="set-pane" data-pane="betalen">
+          <h2>Online betalen</h2>
+          <p class="meta-line" id="pay-status" style="margin-top:0"></p>
+          <h3>Aanbetaling bij online boeken</h3>
+          <label class="radio"><input type="checkbox" name="deposit_enabled"> Een aanbetaling vragen bij online boeken</label>
+          <div class="row3">
+            <label><span>Voor wie</span><select name="deposit_who"><option value="new">Alleen nieuwe klanten</option><option value="all">Alle klanten</option></select></label>
+            <label><span>Soort</span><select name="deposit_type"><option value="fixed">Vast bedrag</option><option value="percent">Percentage van de prijs</option></select></label>
+            <label><span id="dep-amount-lbl">Bedrag (€)</span><input name="deposit_value" inputmode="decimal"></label>
+          </div>
+          <div class="row2">
+            <label><span>Tijd om te betalen (min)</span><input name="deposit_minutes" type="number" min="10" max="120"></label>
+            <span></span>
+          </div>
+          <label><span>Uitleg voor de klant</span><input name="deposit_text" placeholder="bv. De aanbetaling wordt verrekend bij je bezoek."></label>
+          <p class="meta-line" style="margin-top:-.4rem">De afspraak staat vast zodra de klant betaald heeft. Wie niet binnen de tijd betaalt, verliest de afspraak (de plek komt weer vrij). In de kassa wordt de aanbetaling vanzelf verrekend.</p>
+          <h3>Betaalverzoek per e-mail</h3>
+          <label><span>Onderwerp</span><input name="payment_request_subject"></label>
+          <label><span>Bericht</span><textarea name="payment_request_template" rows="5"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Verstuur je vanuit de klantpagina of de kassa. Je kunt {voornaam} {naam} {bedrag} {omschrijving} {link} {salon} gebruiken; {link} is de betaallink (iDEAL, Bancontact, creditcard…).</p>
+            </div>
+            <div class="set-pane" data-pane="behandelingen">
+          <h2>Categorieën van behandelingen</h2>
+          <div id="set-cats"></div>
+          <div class="set-actions"><button type="button" class="btn small ghost" id="set-cats-edit">Categorieën aanpassen</button> <button type="button" class="btn small ghost" id="set-prices">Prijzen wijzigen…</button></div>
+          <p class="meta-line">De volgorde van de behandelingen zelf verander je door ze te slepen bij <em>Behandelingen</em>.</p>
+            </div>
+            <div class="set-pane" data-pane="export">
+          <h2>Export voor de boekhouder</h2>
+          <p class="meta-line" style="margin-top:0">Een Excel-bestand met alle bonnen van een periode: per bon het totaal, de btw per tarief en de betaalwijze, alle bonregels, een overzicht per dag (omzet, btw, pin, contant, cadeaubon) en de dagafsluitingen.</p>
+          <div class="chips" id="exp-chips"></div>
+          <div class="row2" style="margin-top:.6rem">
+            <label><span>Van</span><input type="date" id="exp-from"></label>
+            <label><span>Tot en met</span><input type="date" id="exp-to"></label>
+          </div>
+          <div id="exp-sum" class="meta-line"></div>
+          <div class="set-actions"><button type="button" class="btn" id="exp-xlsx">Download Excel</button> <button type="button" class="btn ghost" id="exp-csv">Bonnen als CSV</button></div>
+            </div>
+            <div class="set-save"><div id="settings-msg"></div><button class="btn">Opslaan</button></div>
+          </form>
+        </div>
       </div>
     </section>
   </div>
@@ -278,6 +335,10 @@
   <script src="herhalen.js"></script>
   <script src="wachtlijst.js"></script>
   <script src="berichten.js"></script>
+  <script src="prijzen.js"></script>
+  <script src="agenda-extra.js"></script>
+  <script src="betalen.js"></script>
+  <script src="instellingen.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>
   <script src="admin.js"></script>
 </body>

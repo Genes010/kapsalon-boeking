@@ -2,7 +2,7 @@
 /** 'YYYY-MM-DD HH:MM:SS' → 'DD-MM-YYYY HH:MM' */
 const fmtStamp = (ts) => `${ts.slice(8, 10)}-${ts.slice(5, 7)}-${ts.slice(0, 4)} ${ts.slice(11, 16)}`;
 
-const METHOD_NL = { cash: 'Contant', pin: 'Pin', giftcard: 'Cadeaubon' };
+const METHOD_NL = { cash: 'Contant', pin: 'Pin', giftcard: 'Cadeaubon', online: 'Online betaald' };
 
 function receiptHTML(sale, st) {
   const credit = !!sale.credit_of;
@@ -48,7 +48,7 @@ function receiptText(sale, st) {
   }
   out.push('', pad('Totaal', euro(sale.total_cents)));
   if (sale.tip_cents) out.push(pad('Fooi', euro(sale.tip_cents)), pad('Totaal betaald', euro(sale.total_cents + sale.tip_cents)));
-  for (const p of sale.payments) out.push(pad(METHOD_NL[p.method], euro(p.amount_cents + (p.method === 'cash' ? sale.change_cents : 0))));
+  for (const p of sale.payments) out.push(pad(METHOD_NL[p.method] || p.method, euro(p.amount_cents + (p.method === 'cash' ? sale.change_cents : 0))));
   if (sale.change_cents) out.push(pad('Wisselgeld', euro(sale.change_cents)));
   if (sale.vat.length) {
     out.push('', 'Btw');

@@ -20,7 +20,7 @@
     const STATUS = { waiting: 'Je staat op de wachtlijst', booked: 'Je hebt via de wachtlijst een afspraak gemaakt', removed: 'Je staat niet meer op de wachtlijst', expired: 'Deze aanmelding is verlopen' };
     async function load() {
       const [info, r] = await Promise.all([api('/api/info'), api(`/api/waitlist/${encodeURIComponent(token)}`)]);
-      $('#salon-name').textContent = info.salon_name;
+      setSalonHeader(info);
       const w = r.waitlist;
       $('#box').innerHTML = `
         <h2>${STATUS[w.status] || ''}</h2>

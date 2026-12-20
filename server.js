@@ -28,4 +28,5 @@ app.listen(port, () => {
   console.log(`Kapsalon draait op http://localhost:${port}`);
   console.log(`Salon-agenda: http://localhost:${port}/admin${isProd ? '' : '  (wachtwoord: admin)'}`);
   console.log(`Berichten automatisch versturen: e-mail ${channels.email ? 'aan' : 'uit (SMTP_HOST, MAIL_FROM)'}, WhatsApp ${channels.whatsapp ? 'aan' : 'uit (WHATSAPP_TOKEN, WHATSAPP_PHONE_ID)'}`);
+console.log(`Online betalen (Mollie): ${process.env.MOLLIE_API_KEY ? (process.env.MOLLIE_API_KEY.startsWith('test_') ? 'aan (testmodus)' : 'aan') : 'uit (MOLLIE_API_KEY)'}`);
 });

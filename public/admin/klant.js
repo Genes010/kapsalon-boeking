@@ -215,6 +215,7 @@ function renderCustOverview(body, c) {
           ${c.rebook_weeks && lastApptOf(c) ? `<button data-act="next">🔁 Volgende afspraak over ${weeksTxt(c.rebook_weeks)}<small>zelfde tijd en behandeling als ${dmyDate(lastApptOf(c).date)}</small></button>` : ''}
           ${lastApptOf(c) ? '<button data-act="repeat">🔁 Afspraken herhalen…</button>' : ''}
           ${next ? `<button data-act="overview">📋 Afsprakenoverzicht sturen<small>${upcomingCount(c)} komende afspra${upcomingCount(c) === 1 ? 'ak' : 'ken'}</small></button>` : ''}
+          <button data-act="payreq">💶 Betaalverzoek sturen<small>betaallink per e-mail of WhatsApp</small></button>
           <button data-act="recipe">🎨 Kleurrecept toevoegen</button>
           <button data-act="block" class="${c.blocked ? '' : 'danger-act'}">${c.blocked ? '✅ Van de zwarte lijst halen' : '🚫 Op de zwarte lijst'}</button>
         </div>
@@ -268,6 +269,7 @@ function bindCustActions(body, c, next) {
     wa: () => openWhatsApp(c.id, c.phone, '', 'bericht'),
     'wa-remind': () => openWhatsApp(c.id, c.phone, reminderText(next, c.first_name), `afspraakherinnering ${dmyDate(next.date)} ${next.start}`, next.id),
     recipe: () => openRecipe(c, {}),
+    payreq: () => openPayRequest(c),
     overview: () => openCompose({ kind: 'overview', customer_id: c.id }),
     block: () => toggleBlocked(c),
     next: () => quickNextAppt(lastApptOf(c), c.rebook_weeks),
@@ -302,7 +304,7 @@ function noteEditor(c, note) {
 
 const EV_ICON = {
   appt_created: '📅', appt_online: '🌐', appt_moved: '↔️', appt_changed: '✏️', appt_cancelled: '✖️', no_show: '🚫', no_show_undo: '↩️',
-  sale: '🛒', credit: '↩️', customer_created: '👤', customer_updated: '👤', recipe: '🎨', whatsapp: '💬', import: '📄',
+  sale: '🛒', credit: '↩️', customer_created: '👤', customer_updated: '👤', recipe: '🎨', whatsapp: '💬', import: '📄', payment: '💶',
 };
 function historyList(events) {
   if (!events.length) return '<p class="muted-txt">Nog geen geschiedenis.</p>';

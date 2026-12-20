@@ -14,6 +14,17 @@ export const DEFAULT_SETTINGS = {
   waitlist_template: 'Hoi {voornaam}, er is een plek vrijgekomen bij {salon} voor {behandeling} op {datum} ({tijden}). Wie het eerst boekt, krijgt de plek. Boeken kan hier: {link}',
   // Berichten aan klanten. Te gebruiken: {voornaam} {naam} {datum} {tijd} {behandeling} {medewerker} {salon} {telefoon} {link} {boeken}
   site_url: '', // adres van de site, voor links in berichten (wordt vanzelf onthouden)
+  service_categories: [],
+  logo: '',
+  deposit_enabled: false,
+  deposit_who: 'new',
+  deposit_type: 'fixed',
+  deposit_amount_cents: 1000,
+  deposit_percent: 25,
+  deposit_minutes: 30,
+  deposit_text: 'De aanbetaling wordt verrekend bij je bezoek. Annuleer je op tijd, dan krijg je hem terug.',
+  payment_request_subject: 'Betaalverzoek van {salon}',
+  payment_request_template: 'Hoi {voornaam},\n\nHierbij het betaalverzoek voor {omschrijving}: {bedrag}.\n\nBetalen kan via deze link:\n{link}\n\nGroet,\n{salon}',
   noshow_subject: 'We hebben je gemist bij {salon}',
   noshow_template: 'Hoi {voornaam},\n\nWe hadden je verwacht op {datum} om {tijd} voor {behandeling}, maar je was er helaas niet. Jammer! Wil je een nieuwe afspraak maken? Dat kan via {boeken} of bel ons op {telefoon}.\n\nGroet,\n{salon}',
   reminders_manual: true, // herinneringen klaarzetten om zelf te sturen als automatisch versturen niet is ingesteld

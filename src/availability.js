@@ -99,14 +99,30 @@ export function nowLocal(tz = globalThis.process?.env?.TZ_SALON || 'Europe/Amste
   };
 }
 
+const REPEAT_WEEKS = { weekly: 1, biweekly: 2, '4weekly': 4 };
+/** Valt een (terugkerende) pauze op deze datum? */
+export function breakOn(br, date) {
+  if (date < br.start_date || (br.end_date && date > br.end_date)) return false;
+  if (String(br.skip_dates || '').split(',').includes(date)) return false;
+  if (br.repeat === 'none') return date === br.start_date;
+  const days = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${br.start_date}T12:00:00Z`)) / 86400000);
+  return days % (7 * (REPEAT_WEEKS[br.repeat] || 1)) === 0;
+}
+/** Pauzes van een medewerker op een dag */
+export function breaksFor(db, staffId, date) {
+  return db.prepare('SELECT * FROM breaks WHERE staff_id = ? AND start_date <= ? AND (end_date IS NULL OR end_date >= ?)').all(staffId, date, date)
+    .filter((br) => breakOn(br, date))
+    .map((br) => ({ id: null, brk: br.id, label: br.label, start_min: br.start_min, end_min: br.start_min + br.duration_min }));
+}
+
 export function busyFor(db, staffId, date, excludeId = null) {
-  return db
+  return [...breaksFor(db, staffId, date), ...db
     .prepare(
       `SELECT id, start_min, end_min, gap_start, gap_min FROM appointments
        WHERE staff_id = ? AND date = ? AND status = 'booked' AND id IS NOT ?`
     )
     .all(staffId, date, excludeId)
-    .flatMap((a) => apptBlocks(a.start_min, a.end_min, a.gap_start, a.gap_min).map((b) => ({ id: a.id, ...b })));
+    .flatMap((a) => apptBlocks(a.start_min, a.end_min, a.gap_start, a.gap_min).map((b) => ({ id: a.id, ...b })))];
 }
 
 /**
@@ -127,12 +143,11 @@ export function onlineSlots(getBusy, settings, { date, service, staffList, now =
   else if (date === addDays(now.date, 1) && now.minutes + settings.min_notice_min > 1440) {
     earliest = now.minutes + settings.min_notice_min - 1440;
   }
-  // Starttijden altijd netjes op de stapgrootte
-  const step = settings.slot_step_min;
-  earliest = Math.ceil(earliest / step) * step;
+  // Starttijden altijd netjes op de stapgrootte (per medewerker in te stellen, anders die van de salon)
 
   const byTime = new Map();
   for (const s of staffList) {
+    const step = s.slot_step_min || settings.slot_step_min;
     const ranges = getWork ? getWork(s.id, date) : null;
     if (getWork ? !ranges.length : !worksOn(s, date)) continue;
     const slots = freeSlots({
@@ -142,7 +157,7 @@ export function onlineSlots(getBusy, settings, { date, service, staffList, now =
       gap: serviceGap(service),
       step,
       busy: getBusy(s.id, date),
-      earliest,
+      earliest: Math.ceil(earliest / step) * step,
     });
     for (const t of slots) {
       if (!byTime.has(t)) byTime.set(t, []);
