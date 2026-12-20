@@ -83,8 +83,8 @@ Kopieer `.env.example` naar `.env` en vul in:
 | `DB_PATH` | Pad naar de database, standaard `./data/salon.db` |
 | `TZ_SALON` | Tijdzone van de salon, standaard `Europe/Amsterdam` |
 | `PUBLIC_URL` | Adres van de site voor links in berichten, bv. `https://afspraak.jouwsalon.nl` (anders het adres waarmee de agenda geopend is) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Wachtlijstberichten automatisch per e-mail versturen (zie hieronder) |
-| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_LANG` | Wachtlijstberichten automatisch via WhatsApp versturen (zie hieronder) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Berichten (wachtlijst, herinneringen, no-show, mailing) automatisch per e-mail versturen (zie hieronder) |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_LANG` | Berichten (wachtlijst, herinneringen, uitloop) automatisch via WhatsApp versturen (zie hieronder) |
 
 ### Berichten instellen (wachtlijst, herinneringen, mailing)
 
@@ -92,7 +92,7 @@ Zonder instellingen werkt de wachtlijst ook: berichten staan dan klaar om met é
 
 **E-mail**: gebruik de SMTP-gegevens van je mailprovider of van een verzenddienst (bijvoorbeeld Brevo, Mailgun of het mailadres van je eigen domein). Vul `SMTP_HOST` (bv. `smtp-relay.brevo.com`), `SMTP_PORT` (meestal 587), `SMTP_USER`, `SMTP_PASS` en `MAIL_FROM` (bv. `Anouk Sahner <afspraken@jouwsalon.nl>`) in.
 
-**WhatsApp**: automatisch versturen kan alleen via de **WhatsApp Business Platform (Cloud API)** van Meta, niet via de gewone WhatsApp-app. Je hebt een Meta Business-account nodig met een telefoonnummer dat nog niet in de WhatsApp-app gebruikt wordt, en Meta rekent per gesprek (enkele centen). Een bericht dat de salon begint moet een door Meta goedgekeurd **sjabloon** zijn: maak in WhatsApp Manager een sjabloon (categorie *Utility*, taal Nederlands) met als tekst alleen `{{1}}`, of een eigen tekst met `{{1}}` erin; het hele bericht van de wachtlijst komt op die plek. Vul daarna `WHATSAPP_TOKEN` (een permanente toegangstoken), `WHATSAPP_PHONE_ID` (de *Phone number ID*), `WHATSAPP_TEMPLATE` (naam van het sjabloon) en eventueel `WHATSAPP_LANG` (standaard `nl`) in. Dit is nog niet met een echt account getest; probeer het eerst met je eigen nummer op de wachtlijst.
+**WhatsApp**: automatisch versturen kan alleen via de **WhatsApp Business Platform (Cloud API)** van Meta, niet via de gewone WhatsApp-app. Je hebt een Meta Business-account nodig met een telefoonnummer dat nog niet in de WhatsApp-app gebruikt wordt, en Meta rekent per gesprek (enkele centen). Een bericht dat de salon begint moet een door Meta goedgekeurd **sjabloon** zijn: maak in WhatsApp Manager een sjabloon (categorie *Utility*, taal Nederlands) met als tekst alleen `{{1}}`, of een eigen tekst met `{{1}}` erin; het hele bericht (wachtlijst, herinnering, uitloop) komt op die plek. Vul daarna `WHATSAPP_TOKEN` (een permanente toegangstoken), `WHATSAPP_PHONE_ID` (de *Phone number ID*), `WHATSAPP_TEMPLATE` (naam van het sjabloon) en eventueel `WHATSAPP_LANG` (standaard `nl`) in. Dit is nog niet met een echt account getest; probeer het eerst met je eigen nummer op de wachtlijst.
 
 Na een herstart laat de server in het log zien welke kanalen aan staan; in de agenda zie je het bij Instellingen → Wachtlijst. Mislukt een bericht, dan probeert de server het nog een paar keer en staat het daarna als *mislukt* onder Berichten, met de reden en een knop om het zelf te versturen.
 
