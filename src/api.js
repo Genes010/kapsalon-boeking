@@ -519,17 +519,24 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   // Klanten
+  const CUST_WHERE = "WHERE (first_name || ' ' || last_name) LIKE ? OR email LIKE ? OR phone LIKE ?";
+  admin('GET', 'customers/count', ({ q }) => {
+    const term = `%${str(q.get('q') || '', 80)}%`;
+    return { total: db.prepare(`SELECT COUNT(*) AS n FROM customers ${CUST_WHERE}`).get(term, term, term).n };
+  });
   admin('GET', 'customers', ({ q }) => {
     const term = `%${str(q.get('q') || '', 80)}%`;
+    const limit = Math.min(Math.max(Math.floor(int(q.get("limit")) || 50), 1), 500);
+    const offset = Math.max(Math.floor(int(q.get("offset")) || 0), 0);
     return db.prepare(
       `SELECT c.*,
          (SELECT COUNT(*) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked') AS visits,
          (SELECT MAX(date) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'booked') AS last_visit,
          (SELECT COUNT(*) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'no_show') AS no_shows
        FROM customers c
-       WHERE (first_name || ' ' || last_name) LIKE ? OR email LIKE ? OR phone LIKE ?
-       ORDER BY first_name, last_name LIMIT 50`
-    ).all(term, term, term);
+       ${CUST_WHERE}
+       ORDER BY first_name COLLATE NOCASE, last_name COLLATE NOCASE, c.id LIMIT ? OFFSET ?`
+    ).all(term, term, term, limit, offset);
   });
 
   const CUSTOMER_FIELDS = ['first_name', 'last_name', 'email', 'phone', 'address', 'postcode', 'city', 'birthday'];

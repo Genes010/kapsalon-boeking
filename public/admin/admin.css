@@ -407,3 +407,8 @@ label.radio input[type=radio], label.radio input[type=checkbox] { width: auto; m
 [data-theme="dark"] .pill.ms-manual, [data-theme="dark"] .pill.ms-failed { background: #3b2c12; color: #f0c070; }
 [data-theme="dark"] .pill.ms-sent { background: #193324; color: #7fd49c; }
 [data-theme="dark"] .pill.ms-skipped { background: #322a25; }
+
+/* Klantenlijst: aantal en bijladen */
+.cust-count { color: var(--muted, #6b7280); font-size: .85rem; margin: 0 0 .4rem 2px; min-height: 1em; }
+.cust-more { text-align: center; margin: .8rem 0 1.5rem; }
+.cust-more:empty { margin: 0; }

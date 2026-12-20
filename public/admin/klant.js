@@ -68,20 +68,64 @@ function showCustomerList() {
   $('#cust-page').classList.add('hidden');
 }
 
+const CUST_PAGE = 100;
+const custRow = (c) => `<tr data-id="${c.id}">
+        <td style="width:40px">${avatarHtml(c, 30)}</td>
+        <td><strong>${esc(fullName(c))}</strong>${c.no_shows ? ` <span class="tag noshow-tag">${c.no_shows} no-show</span>` : ''}</td>
+        <td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td>${esc(c.city || '')}</td>
+        <td style="text-align:right">${c.visits}</td><td>${c.last_visit ? dmyDate(c.last_visit) : ''}</td></tr>`;
+
 async function loadCustomers() {
   bindCustomers();
   if (CU.id) return showCustomer(CU.id);
   showCustomerList();
-  const rows = await api(`/api/admin/customers?q=${encodeURIComponent($('#cust-q').value.trim())}`);
+  const q = $('#cust-q').value.trim();
+  const run = (CU.listRun = (CU.listRun || 0) + 1);
+  const [rows, { total }] = await Promise.all([
+    api(`/api/admin/customers?q=${encodeURIComponent(q)}&limit=${CUST_PAGE}&offset=0`),
+    api(`/api/admin/customers/count?q=${encodeURIComponent(q)}`),
+  ]);
+  if (run !== CU.listRun) return; // er is intussen verder getypt
+  CU.list = { q, total, count: rows.length, loading: false, run };
   $('#cust-table').innerHTML = rows.length
-    ? `<tr><th></th><th>Naam</th><th>Telefoon</th><th>E-mail</th><th>Plaats</th><th style="text-align:right">Afspraken</th><th>Laatste afspraak</th></tr>` +
-      rows.map((c) => `<tr data-id="${c.id}">
-        <td style="width:40px">${avatarHtml(c, 30)}</td>
-        <td><strong>${esc(fullName(c))}</strong>${c.no_shows ? ` <span class="tag noshow-tag">${c.no_shows} no-show</span>` : ''}</td>
-        <td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td>${esc(c.city || '')}</td>
-        <td style="text-align:right">${c.visits}</td><td>${c.last_visit ? dmyDate(c.last_visit) : ''}</td></tr>`).join('')
+    ? `<tr><th></th><th>Naam</th><th>Telefoon</th><th>E-mail</th><th>Plaats</th><th style="text-align:right">Afspraken</th><th>Laatste afspraak</th></tr>` + rows.map(custRow).join('')
     : '<tr><td class="empty" style="padding:1rem">Geen klanten gevonden.</td></tr>';
+  bindCustRows();
+  renderCustMore();
+}
+
+function bindCustRows() {
   $$('#cust-table [data-id]').forEach((tr) => (tr.onclick = () => showCustomer(Number(tr.dataset.id))));
+}
+
+function renderCustMore() {
+  const L = CU.list;
+  $('#cust-count').textContent = L.total ? (L.q ? `${L.total} gevonden` : `${L.total} klanten`) + (L.count < L.total ? ` · ${L.count} getoond` : '') : '';
+  const more = $('#cust-more');
+  if (L.count >= L.total) { more.innerHTML = ''; CU.moreObs?.disconnect(); return; }
+  more.innerHTML = `<button class="btn ghost" id="cust-more-btn">Meer laden (nog ${L.total - L.count})</button>`;
+  $('#cust-more-btn').onclick = loadMoreCustomers;
+  // vanzelf bijladen als je onderaan de lijst komt
+  if (!CU.moreObs && 'IntersectionObserver' in window) {
+    CU.moreObs = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) loadMoreCustomers(); }, { rootMargin: '300px' });
+  }
+  CU.moreObs?.disconnect();
+  CU.moreObs?.observe(more);
+}
+
+async function loadMoreCustomers() {
+  const L = CU.list;
+  if (!L || L.loading || L.count >= L.total || CU.id) return;
+  L.loading = true;
+  try {
+    const rows = await api(`/api/admin/customers?q=${encodeURIComponent(L.q)}&limit=${CUST_PAGE}&offset=${L.count}`);
+    if (L !== CU.list) return;
+    ($('#cust-table').tBodies[0] || $('#cust-table')).insertAdjacentHTML('beforeend', rows.map(custRow).join(''));
+    L.count += rows.length;
+    if (!rows.length) L.total = L.count;
+    bindCustRows();
+  } finally { L.loading = false; }
+  renderCustMore();
 }
 
 // ---------- Klantpagina ----------
