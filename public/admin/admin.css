@@ -360,3 +360,50 @@ tr.st-cancelled td:last-child, tr.st-cancelled td:nth-child(5) { text-decoration
 [data-theme="dark"] .noshow-tag, [data-theme="dark"] .pill.st.no_show { background: #3d1d1a; }
 [data-theme="dark"] .pill.st.cancelled { background: #322a25; }
 [data-theme="dark"] .wa-link, [data-theme="dark"] .wa-btn { color: #5fd08f !important; border-color: #5fd08f !important; }
+
+/* Kassa: samen afrekenen, fooi, kortingsknoppen */
+.tk-appt-add { margin: .2rem 0 .5rem; }
+.tk-who { display: inline-block; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 0 .45rem; font-size: .75rem; margin-left: .35rem; }
+.tk-disc-chips { margin: .3rem 0 .5rem; justify-content: flex-end; }
+.tk-disc-chips .chip, .tk-tip .chip { font-size: .78rem; padding: .15rem .5rem; }
+.chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tk-tip { border-top: 1px dashed var(--line); margin-top: .5rem; padding-top: .5rem; }
+.tk-tip .chips { margin: .3rem 0; }
+
+/* Herhalen */
+.rep-modes { display: flex; flex-direction: column; gap: .4rem; margin: .8rem 0; }
+label.radio { display: flex; align-items: center; gap: .45rem; font-weight: 400; margin: 0; flex-wrap: wrap; }
+label.radio input[type=radio], label.radio input[type=checkbox] { width: auto; margin: 0; }
+.rep-preview { margin-top: .8rem; }
+.rep-list { list-style: none; margin: .4rem 0 0; padding: 0; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.rep-list li { border-bottom: 1px solid var(--line); }
+.rep-list li:last-child { border-bottom: 0; }
+.rep-list label { display: flex; gap: .6rem; align-items: center; padding: .45rem .7rem; margin: 0; font-weight: 400; cursor: pointer; }
+.rep-list input { width: auto; margin: 0; }
+.rep-list li.bad { background: rgba(179, 38, 30, .05); }
+.rep-list .neg, .rep-list .ok-txt { font-size: .82rem; text-align: right; }
+
+/* Wachtlijst */
+#wl-btn .count { display: inline-block; min-width: 1.3em; padding: 0 .35rem; border-radius: 999px; background: var(--accent); color: #fff; font-size: .75rem; margin-left: .2rem; }
+#wl-btn .count.warn { background: #c27c0e; }
+.wl-item { padding: .8rem 1rem; margin-bottom: .7rem; }
+.wl-head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.wl-head .meta-line { display: block; margin: 0; }
+.wl-acts { display: flex; gap: .4rem; }
+.wl-prefs { margin: .4rem 0; font-size: .92rem; }
+.wl-notes { font-style: italic; color: var(--muted); margin-bottom: .3rem; }
+.wl-matches .chips { margin-top: .3rem; }
+.wl-checks { margin: .2rem 0 .8rem; }
+.check-chip { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid var(--line); border-radius: 999px; padding: .3rem .7rem; cursor: pointer; font-weight: 400; margin: 0; font-size: .9rem; }
+.check-chip input { width: auto; margin: 0; }
+.check-chip:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.wl-msgs td { vertical-align: top; }
+.wl-msg-body { font-size: .85rem; max-width: 360px; white-space: pre-wrap; }
+.wl-msg-acts { display: flex; flex-direction: column; gap: .3rem; align-items: flex-start; }
+.pill.ms-manual, .pill.ms-failed { background: #fdf0dc; color: #9a5b00; }
+.pill.ms-sent { background: #e6f4ea; color: #1e7b3c; }
+.pill.ms-pending { background: var(--accent-soft); color: var(--accent); }
+.pill.ms-skipped { background: #eee; color: var(--muted); }
+[data-theme="dark"] .pill.ms-manual, [data-theme="dark"] .pill.ms-failed { background: #3b2c12; color: #f0c070; }
+[data-theme="dark"] .pill.ms-sent { background: #193324; color: #7fd49c; }
+[data-theme="dark"] .pill.ms-skipped { background: #322a25; }

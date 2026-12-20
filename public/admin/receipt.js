@@ -24,6 +24,7 @@ function receiptHTML(sale, st) {
     <table class="r-tot">
       ${sale.discount_cents ? `<tr><td>Subtotaal</td><td class="r-amt">${euro(sale.subtotal_cents)}</td></tr><tr><td>Korting</td><td class="r-amt">−${euro(Math.abs(sale.discount_cents))}</td></tr>` : ''}
       <tr class="r-total"><td>Totaal</td><td class="r-amt">${euro(sale.total_cents)}</td></tr>
+      ${sale.tip_cents ? `<tr><td>Fooi${sale.tip_staff_name ? ` (${esc(sale.tip_staff_name)})` : ''}</td><td class="r-amt">${euro(sale.tip_cents)}</td></tr><tr><td>Totaal betaald</td><td class="r-amt">${euro(sale.total_cents + sale.tip_cents)}</td></tr>` : ''}
       ${pays}
       ${sale.change_cents ? `<tr><td>Wisselgeld</td><td class="r-amt">${euro(sale.change_cents)}</td></tr>` : ''}
     </table>
@@ -46,6 +47,7 @@ function receiptText(sale, st) {
     if (l.giftcard_code) out.push(`  Code: ${l.giftcard_code}`);
   }
   out.push('', pad('Totaal', euro(sale.total_cents)));
+  if (sale.tip_cents) out.push(pad('Fooi', euro(sale.tip_cents)), pad('Totaal betaald', euro(sale.total_cents + sale.tip_cents)));
   for (const p of sale.payments) out.push(pad(METHOD_NL[p.method], euro(p.amount_cents + (p.method === 'cash' ? sale.change_cents : 0))));
   if (sale.change_cents) out.push(pad('Wisselgeld', euro(sale.change_cents)));
   if (sale.vat.length) {

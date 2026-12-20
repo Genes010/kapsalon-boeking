@@ -5,7 +5,9 @@ Website voor een kapsalon met twee delen:
 - **Boekingspagina voor klanten** (`/`): kies een behandeling, een medewerker (of "geen voorkeur"), een dag en tijd, vul je gegevens in en klaar. De klant krijgt een eigen link (`/afspraak/...`) om de afspraak te bekijken of te annuleren.
 - **Agenda voor de salon** (`/admin`): dag- en weekoverzicht per medewerker, zoals in Salonized. Klik in een leeg vak om een afspraak in te plannen, sleep een afspraak naar een andere tijd of medewerker, en klik erop om hem te wijzigen of te annuleren. Verder: klantenbestand (zie hieronder), behandelingen (duur en prijs), medewerkers (naam en kleur) en instellingen (openingstijden en regels voor online boeken).
 
-- **Kassa** (`/admin` → Kassa): afrekenen vanuit een afspraak of los, met behandelingen, producten, cadeaubonnen en vrije regels. Korting per regel of op de hele bon (in euro of procent). Betalen met pin, contant (met wisselgeld) of cadeaubon, ook gecombineerd. Pinnen gebeurt op je eigen pinautomaat; de kassa registreert alleen dat er gepind is.
+- **Kassa** (`/admin` → Kassa): afrekenen vanuit een afspraak of los, met behandelingen, producten, cadeaubonnen en vrije regels. Korting per regel of op de hele bon, als bedrag of als percentage (typ bij een regel bv. `10%`, of kies bij de bon 5–25%). Betalen met pin, contant (met wisselgeld) of cadeaubon, ook gecombineerd. Pinnen gebeurt op je eigen pinautomaat; de kassa registreert alleen dat er gepind is.
+  - **Samen afrekenen**: komen twee (of meer) klanten samen, elk met een eigen afspraak en klantprofiel? Kies bij *Afrekenen* de andere afspraak bij *Samen afrekenen met* (afspraken rond dezelfde tijd worden voorgesteld) of via *+ Afspraak toevoegen*. Alles komt op één bon en wordt één keer betaald. Elke regel blijft bij de juiste klant: in de klantpagina ziet iedere klant zijn eigen behandeling, en de bon staat bij beiden.
+  - **Fooi**: vul bij het afrekenen de fooi in (of +€ 1 / +€ 2 / +€ 5 / *afronden*) en kies voor wie hij is. De klant betaalt totaal plus fooi in één keer. Fooi telt niet mee als omzet of btw, maar zit wel in de kas en in het pintotaal, zodat de dagafsluiting klopt; in de dagafsluiting staat de fooi per medewerker apart. Laat je boekhouder even meekijken hoe je fooi verdeelt en verwerkt.
   - **Bonnen**: doorlopend genummerd per jaar (2026-00001, ...), met btw per tarief. Printen (ook op een bonprinter van 80 mm) of mailen naar de klant via je eigen mailprogramma.
   - **Creditbon**: een bon wordt nooit gewijzigd of verwijderd. Een fout herstel je met een creditbon. Het geld gaat terug via dezelfde betaalwijze en de producten komen terug op voorraad.
   - **Dagafsluiting**: omzet per betaalwijze, btw per tarief en omzet per medewerker. Controle van de kas (geteld versus verwacht) en van de pin (dagtotaal van de pinautomaat versus wat in de kassa als pin is afgerekend), elk met het verschil.
@@ -21,9 +23,18 @@ Website voor een kapsalon met twee delen:
   - **Overzicht**: knoppen voor een afspraak, afrekenen in de kassa, WhatsApp en een kleurrecept; de gegevens (met mail-, bel-, WhatsApp- en kaartlink en de leeftijd); de tellers afspraken, verkopen, annuleringen, no-shows en omzet; de eerstvolgende afspraak; de laatste geschiedenis en de notities (met wie ze schreef en wanneer).
   - **Gegevens** (naam, mobiel, e-mail, adres, geboortedatum, foto; klant verwijderen), **Afspraken** (komend en eerder, met status en wie de afspraak maakte), **Aankopen** (producten), **Behandelingen**, **Facturen** (bonnen en creditbonnen) en **Kleurrecepten** (datum, medewerker, formule en opmerkingen; *vorig recept overnemen* als begin voor een nieuw recept).
   - **Geschiedenis**: alles wat er met de klant gebeurde, met tijdstip en wie het deed: online geboekt (door de klant) of in de salon ingepland, verplaatst, gewijzigd, geannuleerd, no-show, verkoop, creditbon, gegevens gewijzigd, WhatsApp-bericht geopend, import. Omdat er één gedeeld wachtwoord is, kies je rechtsboven bij **Wie werkt er?** je naam (per apparaat onthouden); die naam komt bij alles wat je doet. Afspraken en bonnen van vóór deze versie staan er ook in, maar zonder naam.
-  - **No-show**: open een afspraak die begonnen is en klik *No-show*. De afspraak blijft in de agenda staan (doorgestreept, met label), telt mee bij de klant en is ongedaan te maken. Een no-show houdt de tijd niet bezet.
+  - **No-show**: open een afspraak die begonnen is (ook een die al geweest of afgerekend is) en klik *No-show*. Een no-show kun je ook afrekenen, bijvoorbeeld voor no-show-kosten. De afspraak blijft in de agenda staan (doorgestreept, met label), telt mee bij de klant en is ongedaan te maken. Een no-show houdt de tijd niet bezet.
   - **WhatsApp**: bij een klant of afspraak met een mobiel nummer opent *WhatsApp* een chat (WhatsApp Web of de app) met het nummer en, bij een afspraak, een herinnering klaar om te versturen. Je verstuurt het bericht zelf; de site stuurt niets automatisch. De tekst van de herinnering stel je in bij Instellingen ({voornaam}, {datum}, {tijd}, {behandeling}, {medewerker}, {salon}).
   - **Importeren**: zet je klantenbestand over met *Importeren* (Excel .xlsx/.xls, CSV of pdf; *sjabloon downloaden* geeft een voorbeeld). Kolommen worden herkend aan de kop (Voornaam, Achternaam of Naam, Mobiel, E-mail, Adres, Postcode, Plaats, Geboortedatum, Notitie) en zijn zelf te kiezen. Bestaande klanten worden herkend aan het e-mailadres of het mobiele nummer en bijgewerkt; lege cellen laten bestaande gegevens staan. Je ziet eerst een voorbeeld met fouten en dubbele regels. Een import is terug te draaien (balk na de import, of *Imports*): nieuwe klanten worden verwijderd, tenzij ze inmiddels een afspraak of bon hebben, en bijgewerkte klanten krijgen hun oude gegevens terug.
+
+- **Terugkerende afspraken**: open een afspraak en kies *🔁 Herhalen…*: elke zoveel weken (zelf te kiezen), alleen de volgende afspraak of een reeks tot een einddatum (bv. een jaar). Je ziet eerst per datum of het past: vrij, bezet (door wie), of de medewerker werkt dan niet / is afwezig. Wat niet past staat uit; vink het aan om toch in te plannen. De tussenperiode wordt onthouden bij de klant (ook in te vullen bij Gegevens). Daarna staat er bij elke afspraak van die klant, en op de klantpagina, een knop **Volgende over 6 weken**: één klik en de volgende afspraak staat erin, op dezelfde tijd, bij dezelfde medewerker en met dezelfde behandeling (is die plek niet vrij, dan krijg je de keuze). Afspraken uit een reeks hebben 🔁 in de agenda, en *deze en alle volgende annuleren* stopt een reeks.
+
+- **Wachtlijst**: op de boekingspagina staat onder de kalender *Op de wachtlijst* (extra opvallend als er die maand niets meer vrij is). De klant kiest een periode, dagen, ochtend/middag/avond, en of hij bericht wil via e-mail, WhatsApp of allebei. Is er nu al iets vrij dat past, dan ziet de klant dat meteen. Met de link in de bevestiging kan de klant zich afmelden.
+  - Komt er een plek vrij (geannuleerd, online geannuleerd, verplaatst) die past bij iemands voorkeur, dan krijgt die klant **automatisch** een bericht met de tijden en een link die meteen die dag opent om te boeken. Staan er meerdere mensen op de lijst bij wie het past, dan krijgen ze allemaal bericht: wie het eerst boekt, heeft de plek. Dezelfde plek wordt niet twee keer aangeboden. Wie boekt, gaat vanzelf van de wachtlijst af.
+  - In de agenda staat de knop **Wachtlijst** met het aantal wachtenden: per klant de voorkeuren en de plekken die nu vrij zijn (klik om direct in te plannen), *Plek aanbieden* en *Verwijderen*, en *+ Klant op de wachtlijst* om zelf iemand toe te voegen. Onder **Berichten** zie je wat er verstuurd is.
+  - **Automatisch versturen** gebeurt door de server (niet in de demo) zodra je het instelt, zie *Berichten instellen* hieronder. Is een kanaal niet ingesteld, dan zet de site het bericht klaar onder *Wachtlijst → Berichten* met een knop die WhatsApp of je mailprogramma opent met het bericht erin (het teken ✉ bij de knop Wachtlijst laat zien hoeveel er klaarstaan). De tekst van het bericht pas je aan bij Instellingen.
+
+- **Online boeken voor terugkerende klanten**: na een online boeking onthoudt de browser van de klant de afspraak (alleen op dat apparaat). Komt de klant terug, dan staat bovenaan *Welkom terug* met de vorige behandeling, bij wie en wanneer, en een knop *Dezelfde behandeling boeken* die meteen naar de kalender gaat; de gegevens zijn al ingevuld. Met *Vergeet mij* wist de klant dit. Op de pagina van een afspraak (link uit de bevestiging) werkt het ook.
 
 **Medewerker verwijderen**: in het formulier van de medewerker. Zonder afspraken of bonnen wordt de medewerker echt verwijderd, samen met het rooster. Met historie wordt de medewerker op inactief gezet en stopt het rooster, zodat de agenda en de bonnen blijven kloppen. Staan er nog afspraken vanaf vandaag, dan moeten die eerst verzet of geannuleerd worden.
 
@@ -57,6 +68,19 @@ Kopieer `.env.example` naar `.env` en vul in:
 | `PORT` | Poort, standaard 3000 |
 | `DB_PATH` | Pad naar de database, standaard `./data/salon.db` |
 | `TZ_SALON` | Tijdzone van de salon, standaard `Europe/Amsterdam` |
+| `PUBLIC_URL` | Adres van de site voor links in berichten, bv. `https://afspraak.jouwsalon.nl` (anders het adres waarmee de agenda geopend is) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Wachtlijstberichten automatisch per e-mail versturen (zie hieronder) |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_LANG` | Wachtlijstberichten automatisch via WhatsApp versturen (zie hieronder) |
+
+### Berichten instellen (wachtlijst)
+
+Zonder instellingen werkt de wachtlijst ook: berichten staan dan klaar om met één klik zelf te versturen.
+
+**E-mail**: gebruik de SMTP-gegevens van je mailprovider of van een verzenddienst (bijvoorbeeld Brevo, Mailgun of het mailadres van je eigen domein). Vul `SMTP_HOST` (bv. `smtp-relay.brevo.com`), `SMTP_PORT` (meestal 587), `SMTP_USER`, `SMTP_PASS` en `MAIL_FROM` (bv. `Anouk Sahner <afspraken@jouwsalon.nl>`) in.
+
+**WhatsApp**: automatisch versturen kan alleen via de **WhatsApp Business Platform (Cloud API)** van Meta, niet via de gewone WhatsApp-app. Je hebt een Meta Business-account nodig met een telefoonnummer dat nog niet in de WhatsApp-app gebruikt wordt, en Meta rekent per gesprek (enkele centen). Een bericht dat de salon begint moet een door Meta goedgekeurd **sjabloon** zijn: maak in WhatsApp Manager een sjabloon (categorie *Utility*, taal Nederlands) met als tekst alleen `{{1}}`, of een eigen tekst met `{{1}}` erin; het hele bericht van de wachtlijst komt op die plek. Vul daarna `WHATSAPP_TOKEN` (een permanente toegangstoken), `WHATSAPP_PHONE_ID` (de *Phone number ID*), `WHATSAPP_TEMPLATE` (naam van het sjabloon) en eventueel `WHATSAPP_LANG` (standaard `nl`) in. Dit is nog niet met een echt account getest; probeer het eerst met je eigen nummer op de wachtlijst.
+
+Na een herstart laat de server in het log zien welke kanalen aan staan; in de agenda zie je het bij Instellingen → Wachtlijst. Mislukt een bericht, dan probeert de server het nog een paar keer en staat het daarna als *mislukt* onder Berichten, met de reden en een knop om het zelf te versturen.
 
 ## Testen
 
@@ -96,7 +120,7 @@ Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.i
 
 ## Nog niet gebouwd
 
-- Bevestigings- en herinneringsmails of sms, of automatisch versturen via WhatsApp (dat vraagt een WhatsApp Business-account met de betaalde API)
+- Bevestigings- en herinneringsmails of sms bij gewone afspraken (de wachtlijst verstuurt wel automatisch)
 - Meerdere inlogaccounts (nu één gedeeld wachtwoord)
 - Welke medewerker welke behandeling doet (nu doet iedereen alles)
 - Online betalen bij het boeken

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { openDb } from './src/db.js';
 import { createApp } from './src/app.js';
+import { channelsFromEnv, startNotifier } from './src/notify.js';
 
 // .env inlezen als die er is (zonder extra pakket)
 if (fs.existsSync('.env')) {
@@ -19,9 +20,12 @@ if (!password || !secret) {
 }
 
 const db = openDb();
-const app = createApp(db, { password, secret });
+const channels = channelsFromEnv();
+const app = createApp(db, { password, secret, channels });
+startNotifier(db);
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, () => {
   console.log(`Kapsalon draait op http://localhost:${port}`);
   console.log(`Salon-agenda: http://localhost:${port}/admin${isProd ? '' : '  (wachtwoord: admin)'}`);
+  console.log(`Berichten automatisch versturen: e-mail ${channels.email ? 'aan' : 'uit (SMTP_HOST, MAIL_FROM)'}, WhatsApp ${channels.whatsapp ? 'aan' : 'uit (WHATSAPP_TOKEN, WHATSAPP_PHONE_ID)'}`);
 });

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Je wachtlijstaanmelding</title>
+  <link rel="stylesheet" href="style.css">
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t})()</script>
+</head>
+<body>
+  <header class="site-header"><div class="wrap"><h1 id="salon-name">Wachtlijst</h1><button class="theme-toggle" data-theme-toggle></button></div></header>
+  <main class="wrap" style="padding-top:1.5rem">
+    <section class="card" id="box"><div class="empty">Laden…</div></section>
+    <p><a href="./">Afspraak maken</a></p>
+  </main>
+  <script src="common.js"></script>
+  <script>
+    const token = new URLSearchParams(location.search).get('t') || '';
+    const STATUS = { waiting: 'Je staat op de wachtlijst', booked: 'Je hebt via de wachtlijst een afspraak gemaakt', removed: 'Je staat niet meer op de wachtlijst', expired: 'Deze aanmelding is verlopen' };
+    async function load() {
+      const [info, r] = await Promise.all([api('/api/info'), api(`/api/waitlist/${encodeURIComponent(token)}`)]);
+      $('#salon-name').textContent = info.salon_name;
+      const w = r.waitlist;
+      $('#box').innerHTML = `
+        <h2>${STATUS[w.status] || ''}</h2>
+        <div class="summary"><dl>
+          <dt>Behandeling</dt><dd>${esc(w.service_name)}</dd>
+          <dt>Bij</dt><dd>${esc(w.staff_name || 'Geen voorkeur')}</dd>
+          <dt>Wanneer</dt><dd>${esc(w.prefs)}</dd>
+          <dt>Bericht via</dt><dd>${{ email: 'e-mail', whatsapp: 'WhatsApp', both: 'e-mail en WhatsApp' }[w.channel]}</dd>
+        </dl></div>
+        <div id="msg"></div>
+        ${w.status === 'waiting' ? `<p>Komt er een plek vrij die past, dan krijg je bericht met een link om te boeken.</p>
+          <div class="actions"><a class="btn ghost" href="./?wl=${encodeURIComponent(token)}">Zelf een tijd zoeken</a><button class="btn danger" id="cancel">Afmelden</button></div>` : ''}`;
+      $('#cancel')?.addEventListener('click', async () => {
+        if (!confirm('Je afmelden voor de wachtlijst?')) return;
+        try { await api(`/api/waitlist/${encodeURIComponent(token)}/cancel`, { method: 'POST' }); load(); }
+        catch (e) { $('#msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+      });
+    }
+    load().catch((e) => { $('#box').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; });
+  </script>
+</body>
+</html>

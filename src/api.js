@@ -34,8 +34,9 @@ const isCents = (n) => Number.isInteger(n) && Math.abs(n) <= 100_000_00;
  * @param opts.now  () => {date, minutes}  (voor tests)
  * @param opts.stamp () => 'YYYY-MM-DD HH:MM:SS'
  */
-export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp() } = {}) {
+export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp(), channels = {} } = {}) {
   const routes = [];
+  let reqBase = ''; // adres van de site (voor links in berichten), per verzoek gezet
   const on = (method, pattern, fn, { admin = false } = {}) =>
     routes.push({ method, re: new RegExp(`^${pattern}$`), fn, admin });
 
@@ -58,7 +59,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   };
 
   const APPT_SELECT = `
-    SELECT a.*, c.first_name, c.last_name, c.email, c.phone,
+    SELECT a.*, c.first_name, c.last_name, c.email, c.phone, c.rebook_weeks,
            s.name AS service_name, s.price_cents, st.name AS staff_name, st.color AS staff_color,
            sa.number AS sale_number
     FROM appointments a
@@ -75,7 +76,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       service_id: a.service_id, service_name: a.service_name, price_cents: a.price_cents,
       customer_id: a.customer_id, customer_name: [a.first_name, a.last_name].filter(Boolean).join(' '),
       email: a.email, phone: a.phone, notes: a.notes, source: a.source, status: a.status,
-      created_at: a.created_at, created_by: a.created_by ?? '', sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
+      created_at: a.created_at, created_by: a.created_by ?? '', series_id: a.series_id ?? null, rebook_weeks: a.rebook_weeks ?? null, sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
     };
 
   const getAppt = (id) => presentAppt(db.prepare(`${APPT_SELECT} WHERE a.id = ?`).get(Number(id)));
@@ -89,6 +90,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     db.prepare('INSERT INTO events (customer_id, appointment_id, sale_id, kind, text, actor, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(customer_id, appointment_id, sale_id, kind, text, actor, source, stamp());
   }
+
+  /** Een plek is vrijgekomen (annuleren, verzetten): wachtlijst bekijken */
+  function afterFreed(a) { return afterFreedImpl(a); }
 
   function findOrCreateCustomer({ first_name, last_name, email, phone }) {
     let c = null;
@@ -121,7 +125,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const s = getSettings(db);
     return {
       salon_name: s.salon_name, address: s.address, phone: s.phone,
-      opening_hours: s.opening_hours, max_days_ahead: s.max_days_ahead, today: now().date,
+      opening_hours: s.opening_hours, max_days_ahead: s.max_days_ahead, today: now().date, waitlist_enabled: !!s.waitlist_enabled,
       services: activeServices().map(({ id, name, category, duration_min, price_cents, description }) => ({
         id, name, category, duration_min, price_cents, description,
       })),
@@ -210,6 +214,13 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       else if (fc.changed) logEvent({ customer_id: customerId, kind: 'customer_updated', text: 'Klantgegevens gewijzigd bij het maken van een online afspraak', actor: 'klant', source: 'online' });
       const st = db.prepare('SELECT name FROM staff WHERE id = ?').get(staffId);
       logEvent({ customer_id: customerId, appointment_id: Number(id), kind: 'appt_online', text: `Online afspraak gemaakt voor ${dmy(b.date)} om ${b.time} (${svc.name}, bij ${st.name})`, actor: 'klant', source: 'online' });
+      // Geboekt via de wachtlijst (link uit het bericht), of dezelfde behandeling: van de wachtlijst af
+      const wl = (b.waitlist_token && db.prepare("SELECT id FROM waitlist WHERE token = ? AND status = 'waiting'").get(String(b.waitlist_token)))
+        || db.prepare("SELECT id FROM waitlist WHERE customer_id = ? AND service_id = ? AND status = 'waiting'").get(customerId, svc.id);
+      if (wl) {
+        db.prepare("UPDATE waitlist SET status = 'booked', appointment_id = ? WHERE id = ?").run(Number(id), wl.id);
+        logEvent({ customer_id: customerId, appointment_id: Number(id), kind: 'waitlist', text: 'Van de wachtlijst: plek geboekt', actor: 'klant', source: 'online' });
+      }
       return { id: Number(id), token };
     });
     return created({ token: result.token, appointment: publicAppt(getAppt(result.id)) });
@@ -233,11 +244,30 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { appointment: publicAppt(a), can_cancel: canCancel(a), phone: getSettings(db).phone };
   });
 
+  /** Terugkerende klant (link op dit apparaat bewaard): gegevens en laatste behandeling, om opnieuw te boeken */
+  on('GET', 'bookings/([^/]+)/last', ({ m }) => {
+    const a = byToken(decodeURIComponent(m[1]));
+    const c = a.customer_id && db.prepare('SELECT first_name, last_name, email, phone FROM customers WHERE id = ?').get(a.customer_id);
+    if (!c) throw notFound('Klant');
+    const today = now().date;
+    const rows = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? AND a.status IN ('booked', 'no_show') AND a.service_id IS NOT NULL ORDER BY a.date DESC, a.start_min DESC LIMIT 50`).all(a.customer_id).map(presentAppt);
+    const last = rows.find((x) => x.date <= today && x.status === 'booked') || rows.find((x) => x.status === 'booked') || null;
+    const upcoming = rows.filter((x) => x.status === 'booked' && x.date >= today).reverse()[0] || null;
+    const svc = last && service(last.service_id);
+    const st = last && staffMember(last.staff_id);
+    return {
+      ...c,
+      last: last && svc?.active ? { service_id: svc.id, service_name: svc.name, staff_id: st?.active ? st.id : null, staff_name: st?.name || '', date: last.date } : null,
+      upcoming: upcoming ? { date: upcoming.date, start: upcoming.start, service_name: upcoming.service_name } : null,
+    };
+  });
+
   on('POST', 'bookings/([^/]+)/cancel', ({ m }) => {
     const a = byToken(decodeURIComponent(m[1]));
     if (!canCancel(a)) throw bad('Deze afspraak kan niet meer online worden geannuleerd. Bel de salon.');
     db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(a.id);
     logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'appt_cancelled', text: `Afspraak op ${apptWhen(a)} online geannuleerd door de klant`, actor: 'klant', source: 'online' });
+    afterFreed(a);
     return { ok: true };
   });
 
@@ -248,6 +278,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   admin('GET', 'bootstrap', () => ({
     settings: getSettings(db),
+    channels: { email: !!channels.email, whatsapp: !!channels.whatsapp },
     today: now().date,
     staff: db.prepare('SELECT * FROM staff ORDER BY sort, id').all(),
     services: db.prepare('SELECT * FROM services ORDER BY sort, id').all(),
@@ -275,7 +306,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         };
       }
     }
-    return { from, to, appointments: rows.map(presentAppt), roster };
+    const waitlist = {
+      waiting: db.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE status = 'waiting' AND date_to >= ?").get(now().date).n,
+      manual: db.prepare("SELECT COUNT(*) AS n FROM messages WHERE status IN ('manual', 'failed')").get().n,
+    };
+    return { from, to, appointments: rows.map(presentAppt), roster, waitlist };
   });
 
   function readApptInput(b, existing) {
@@ -338,6 +373,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
          VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?, ?)`
       ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, randomToken(), stamp(), actor).lastInsertRowid);
       logEvent({ customer_id: customerId, appointment_id: id, kind: 'appt_created', text: `Afspraak gemaakt voor ${dmy(v.date)} om ${toHHMM(v.start_min)}${v.svc ? ` (${v.svc.name}, bij ${v.staff.name})` : ` (bij ${v.staff.name})`}`, actor });
+      const wlId = int(b.waitlist_id);
+      if (wlId && db.prepare("UPDATE waitlist SET status = 'booked', appointment_id = ? WHERE id = ? AND status = 'waiting'").run(id, wlId).changes) {
+        logEvent({ customer_id: customerId, appointment_id: id, kind: 'waitlist', text: 'Van de wachtlijst: afspraak gemaakt', actor });
+      }
       return id;
     });
     return created(getAppt(id));
@@ -365,17 +404,102 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         `UPDATE appointments SET customer_id = ?, staff_id = ?, service_id = ?, date = ?, start_min = ?, end_min = ?, notes = ?
          WHERE id = ?`
       ).run(customerId, v.staff.id, v.svc?.id ?? null, v.date, v.start_min, v.end_min, v.notes, existing.id);
+      const freed = v.date !== existing.date || v.staff.id !== existing.staff_id || v.start_min > existing.start_min || v.end_min < existing.end_min;
+      if (freed && existing.status === 'booked') afterFreed(existing);
     });
     return getAppt(m[1]);
   });
 
-  admin('DELETE', 'appointments/(\\d+)', ({ m, actor }) => {
+  admin('DELETE', 'appointments/(\\d+)', ({ q, m, actor }) => {
     const a = getAppt(m[1]);
     if (!a) throw notFound('Afspraak');
     if (a.sale_id) throw bad('Deze afspraak is al afgerekend en kan niet geannuleerd worden');
-    db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(a.id);
-    logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'appt_cancelled', text: `Afspraak op ${apptWhen(a)} geannuleerd`, actor });
-    return { ok: true };
+    // following=1: deze en alle latere (open) afspraken van dezelfde reeks
+    const list = q.get('following') === '1' && a.series_id
+      ? db.prepare(`${APPT_SELECT} WHERE a.series_id = ? AND a.status = 'booked' AND a.sale_id IS NULL AND (a.date > ? OR (a.date = ? AND a.start_min >= ?)) ORDER BY a.date`).all(a.series_id, a.date, a.date, a.start_min).map(presentAppt)
+      : [a];
+    tx(db, () => {
+      for (const x of list) db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(x.id);
+      if (list.length > 1) logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'appt_cancelled', text: `${list.length} afspraken van de reeks geannuleerd (vanaf ${apptWhen(a)})`, actor });
+      else logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'appt_cancelled', text: `Afspraak op ${apptWhen(a)} geannuleerd`, actor });
+      for (const x of list) afterFreed(x);
+    });
+    return { ok: true, cancelled: list.length };
+  });
+
+  // ---------- Terugkerende afspraken ----------
+  function readWeeks(v, allowEmpty = false) {
+    if (allowEmpty && (v === null || v === '' || v === undefined || Number(v) === 0)) return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1 || n > 52) throw bad('Kies een tussenperiode van 1 tot 52 weken');
+    return n;
+  }
+
+  /** Kan deze afspraak op die datum? Controleert rooster, afwezigheid en andere afspraken. */
+  function checkRepeatDate(base, date, getRoster) {
+    const st = staffMember(base.staff_id);
+    if (!st || !st.active) return { ok: false, reason: 'Medewerker niet meer actief' };
+    const { shifts, absences } = getRoster;
+    const day = dayFor(shifts, absences, base.staff_id, date);
+    const clash = busyFor(db, base.staff_id, date).find((x) => overlaps(base.start_min, base.end_min, x.start_min, x.end_min));
+    if (clash) {
+      const c = getAppt(clash.id);
+      return { ok: false, reason: `Bezet: ${c.customer_name || c.notes || 'blokkade'} ${c.start}–${c.end}` };
+    }
+    const inWork = day.work.some((r) => r.start_min <= base.start_min && r.end_min >= base.end_min);
+    if (!inWork) {
+      const abs = day.absences[0];
+      return { ok: false, reason: abs ? `${st.name} afwezig: ${abs.description}` : `${st.name} werkt dan niet (rooster)` };
+    }
+    return { ok: true, reason: '' };
+  }
+
+  /**
+   * Afspraak herhalen met een vaste tussenperiode.
+   * b: { every_weeks, until (datum) of count, dry_run, dates (de gekozen datums), remember }
+   */
+  admin('POST', 'appointments/(\\d+)/repeat', ({ b, m, actor }) => {
+    const base = getAppt(m[1]);
+    if (!base) throw notFound('Afspraak');
+    if (!base.customer_id) throw bad('Een blokkade kan niet herhaald worden');
+    const weeks = readWeeks(b.every_weeks);
+    let until = b.until;
+    const count = b.count === undefined ? null : Number(b.count);
+    if (count !== null && (!Number.isInteger(count) || count < 1 || count > 60)) throw bad('Ongeldig aantal');
+    if (count === null && !isValidDate(until)) throw bad('Kies een einddatum');
+    const cand = [];
+    for (let i = 1; i <= 60; i++) {
+      const d = addDays(base.date, i * 7 * weeks);
+      if (count !== null ? i > count : d > until) break;
+      cand.push(d);
+    }
+    if (!cand.length) throw bad('Geen datums tussen nu en de einddatum');
+    if (count === null && addDays(base.date, 61 * 7 * weeks) <= until) throw bad('Maximaal 60 afspraken per keer');
+    const roster = loadRoster(db, cand[0], cand[cand.length - 1]);
+    const preview = cand.map((d) => ({ date: d, ...checkRepeatDate(base, d, roster) }));
+    if (b.dry_run) return { every_weeks: weeks, start: base.start, end: base.end, dates: preview };
+
+    const chosen = Array.isArray(b.dates) ? b.dates.filter((d) => cand.includes(d)) : preview.filter((p) => p.ok).map((p) => p.date);
+    if (!chosen.length) throw bad('Kies minstens één datum');
+    const ids = tx(db, () => {
+      const seriesId = base.series_id || base.id;
+      if (!base.series_id) db.prepare('UPDATE appointments SET series_id = ? WHERE id = ?').run(seriesId, base.id);
+      const ins = db.prepare(
+        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, created_by, series_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'salon', ?, ?, ?, ?)`
+      );
+      const out = chosen.map((d) => Number(ins.run(base.customer_id, base.staff_id, base.service_id, d, base.start_min, base.end_min, base.notes, randomToken(), stamp(), actor, seriesId).lastInsertRowid));
+      if (b.remember !== false) db.prepare('UPDATE customers SET rebook_weeks = ? WHERE id = ?').run(weeks, base.customer_id);
+      const what = `${base.service_name ? `${base.service_name}, ` : ''}bij ${base.staff_name}, ${base.start}`;
+      logEvent({
+        customer_id: base.customer_id, appointment_id: out[0], kind: 'appt_created', actor,
+        text: out.length === 1
+          ? `Volgende afspraak ingepland over ${weeks} ${weeks === 1 ? 'week' : 'weken'}: ${dmy(chosen[0])} om ${base.start} (${what})`
+          : `Reeks van ${out.length} afspraken ingepland, elke ${weeks === 1 ? 'week' : `${weeks} weken`}, ${dmy(chosen[0])} t/m ${dmy(chosen[chosen.length - 1])} (${what})`,
+      });
+      return out;
+    });
+    return created({ created: ids.map(getAppt) });
   });
 
   /** No-show: klant is niet gekomen. Blijft in de agenda staan (doorgestreept) voor de administratie. */
@@ -383,7 +507,6 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const a = getAppt(m[1]);
     if (!a) throw notFound('Afspraak');
     if (!a.customer_id) throw bad('Een blokkade kan geen no-show zijn');
-    if (a.sale_id) throw bad('Deze afspraak is al afgerekend');
     const on = b.no_show !== false;
     if (on) {
       if (a.status !== 'booked') throw bad('Alleen een geplande afspraak kan een no-show worden');
@@ -410,7 +533,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   const CUSTOMER_FIELDS = ['first_name', 'last_name', 'email', 'phone', 'address', 'postcode', 'city', 'birthday'];
-  const FIELD_LABELS = { first_name: 'voornaam', last_name: 'achternaam', email: 'e-mail', phone: 'telefoon', address: 'adres', postcode: 'postcode', city: 'plaats', birthday: 'geboortedatum', photo: 'foto' };
+  const FIELD_LABELS = { rebook_weeks: 'vaste tussenperiode', first_name: 'voornaam', last_name: 'achternaam', email: 'e-mail', phone: 'telefoon', address: 'adres', postcode: 'postcode', city: 'plaats', birthday: 'geboortedatum', photo: 'foto' };
   function readCustomer(b) {
     const v = {
       first_name: str(b.first_name, 80), last_name: str(b.last_name, 80), email: str(b.email, 160).toLowerCase(), phone: str(b.phone, 40),
@@ -446,9 +569,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!c) throw notFound('Klant');
     const appts = db.prepare(`${APPT_SELECT} WHERE a.customer_id = ? ORDER BY a.date DESC, a.start_min DESC LIMIT 300`).all(c.id)
       .map(presentAppt);
-    const sales = db.prepare('SELECT id, number, date, created_at, total_cents, credit_of FROM sales WHERE customer_id = ? ORDER BY id DESC LIMIT 300').all(c.id);
+    const sales = db.prepare(`SELECT id, number, date, created_at, total_cents, tip_cents, credit_of, customer_id FROM sales
+      WHERE customer_id = ? OR id IN (SELECT sale_id FROM appointments WHERE customer_id = ? AND sale_id IS NOT NULL)
+         OR credit_of IN (SELECT sale_id FROM appointments WHERE customer_id = ? AND sale_id IS NOT NULL)
+      ORDER BY id DESC LIMIT 300`).all(c.id, c.id, c.id).map((x) => ({ ...x, shared: x.customer_id !== c.id }));
+    // Regels van deze klant: op een eigen bon (behalve regels voor de afspraak van een ander) of bij de eigen afspraak
     const lines = db.prepare(`SELECT l.*, s.number, s.date, st.name AS staff_name FROM sale_lines l JOIN sales s ON s.id = l.sale_id
-      LEFT JOIN staff st ON st.id = l.staff_id WHERE s.customer_id = ? ORDER BY s.id DESC, l.id LIMIT 500`).all(c.id);
+      LEFT JOIN staff st ON st.id = l.staff_id LEFT JOIN appointments a ON a.id = l.appointment_id
+      WHERE (s.customer_id = ? AND (a.customer_id IS NULL OR a.customer_id = ?)) OR a.customer_id = ?
+      ORDER BY s.id DESC, l.id LIMIT 500`).all(c.id, c.id, c.id);
     const notes = db.prepare('SELECT * FROM customer_notes WHERE customer_id = ? ORDER BY id DESC').all(c.id);
     const recipes = db.prepare('SELECT r.*, st.name AS staff_name FROM color_recipes r LEFT JOIN staff st ON st.id = r.staff_id WHERE r.customer_id = ? ORDER BY r.date DESC, r.id DESC').all(c.id);
     const events = db.prepare('SELECT * FROM events WHERE customer_id = ? ORDER BY created_at DESC, id DESC LIMIT 300').all(c.id);
@@ -458,7 +587,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       sales: sales.filter((x) => !x.credit_of).length,
       cancelled: count('cancelled'),
       no_shows: count('no_show'),
-      revenue_cents: sales.reduce((n, x) => n + x.total_cents, 0),
+      revenue_cents: lines.reduce((n, l) => n + l.total_cents, 0),
     };
     return {
       ...c, stats, appointments: appts, sales, notes, recipes, events,
@@ -477,7 +606,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const photo = readPhoto(b.photo);
     if (photo !== undefined) v.photo = photo;
     const changed = [...CUSTOMER_FIELDS, 'photo'].filter((k) => (v[k] ?? '') !== (c[k] ?? ''));
+    const rebook = 'rebook_weeks' in b ? readWeeks(b.rebook_weeks, true) : c.rebook_weeks;
+    if (rebook !== c.rebook_weeks) changed.push('rebook_weeks');
     tx(db, () => {
+      db.prepare('UPDATE customers SET rebook_weeks = ? WHERE id = ?').run(rebook, c.id);
       db.prepare(`UPDATE customers SET ${CUSTOMER_FIELDS.map((k) => `${k} = ?`).join(', ')}, photo = ? WHERE id = ?`)
         .run(...CUSTOMER_FIELDS.map((k) => v[k]), v.photo, c.id);
       // Oud notitieveld (afspraakvenster): als notitie bewaren
@@ -887,6 +1019,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (k in b) patch[k] = str(b[k], 300);
     }
     if ('whatsapp_template' in b) patch.whatsapp_template = str(b.whatsapp_template, 1000);
+    if ('waitlist_template' in b) { patch.waitlist_template = str(b.waitlist_template, 1000); if (!patch.waitlist_template.includes('{link}')) throw bad('Zet {link} in het wachtlijstbericht, anders kan de klant niet boeken'); }
+    if ('waitlist_subject' in b) patch.waitlist_subject = str(b.waitlist_subject, 200);
+    for (const k of ['waitlist_enabled', 'waitlist_auto']) if (k in b) patch[k] = !!b[k];
     for (const k of ['slot_step_min', 'min_notice_min', 'max_days_ahead', 'cash_float_cents']) {
       if (!(k in b)) continue;
       const n = Number(b[k]);
@@ -1170,6 +1305,263 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   // =====================================================================
+  // Wachtlijst: klanten wachten op een plek; bij een vrijgekomen plek die past krijgen ze bericht
+  // =====================================================================
+  const DAG = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+  const MAAND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+  const longNl = (d) => `${DAG[weekdayOf(d)]} ${Number(d.slice(8, 10))} ${MAAND[Number(d.slice(5, 7)) - 1]}`;
+  const weekdayOf = (d) => new Date(`${d}T12:00:00Z`).getUTCDay();
+  const PARTS = { morning: [0, 720], afternoon: [720, 1020], evening: [1020, 1440] };
+  const PART_NL = { morning: 'ochtend', afternoon: 'middag', evening: 'avond' };
+  const CHANNELS = ['email', 'whatsapp', 'both'];
+
+  /** Telefoonnummer → internationaal zonder + (06... → 316...) */
+  const intlPhone = (p) => {
+    let d = String(p || '').replace(/[^\d+]/g, '');
+    if (d.startsWith('+')) d = d.slice(1);
+    else if (d.startsWith('00')) d = d.slice(2);
+    else if (d.startsWith('0')) d = `31${d.slice(1)}`;
+    return d.length >= 10 ? d : '';
+  };
+
+  const WL_SELECT = `
+    SELECT w.*, c.first_name, c.last_name, c.email, c.phone, s.name AS service_name, s.duration_min, st.name AS staff_name
+    FROM waitlist w JOIN customers c ON c.id = w.customer_id JOIN services s ON s.id = w.service_id LEFT JOIN staff st ON st.id = w.staff_id`;
+
+  const prefsText = (w) => {
+    const days = w.days.split(',').map(Number);
+    const dayTxt = days.length === 7 ? 'elke dag' : [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d)).map((d) => DAG[d].slice(0, 2)).join(', ');
+    const parts = w.parts.split(',');
+    const partTxt = parts.length === 3 ? 'hele dag' : parts.map((p) => PART_NL[p]).join(', ');
+    return `${dmy(w.date_from)} t/m ${dmy(w.date_to)}, ${dayTxt}, ${partTxt}`;
+  };
+
+  /** Vrije plekken die passen bij de voorkeuren. Alleen die medewerker (staffId) en dat tijdvak (win) als opgegeven. */
+  function wlMatches(w, { from = null, to = null, limitDays = 3, staffId = null, win = null } = {}) {
+    const settings = getSettings(db);
+    const n = now();
+    const svc = service(w.service_id);
+    if (!svc || !svc.active) return [];
+    const start = [w.date_from, from, n.date].filter(Boolean).sort().pop();
+    const end = [w.date_to, to, addDays(n.date, settings.max_days_ahead)].filter(Boolean).sort()[0];
+    if (start > end) return [];
+    const days = new Set(w.days.split(',').map(Number));
+    const parts = w.parts.split(',').map((p) => PARTS[p]).filter(Boolean);
+    let staffList = staffFor(w.staff_id);
+    if (staffId) staffList = staffList.filter((s) => s.id === staffId);
+    const getWork = workGetter(start, end);
+    const out = [];
+    for (let d = start; d <= end && out.length < limitDays; d = addDays(d, 1)) {
+      if (!days.has(weekdayOf(d))) continue;
+      const slots = onlineSlots(getBusy, settings, { date: d, service: svc, staffList, now: n, getWork })
+        .filter((s) => parts.some(([a, b]) => s.minutes >= a && s.minutes < b))
+        .filter((s) => !win || (s.minutes < win.end && s.minutes + svc.duration_min > win.start));
+      if (slots.length) out.push({ date: d, times: slots.map((s) => s.time) });
+    }
+    return out;
+  }
+
+  const timesTxt = (times) => (times.length > 6 ? `${times.slice(0, 6).join(', ')} en later` : times.join(', '));
+
+  function fillTemplate(tpl, w, match) {
+    const s = getSettings(db);
+    const link = `${reqBase || ''}?wl=${encodeURIComponent(w.token)}&date=${match.date}`;
+    const vals = {
+      voornaam: w.first_name, naam: `${w.first_name} ${w.last_name}`.trim(), salon: s.salon_name, behandeling: w.service_name,
+      datum: longNl(match.date), tijden: timesTxt(match.times), medewerker: w.staff_name || 'een van onze medewerkers', link,
+    };
+    return tpl.replace(/\{(\w+)\}/g, (all, k) => (k in vals ? vals[k] : all));
+  }
+
+  /** Bericht(en) klaarzetten voor een aangeboden plek. Kanaal ingesteld op de server: automatisch, anders handmatig. */
+  function queueOffer(w, match, actor = '') {
+    const s = getSettings(db);
+    const ts = stamp();
+    db.prepare('INSERT INTO waitlist_offers (waitlist_id, date, times, created_at) VALUES (?, ?, ?, ?)').run(w.id, match.date, match.times.join(','), ts);
+    db.prepare('UPDATE waitlist SET last_offer_at = ? WHERE id = ?').run(ts, w.id);
+    const body = fillTemplate(s.waitlist_template, w, match);
+    const subject = fillTemplate(s.waitlist_subject, w, match);
+    const chans = w.channel === 'both' ? ['email', 'whatsapp'] : [w.channel];
+    const ins = db.prepare('INSERT INTO messages (customer_id, waitlist_id, kind, channel, to_addr, subject, body, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    let n = 0;
+    for (const ch of chans) {
+      const to = ch === 'email' ? w.email : intlPhone(w.phone);
+      if (!to) continue;
+      const auto = s.waitlist_auto && channels[ch];
+      ins.run(w.customer_id, w.id, 'waitlist', ch, to, subject, body, auto ? 'pending' : 'manual', ts);
+      n++;
+    }
+    logEvent({ customer_id: w.customer_id, kind: 'waitlist', actor, text: `Wachtlijst: plek aangeboden op ${dmy(match.date)} (${timesTxt(match.times)})${n ? ` via ${chans.map((c) => (c === 'email' ? 'e-mail' : 'WhatsApp')).join(' en ')}` : ' (geen e-mail of mobiel nummer bekend)'}` });
+    return n;
+  }
+
+  /** Een plek is vrijgekomen: wachtenden met een passende voorkeur een bericht sturen */
+  function afterFreedImpl(a) {
+    const s = getSettings(db);
+    if (!s.waitlist_enabled || !a || !a.date) return 0;
+    const n = now();
+    if (a.date < n.date) return 0;
+    const list = db.prepare(`${WL_SELECT} WHERE w.status = 'waiting' AND w.date_from <= ? AND w.date_to >= ? AND (w.staff_id IS NULL OR w.staff_id = ?) ORDER BY w.id`)
+      .all(a.date, a.date, a.staff_id);
+    let sent = 0;
+    for (const w of list) {
+      const [m] = wlMatches(w, { from: a.date, to: a.date, staffId: a.staff_id, win: { start: a.start_min, end: a.end_min } });
+      if (!m) continue;
+      // Dezelfde plek niet nog eens aanbieden
+      if (db.prepare('SELECT 1 FROM waitlist_offers WHERE waitlist_id = ? AND date = ? AND times = ?').get(w.id, m.date, m.times.join(','))) continue;
+      queueOffer(w, m);
+      sent++;
+    }
+    return sent;
+  }
+
+  const presentWl = (w, withMatches = false) => ({
+    id: w.id, status: w.date_to < now().date && w.status === 'waiting' ? 'expired' : w.status,
+    customer_id: w.customer_id, customer_name: `${w.first_name} ${w.last_name}`.trim(), email: w.email, phone: w.phone,
+    service_id: w.service_id, service_name: w.service_name, staff_id: w.staff_id, staff_name: w.staff_name,
+    date_from: w.date_from, date_to: w.date_to, days: w.days.split(',').map(Number), parts: w.parts.split(','),
+    channel: w.channel, notes: w.notes, source: w.source, created_at: w.created_at, created_by: w.created_by,
+    last_offer_at: w.last_offer_at, appointment_id: w.appointment_id, prefs: prefsText(w),
+    ...(withMatches ? { matches: w.status === 'waiting' ? wlMatches(w, { limitDays: 4 }) : [] } : {}),
+  });
+
+  function readWaitlist(b) {
+    const n = now();
+    const s = getSettings(db);
+    const svc = service(b.service_id);
+    if (!svc || !svc.active) throw bad('Kies een behandeling');
+    const staffId = int(b.staff_id);
+    if (staffId && !staffMember(staffId)?.active) throw bad('Onbekende medewerker');
+    const from = b.date_from || n.date;
+    const to = b.date_to;
+    if (!isValidDate(from) || !isValidDate(to)) throw bad('Kies een periode');
+    if (to < from) throw bad('De einddatum ligt voor de begindatum');
+    if (to < n.date) throw bad('Kies een periode in de toekomst');
+    const last = addDays(n.date, s.max_days_ahead);
+    if (from > last) throw bad(`Je kunt maximaal ${s.max_days_ahead} dagen vooruit op de wachtlijst`);
+    const days = [...new Set((Array.isArray(b.days) ? b.days : []).map(Number))].filter((d) => d >= 0 && d <= 6).sort();
+    if (!days.length) throw bad('Kies minstens één dag');
+    const parts = [...new Set(Array.isArray(b.parts) ? b.parts : [])].filter((p) => p in PARTS);
+    if (!parts.length) throw bad('Kies minstens één dagdeel');
+    const channel = CHANNELS.includes(b.channel) ? b.channel : 'email';
+    return { service_id: svc.id, staff_id: staffId, date_from: from < n.date ? n.date : from, date_to: to > last ? last : to, days: days.join(','), parts: parts.join(','), channel, notes: str(b.notes, 500) };
+  }
+
+  function insertWaitlist(customerId, v, source, actor) {
+    const token = randomToken();
+    const id = Number(db.prepare(
+      `INSERT INTO waitlist (customer_id, service_id, staff_id, date_from, date_to, days, parts, channel, notes, token, source, created_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(customerId, v.service_id, v.staff_id, v.date_from, v.date_to, v.days, v.parts, v.channel, v.notes, token, source, stamp(), actor).lastInsertRowid);
+    const w = db.prepare(`${WL_SELECT} WHERE w.id = ?`).get(id);
+    logEvent({ customer_id: customerId, kind: 'waitlist', actor: source === 'online' ? 'klant' : actor, source, text: `${source === 'online' ? 'Online op' : 'Op'} de wachtlijst gezet voor ${w.service_name}${w.staff_name ? ` bij ${w.staff_name}` : ''}: ${prefsText(w)}` });
+    return w;
+  }
+
+  // ---------- Publiek ----------
+  on('POST', 'waitlist', ({ b }) => {
+    if (!getSettings(db).waitlist_enabled) throw bad('De wachtlijst staat uit');
+    const first_name = str(b.first_name, 80);
+    const last_name = str(b.last_name, 80);
+    const email = str(b.email, 160).toLowerCase();
+    const phone = str(b.phone, 40);
+    if (!first_name) throw bad('Vul je voornaam in');
+    if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
+    if (phone.replace(/\D/g, '').length < 8) throw bad('Vul een geldig telefoonnummer in');
+    const v = readWaitlist(b);
+    if (v.channel !== 'email' && !intlPhone(phone)) throw bad('Vul een mobiel nummer in voor WhatsApp');
+    const w = tx(db, () => {
+      const customerId = findOrCreateCustomer({ first_name, last_name, email, phone });
+      const fc = findOrCreateCustomer.last;
+      if (fc.created) logEvent({ customer_id: customerId, kind: 'customer_created', text: 'Klant aangemaakt bij aanmelden voor de wachtlijst', actor: 'klant', source: 'online' });
+      const dup = db.prepare("SELECT id FROM waitlist WHERE customer_id = ? AND service_id = ? AND status = 'waiting' AND date_to >= ?").get(customerId, v.service_id, now().date);
+      if (dup) db.prepare("UPDATE waitlist SET status = 'removed' WHERE id = ?").run(dup.id); // nieuwe voorkeuren vervangen de oude
+      return insertWaitlist(customerId, v, 'online', '');
+    });
+    return created({ token: w.token, waitlist: presentWl(w), matches: wlMatches(w, { limitDays: 3 }) });
+  });
+
+  const wlByToken = (token) => {
+    const w = db.prepare(`${WL_SELECT} WHERE w.token = ?`).get(String(token));
+    if (!w) throw notFound('Aanmelding');
+    return w;
+  };
+  on('GET', 'waitlist/([^/]+)', ({ m }) => {
+    const w = wlByToken(decodeURIComponent(m[1]));
+    const p = presentWl(w);
+    return { waitlist: { ...p, email: undefined, phone: undefined, customer_name: undefined }, first_name: w.first_name, last_name: w.last_name, email: w.email, phone: w.phone, phone_salon: getSettings(db).phone };
+  });
+  on('POST', 'waitlist/([^/]+)/cancel', ({ m }) => {
+    const w = wlByToken(decodeURIComponent(m[1]));
+    if (w.status !== 'waiting') return { ok: true };
+    db.prepare("UPDATE waitlist SET status = 'removed' WHERE id = ?").run(w.id);
+    logEvent({ customer_id: w.customer_id, kind: 'waitlist', text: 'Online van de wachtlijst gehaald door de klant', actor: 'klant', source: 'online' });
+    return { ok: true };
+  });
+
+  // ---------- Salon ----------
+  admin('GET', 'waitlist', ({ q }) => {
+    const all = q.get('status') === 'all';
+    const rows = db.prepare(`${WL_SELECT} ${all ? '' : "WHERE w.status = 'waiting' AND w.date_to >= ?"} ORDER BY w.id ${all ? 'DESC LIMIT 200' : ''}`).all(...(all ? [] : [now().date]));
+    return rows.map((w) => presentWl(w, !all));
+  });
+
+  admin('POST', 'waitlist', ({ b, actor }) => {
+    const v = readWaitlist(b);
+    const w = tx(db, () => {
+      const customerId = customerFromBody(b, actor);
+      if (!customerId) throw bad('Kies een klant');
+      return insertWaitlist(customerId, v, 'salon', actor);
+    });
+    return created(presentWl(w, true));
+  });
+
+  admin('PUT', 'waitlist/(\\d+)', ({ b, m, actor }) => {
+    const w = db.prepare(`${WL_SELECT} WHERE w.id = ?`).get(Number(m[1]));
+    if (!w) throw notFound('Aanmelding');
+    if (!['waiting', 'removed', 'booked'].includes(b.status)) throw bad('Ongeldige status');
+    db.prepare('UPDATE waitlist SET status = ? WHERE id = ?').run(b.status, w.id);
+    const txt = { waiting: 'Weer op de wachtlijst gezet', removed: 'Van de wachtlijst gehaald', booked: 'Wachtlijst: afspraak gemaakt' }[b.status];
+    if (b.status !== w.status) logEvent({ customer_id: w.customer_id, kind: 'waitlist', text: txt, actor });
+    return presentWl(db.prepare(`${WL_SELECT} WHERE w.id = ?`).get(w.id), true);
+  });
+
+  /** Handmatig een plek aanbieden (de eerste passende dag, of de gekozen dag) */
+  admin('POST', 'waitlist/(\\d+)/offer', ({ b, m, actor }) => {
+    const w = db.prepare(`${WL_SELECT} WHERE w.id = ?`).get(Number(m[1]));
+    if (!w) throw notFound('Aanmelding');
+    const date = isValidDate(b.date) ? b.date : null;
+    const [match] = wlMatches(w, date ? { from: date, to: date } : { limitDays: 1 });
+    if (!match) throw bad('Er is nu geen vrije plek die past bij de voorkeuren');
+    const n = tx(db, () => queueOffer(w, match, actor));
+    if (!n) throw bad('Geen e-mailadres of mobiel nummer bekend voor deze klant');
+    return { ok: true, date: match.date, times: match.times };
+  });
+
+  admin('GET', 'messages', ({ q }) => {
+    const st = q.get('status');
+    const rows = db.prepare(
+      `SELECT m.*, trim(c.first_name || ' ' || c.last_name) AS customer_name FROM messages m LEFT JOIN customers c ON c.id = m.customer_id
+       ${st ? 'WHERE m.status = ?' : ''} ORDER BY m.id DESC LIMIT 200`
+    ).all(...(st ? [st] : []));
+    return rows;
+  });
+
+  /** Handmatig verstuurd (via WhatsApp of het eigen mailprogramma), of overslaan */
+  admin('POST', 'messages/(\\d+)/(sent|skip|retry)', ({ m, actor }) => {
+    const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(m[1]));
+    if (!msg) throw notFound('Bericht');
+    if (m[2] === 'retry') {
+      if (!channels[msg.channel]) throw bad('Automatisch versturen is niet ingesteld voor dit kanaal');
+      db.prepare("UPDATE messages SET status = 'pending', attempts = 0, error = '' WHERE id = ?").run(msg.id);
+    } else {
+      db.prepare('UPDATE messages SET status = ?, sent_at = ? WHERE id = ?').run(m[2] === 'sent' ? 'sent' : 'skipped', m[2] === 'sent' ? stamp() : null, msg.id);
+      if (m[2] === 'sent') logEvent({ customer_id: msg.customer_id, kind: 'waitlist', text: `Wachtlijstbericht verstuurd via ${msg.channel === 'email' ? 'e-mail' : 'WhatsApp'}`, actor });
+    }
+    return db.prepare('SELECT * FROM messages WHERE id = ?').get(msg.id);
+  });
+
+  // =====================================================================
   // Kassa: bonnen
   // =====================================================================
   function nextNumber(date) {
@@ -1181,7 +1573,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   function getSale(id) {
     const s = db.prepare(
-      `SELECT s.*, c.first_name, c.last_name, c.email, c.phone, o.number AS credit_of_number,
+      `SELECT s.*, c.first_name, c.last_name, c.email, c.phone, o.number AS credit_of_number, (SELECT name FROM staff WHERE id = s.tip_staff_id) AS tip_staff_name,
               (SELECT number FROM sales x WHERE x.credit_of = s.id) AS credited_by_number,
               (SELECT id FROM sales x WHERE x.credit_of = s.id) AS credited_by
        FROM sales s LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN sales o ON o.id = s.credit_of
@@ -1214,18 +1606,19 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (!isCents(discount_cents) || discount_cents < 0) throw bad('Ongeldige korting');
       const staff_id = int(l.staff_id);
       if (staff_id && !staffMember(staff_id)) throw bad('Onbekende medewerker');
+      const appointment_id = int(l.appointment_id);
       let unit = l.unit_price_cents === undefined ? null : Number(l.unit_price_cents);
       if (unit !== null && (!isCents(unit) || unit < 0)) throw bad('Ongeldige prijs');
 
       if (l.kind === 'service') {
         const s = service(l.ref_id);
         if (!s) throw bad('Onbekende behandeling');
-        return { kind: 'service', ref_id: s.id, description: s.name, qty, unit_price_cents: unit ?? s.price_cents, discount_cents, vat_rate: s.vat_rate, staff_id };
+        return { kind: 'service', ref_id: s.id, description: s.name, qty, unit_price_cents: unit ?? s.price_cents, discount_cents, vat_rate: s.vat_rate, staff_id, appointment_id };
       }
       if (l.kind === 'product') {
         const p = product(l.ref_id);
         if (!p) throw bad('Onbekend product');
-        return { kind: 'product', ref_id: p.id, description: p.size ? `${p.name} ${p.size}` : p.name, qty, unit_price_cents: unit ?? p.price_cents, discount_cents, vat_rate: p.vat_rate, staff_id };
+        return { kind: 'product', ref_id: p.id, description: p.size ? `${p.name} ${p.size}` : p.name, qty, unit_price_cents: unit ?? p.price_cents, discount_cents, vat_rate: p.vat_rate, staff_id, appointment_id };
       }
       if (l.kind === 'giftcard') {
         if (!unit || unit < 500) throw bad('Een cadeaubon is minimaal € 5');
@@ -1236,15 +1629,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         const description = str(l.description, 120);
         if (!description) throw bad('Omschrijving is verplicht');
         if (unit === null) throw bad('Prijs is verplicht');
-        return { kind: 'custom', ref_id: null, description, qty, unit_price_cents: unit, discount_cents, vat_rate: vatRate(l.vat_rate, 21), staff_id };
+        return { kind: 'custom', ref_id: null, description, qty, unit_price_cents: unit, discount_cents, vat_rate: vatRate(l.vat_rate, 21), staff_id, appointment_id };
       }
       throw bad('Onbekend soort regel');
     });
   }
 
   const insertLine = db.prepare(
-    `INSERT INTO sale_lines (sale_id, kind, ref_id, description, qty, unit_price_cents, discount_cents, alloc_discount_cents, total_cents, vat_rate, staff_id, giftcard_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO sale_lines (sale_id, kind, ref_id, description, qty, unit_price_cents, discount_cents, alloc_discount_cents, total_cents, vat_rate, staff_id, giftcard_id, appointment_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const insertPayment = db.prepare('INSERT INTO payments (sale_id, method, amount_cents, giftcard_id) VALUES (?, ?, ?, ?)');
   const insertMove = db.prepare('INSERT INTO stock_moves (product_id, delta, reason, sale_id, created_at) VALUES (?, ?, ?, ?, ?)');
@@ -1254,6 +1647,12 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const saleDiscount = Number(b.discount_cents || 0);
     if (!isCents(saleDiscount) || saleDiscount < 0) throw bad('Ongeldige korting');
     const calc = computeSale(lines, saleDiscount);
+    // Fooi: komt bovenop het totaal, telt niet als omzet en heeft geen btw
+    const tip = Number(b.tip_cents || 0);
+    if (!isCents(tip) || tip < 0) throw bad('Ongeldige fooi');
+    if (tip && calc.total_cents < 0) throw bad('Fooi kan niet op een terugbetaling');
+    const tipStaff = int(b.tip_staff_id);
+    if (tipStaff && !staffMember(tipStaff)) throw bad('Onbekende medewerker');
 
     const payIn = Array.isArray(b.payments) ? b.payments : [];
     for (const p of payIn) {
@@ -1262,22 +1661,32 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     }
     let settled;
     try {
-      settled = settle(calc.total_cents, payIn.map((p) => ({ method: p.method, amount_cents: Number(p.amount_cents), code: p.code })));
+      settled = settle(calc.total_cents + tip, payIn.map((p) => ({ method: p.method, amount_cents: Number(p.amount_cents), code: p.code })));
     } catch (e) {
       throw bad(e.message);
     }
 
     const customerId = int(b.customer_id);
     if (customerId && !db.prepare('SELECT id FROM customers WHERE id = ?').get(customerId)) throw notFound('Klant');
-    const apptId = int(b.appointment_id);
+    // Eén of meer afspraken op deze bon (bv. twee klanten die samen komen)
+    const apptIds = [...new Set([b.appointment_id, ...(Array.isArray(b.appointment_ids) ? b.appointment_ids : []), ...lines.map((l) => l.appointment_id)]
+      .map(int).filter(Boolean))];
+    if (apptIds.length > 20) throw bad('Te veel afspraken op één bon');
+    const apptId = apptIds[0] ?? null;
 
     const id = tx(db, () => {
       const ts = stamp();
       const date = ts.slice(0, 10);
-      if (apptId) {
-        const a = db.prepare('SELECT id, sale_id FROM appointments WHERE id = ?').get(apptId);
+      const appts = apptIds.map((aid) => {
+        const a = getAppt(aid);
         if (!a) throw notFound('Afspraak');
-        if (a.sale_id) throw bad('Deze afspraak is al afgerekend');
+        if (a.sale_id) throw bad(`De afspraak van ${a.customer_name || 'deze klant'} (${a.start}) is al afgerekend`);
+        return a;
+      });
+      // Regels van een andere klant krijgen diens voornaam erbij
+      for (const l of calc.lines) {
+        const a = l.appointment_id && appts.find((x) => x.id === l.appointment_id);
+        if (a && a.customer_id && a.customer_id !== customerId && apptIds.length > 1) l.description = `${l.description} (${a.customer_name.split(' ')[0]})`.slice(0, 120);
       }
       // Cadeaubonnen waarmee betaald wordt: saldo controleren
       const giftPays = settled.payments.filter((p) => p.method === 'giftcard').map((p) => {
@@ -1296,10 +1705,16 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       }
 
       const saleId = Number(db.prepare(
-        `INSERT INTO sales (number, date, created_at, customer_id, appointment_id, subtotal_cents, discount_cents, total_cents, change_cents)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(nextNumber(date), date, ts, customerId, apptId, calc.subtotal_cents, calc.discount_cents, calc.total_cents, settled.change_cents).lastInsertRowid);
-      logEvent({ customer_id: customerId, appointment_id: apptId, sale_id: saleId, kind: 'sale', text: `Verkoop met nummer ${db.prepare('SELECT number FROM sales WHERE id = ?').get(saleId).number} aangemaakt (${euroTxt(calc.total_cents)})`, actor });
+        `INSERT INTO sales (number, date, created_at, customer_id, appointment_id, subtotal_cents, discount_cents, total_cents, change_cents, tip_cents, tip_staff_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(nextNumber(date), date, ts, customerId, apptId, calc.subtotal_cents, calc.discount_cents, calc.total_cents, settled.change_cents, tip, tip ? tipStaff : null).lastInsertRowid);
+      const saleNo = db.prepare('SELECT number FROM sales WHERE id = ?').get(saleId).number;
+      logEvent({ customer_id: customerId, appointment_id: apptId, sale_id: saleId, kind: 'sale', text: `Verkoop met nummer ${saleNo} aangemaakt (${euroTxt(calc.total_cents)})${appts.length > 1 ? ` voor ${appts.length} afspraken` : ''}`, actor });
+      // Andere klanten op dezelfde bon: ook in hun geschiedenis
+      for (const cid of new Set(appts.map((a) => a.customer_id).filter((x) => x && x !== customerId))) {
+        const payer = customerId ? customerRow(customerId) : null;
+        logEvent({ customer_id: cid, sale_id: saleId, kind: 'sale', text: `Afgerekend op bon ${saleNo}${payer ? `, samen met ${payer.first_name} ${payer.last_name}`.trimEnd() : ''}`, actor });
+      }
 
       for (const l of calc.lines) {
         let giftId = null;
@@ -1309,7 +1724,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
           giftId = Number(db.prepare('INSERT INTO giftcards (code, initial_cents, balance_cents, created_at, sale_id) VALUES (?, ?, ?, ?, ?)')
             .run(code, l.total_cents, l.total_cents, ts, saleId).lastInsertRowid);
         }
-        insertLine.run(saleId, l.kind, l.ref_id, l.description, l.qty, l.unit_price_cents, l.discount_cents, l.alloc_discount_cents, l.total_cents, l.vat_rate, l.staff_id, giftId);
+        insertLine.run(saleId, l.kind, l.ref_id, l.description, l.qty, l.unit_price_cents, l.discount_cents, l.alloc_discount_cents, l.total_cents, l.vat_rate, l.staff_id, giftId, l.appointment_id ?? null);
         if (l.kind === 'product') {
           db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(l.qty, l.ref_id);
           insertMove.run(l.ref_id, -l.qty, 'Verkoop', saleId, ts);
@@ -1320,7 +1735,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         if (gp) db.prepare('UPDATE giftcards SET balance_cents = balance_cents - ? WHERE id = ?').run(p.amount_cents, gp.g.id);
         insertPayment.run(saleId, p.method, p.amount_cents, gp ? gp.g.id : null);
       }
-      if (apptId) db.prepare('UPDATE appointments SET sale_id = ? WHERE id = ?').run(saleId, apptId);
+      for (const a of appts) db.prepare('UPDATE appointments SET sale_id = ? WHERE id = ?').run(saleId, a.id);
       return saleId;
     });
     return created(getSale(id));
@@ -1363,12 +1778,12 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       const ts = stamp();
       const date = ts.slice(0, 10);
       const creditId = Number(db.prepare(
-        `INSERT INTO sales (number, date, created_at, customer_id, appointment_id, subtotal_cents, discount_cents, total_cents, change_cents, credit_of, reason)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?)`
-      ).run(nextNumber(date), date, ts, s.customer_id, -s.subtotal_cents, -s.discount_cents, -s.total_cents, s.id, reason).lastInsertRowid);
+        `INSERT INTO sales (number, date, created_at, customer_id, appointment_id, subtotal_cents, discount_cents, total_cents, change_cents, credit_of, reason, tip_cents, tip_staff_id)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?, ?, ?)`
+      ).run(nextNumber(date), date, ts, s.customer_id, -s.subtotal_cents, -s.discount_cents, -s.total_cents, s.id, reason, -(s.tip_cents || 0), s.tip_staff_id).lastInsertRowid);
       logEvent({ customer_id: s.customer_id, sale_id: creditId, kind: 'credit', text: `Creditbon ${db.prepare('SELECT number FROM sales WHERE id = ?').get(creditId).number} gemaakt voor bon ${s.number}: ${reason}`, actor });
       for (const l of s.lines) {
-        insertLine.run(creditId, l.kind, l.ref_id, l.description, -l.qty, l.unit_price_cents, -l.discount_cents, -l.alloc_discount_cents, -l.total_cents, l.vat_rate, l.staff_id, l.giftcard_id);
+        insertLine.run(creditId, l.kind, l.ref_id, l.description, -l.qty, l.unit_price_cents, -l.discount_cents, -l.alloc_discount_cents, -l.total_cents, l.vat_rate, l.staff_id, l.giftcard_id, l.appointment_id ?? null);
         if (l.kind === 'product') {
           db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(l.qty, l.ref_id);
           insertMove.run(l.ref_id, l.qty, 'Creditbon', creditId, ts);
@@ -1379,7 +1794,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         if (p.method === 'giftcard') db.prepare('UPDATE giftcards SET balance_cents = balance_cents + ? WHERE id = ?').run(p.amount_cents, p.giftcard_id);
         insertPayment.run(creditId, p.method, -p.amount_cents, p.giftcard_id);
       }
-      if (s.appointment_id) db.prepare('UPDATE appointments SET sale_id = NULL WHERE id = ? AND sale_id = ?').run(s.appointment_id, s.id);
+      db.prepare('UPDATE appointments SET sale_id = NULL WHERE sale_id = ?').run(s.id);
       return creditId;
     });
     return created(getSale(id));
@@ -1402,6 +1817,12 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       const k = l.staff_name || 'Geen medewerker';
       staff[k] = (staff[k] || 0) + l.total_cents;
     }
+    // Fooi: zit in de betalingen (kas en pin), maar is geen omzet
+    const tips = {};
+    for (const x of sales.filter((y) => y.tip_cents)) {
+      const k = (x.tip_staff_id && staffMember(x.tip_staff_id)?.name) || 'Hele salon';
+      tips[k] = (tips[k] || 0) + x.tip_cents;
+    }
     const settings = getSettings(db);
     const closing = db.prepare('SELECT * FROM closings WHERE date = ?').get(date);
     const float = closing ? closing.float_cents : settings.cash_float_cents;
@@ -1415,6 +1836,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       custom_cents: byKind('custom'),
       giftcards_sold_cents: byKind('giftcard'),
       discount_cents: sum(sales, (s) => s.discount_cents),
+      tips_cents: sum(sales, (s) => s.tip_cents || 0),
+      tips: Object.entries(tips).filter(([, cents]) => cents !== 0).map(([name, cents]) => ({ name, cents })),
+      received_cents: sum(sales, (s) => s.total_cents + (s.tip_cents || 0)),
       payments: methods,
       vat: vatBreakdown(lines),
       staff: Object.entries(staff).filter(([, cents]) => cents !== 0).map(([name, cents]) => ({ name, cents })).sort((a, b) => b.cents - a.cents),
@@ -1474,6 +1898,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       matchedPath = true;
       if (r.method !== method) continue;
       if (r.admin && !ctx.admin) return { status: 401, body: { error: 'Niet ingelogd' } };
+      reqBase = ctx.base || '';
       try {
         const out = r.fn({ q, b: body && typeof body === 'object' ? body : {}, m, actor: str(ctx.actor, 60) });
         return out instanceof Created ? { status: 201, body: out.body } : { status: 200, body: out };

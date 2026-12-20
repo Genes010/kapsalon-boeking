@@ -82,7 +82,7 @@ window.__demoSetHandler(async (path, q, init) => {
   else if (path === 'admin/login' || path === 'admin/logout') r = { status: 200, body: { ok: true } };
   else {
     try {
-      r = api.handle(method, path, q, body, { admin: true, actor: (() => { try { return decodeURIComponent(init.headers?.['X-Actor'] || ''); } catch { return ''; } })() });
+      r = api.handle(method, path, q, body, { admin: true, base: new URL('..', import.meta.url).href, actor: (() => { try { return decodeURIComponent(init.headers?.['X-Actor'] || ''); } catch { return ''; } })() });
     } catch (e) {
       console.error(e);
       r = { status: 500, body: { error: 'Er ging iets mis in de demo' } };

@@ -24,6 +24,7 @@
       <li data-step="4">4. Gegevens</li>
     </ol>
 
+    <div id="welcome"></div>
     <section class="card" data-panel="1">
       <h2>Kies een behandeling</h2>
       <div id="services"></div>
@@ -45,6 +46,7 @@
             <button class="iconbtn" id="next-month" aria-label="Volgende maand">›</button>
           </div>
           <div class="cal" id="cal"></div>
+          <div id="wl-cta"></div>
         </div>
         <div>
           <div id="day-label" class="empty">Kies eerst een dag in de kalender.</div>
@@ -81,6 +83,51 @@
       <div class="summary" id="done-summary"></div>
       <p>Bewaar deze link om je afspraak later te bekijken of te annuleren:<br><a id="manage-link"></a></p>
       <button class="btn ghost" onclick="location.reload()">Nog een afspraak maken</button>
+    </section>
+
+    <section class="card hidden" data-panel="6">
+      <h2>Op de wachtlijst</h2>
+      <p class="lead">Geen geschikte tijd? Geef aan wanneer je kunt. Komt er een plek vrij die past, dan krijg je meteen bericht met een link om te boeken. Wie het eerst boekt, krijgt de plek.</p>
+      <div class="split">
+        <form id="wl-form" novalidate>
+          <div class="row2">
+            <label><span>Vanaf</span><input type="date" name="date_from" required></label>
+            <label><span>Tot en met</span><input type="date" name="date_to" required></label>
+          </div>
+          <label><span>Welke dagen kun je?</span></label>
+          <div class="check-row" id="wl-days"></div>
+          <label><span>Hoe laat?</span></label>
+          <div class="check-row" id="wl-parts"></div>
+          <div class="row2">
+            <label><span>Voornaam *</span><input name="first_name" autocomplete="given-name" required></label>
+            <label><span>Achternaam</span><input name="last_name" autocomplete="family-name"></label>
+          </div>
+          <label><span>E-mailadres *</span><input name="email" type="email" autocomplete="email" required></label>
+          <label><span>Mobiel nummer *</span><input name="phone" type="tel" autocomplete="tel" required></label>
+          <label><span>Bericht ontvangen via</span></label>
+          <div class="check-row">
+            <label class="check"><input type="radio" name="channel" value="email" checked> E-mail</label>
+            <label class="check"><input type="radio" name="channel" value="whatsapp"> WhatsApp</label>
+            <label class="check"><input type="radio" name="channel" value="both"> Allebei</label>
+          </div>
+          <label><span>Opmerking (optioneel)</span><input name="notes" placeholder="Bijvoorbeeld: kan ook op korte termijn"></label>
+          <div id="wl-msg"></div>
+          <div class="actions">
+            <button type="button" class="btn ghost" id="wl-back">Terug</button>
+            <button type="submit" class="btn" id="wl-submit">Zet me op de wachtlijst</button>
+          </div>
+        </form>
+        <div class="summary" id="wl-summary"></div>
+      </div>
+    </section>
+
+    <section class="card hidden" data-panel="7">
+      <div class="success-icon">✓</div>
+      <h2>Je staat op de wachtlijst</h2>
+      <div class="summary" id="wl-done-summary"></div>
+      <div id="wl-done-matches"></div>
+      <p>Met deze link kun je je aanmelding bekijken of je afmelden:<br><a id="wl-link"></a></p>
+      <button class="btn ghost" onclick="location.href = location.pathname">Terug naar boeken</button>
     </section>
 
     <footer class="site" id="footer"></footer>

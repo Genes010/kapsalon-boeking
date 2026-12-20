@@ -60,10 +60,19 @@ export function seedDemo(db) {
     const appt = db.prepare('SELECT customer_id FROM appointments WHERE id = ?').get(p.id);
     const total = lines.reduce((s, l) => s + (l.kind === 'service' ? p.svc.price_cents : products.find((x) => x.id === l.ref_id).price_cents), 0);
     const method = rand(3) ? 'pin' : 'cash';
-    const amount = method === 'cash' ? Math.ceil(total / 500) * 500 : total;
+    const tip = rand(5) ? 0 : 200 + 100 * rand(4); // soms fooi
+    const amount = method === 'cash' ? Math.ceil((total + tip) / 500) * 500 : total + tip;
     api.handle('POST', 'admin/sales', new URLSearchParams(), {
-      appointment_id: p.id, customer_id: appt.customer_id, lines,
+      appointment_id: p.id, customer_id: appt.customer_id, lines, tip_cents: tip, tip_staff_id: tip ? p.st.id : null,
       payments: [{ method, amount_cents: amount }], allow_negative_stock: true,
     }, { admin: true });
   }
+
+  // Wachtlijst en vaste tussenperiode als voorbeeld
+  stampNow = `${now.date} 08:00:00`;
+  db.prepare('UPDATE customers SET rebook_weeks = 6 WHERE id = 1').run();
+  api.handle('POST', 'admin/waitlist', new URLSearchParams(), {
+    customer_id: 3, service_id: services[2].id, staff_id: null, date_from: now.date, date_to: addDays(now.date, 21),
+    days: [4, 6], parts: ['morning'], channel: 'whatsapp', notes: 'Liefst op zaterdagochtend',
+  }, { admin: true, actor: 'Sanne' });
 }

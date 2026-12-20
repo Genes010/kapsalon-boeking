@@ -55,6 +55,7 @@
           <button data-mode="day" class="on">Dag</button>
           <button data-mode="week">Week</button>
         </div>
+        <button class="btn small ghost" id="wl-btn" title="Klanten die wachten op een plek">Wachtlijst</button>
         <button class="btn small" id="new-appt">+ Afspraak</button>
       </div>
       <div class="calendar" id="calendar"></div>
@@ -202,6 +203,13 @@
           <label><span>Tekst onderaan de bon</span><input name="receipt_footer"></label>
           <label><span>WhatsApp-herinnering</span><textarea name="whatsapp_template" rows="3"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Tekst die klaarstaat als je op <em>WhatsApp</em> klikt bij een afspraak. Je kunt gebruiken: {voornaam} {naam} {datum} {tijd} {behandeling} {medewerker} {salon}. Je verstuurt het bericht zelf in WhatsApp.</p>
+          <h2 style="margin-top:1.5rem">Wachtlijst</h2>
+          <label class="radio"><input type="checkbox" name="waitlist_enabled"> Klanten kunnen zich online op de wachtlijst zetten als er geen geschikte tijd is</label>
+          <label class="radio"><input type="checkbox" name="waitlist_auto"> Automatisch een bericht sturen als er een passende plek vrijkomt</label>
+          <p class="meta-line" id="wl-channels"></p>
+          <label><span>Onderwerp (e-mail)</span><input name="waitlist_subject"></label>
+          <label><span>Bericht bij een vrije plek</span><textarea name="waitlist_template" rows="3"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Je kunt gebruiken: {voornaam} {naam} {behandeling} {datum} {tijden} {medewerker} {salon} {link}. Met {link} komt de klant direct bij het boeken van die dag. Iedereen op de wachtlijst bij wie de plek past krijgt bericht; wie het eerst boekt, heeft de plek.</p>
           <h2 style="margin-top:1.5rem">Openingstijden</h2>
           <div id="hours"></div>
           <h2 style="margin-top:1.5rem">Online boeken</h2>
@@ -232,6 +240,8 @@
   <script src="producten.js"></script>
   <script src="rooster.js"></script>
   <script src="klant.js"></script>
+  <script src="herhalen.js"></script>
+  <script src="wachtlijst.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>
   <script src="admin.js"></script>
 </body>

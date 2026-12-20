@@ -12,10 +12,10 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Naam van wie iets doet (kop X-Actor), veilig gedecodeerd */
 const safeDecode = (v) => { try { return decodeURIComponent(v || ""); } catch { return ""; } };
 
-export function createApp(db, { password, secret, now = () => nowLocal(), stamp = () => localStamp() } = {}) {
+export function createApp(db, { password, secret, now = () => nowLocal(), stamp = () => localStamp(), channels = {} } = {}) {
   const app = express();
   const auth = createAuth({ password, secret });
-  const api = createApi(db, { now, stamp });
+  const api = createApi(db, { now, stamp, channels });
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -38,7 +38,8 @@ export function createApp(db, { password, secret, now = () => nowLocal(), stamp 
   app.use('/api', (req, res) => {
     const url = new URL(req.originalUrl, 'http://x');
     const p = url.pathname.replace(/^\/api\//, '');
-    const r = api.handle(req.method, p, url.searchParams, req.body, { admin: auth.isLoggedIn(req), actor: safeDecode(req.get('x-actor')) });
+    const base = process.env.PUBLIC_URL ? process.env.PUBLIC_URL.replace(/\/?$/, '/') : `${req.protocol}://${req.get('host')}/`;
+    const r = api.handle(req.method, p, url.searchParams, req.body, { admin: auth.isLoggedIn(req), actor: safeDecode(req.get('x-actor')), base });
     res.status(r.status).json(r.body);
   });
 

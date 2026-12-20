@@ -12,7 +12,7 @@
   <header class="site-header"><div class="wrap"><h1 id="salon-name">Je afspraak</h1><button class="theme-toggle" data-theme-toggle></button></div></header>
   <main class="wrap" style="padding-top:1.5rem">
     <section class="card" id="box"><div class="empty">Laden…</div></section>
-    <p><a href="./">Nieuwe afspraak maken</a></p>
+    <p><a href="./">Nieuwe afspraak maken</a> · <a href="./" id="again-link">Dezelfde behandeling opnieuw boeken</a></p>
   </main>
   <script src="common.js"></script>
   <script>
@@ -21,6 +21,7 @@
       const [info, r] = await Promise.all([api('/api/info'), api(`/api/bookings/${encodeURIComponent(token)}`)]);
       $('#salon-name').textContent = info.salon_name;
       const a = r.appointment;
+      try { localStorage.setItem('kapsalon-mijn-afspraak', token); } catch { /* privé-modus */ }
       const cancelled = a.status === 'cancelled';
       $('#box').innerHTML = `
         <h2>${cancelled ? 'Deze afspraak is geannuleerd' : `Hoi ${esc(a.customer_name.split(' ')[0])}, je afspraak`}</h2>

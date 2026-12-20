@@ -216,6 +216,56 @@ CREATE TABLE IF NOT EXISTS color_recipes (
 );
 CREATE INDEX IF NOT EXISTS idx_recipes_customer ON color_recipes(customer_id);
 
+-- Wachtlijst: klanten die online (of via de salon) wachten op een plek, met voorkeuren
+CREATE TABLE IF NOT EXISTS waitlist (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id    INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  service_id     INTEGER NOT NULL REFERENCES services(id),
+  staff_id       INTEGER REFERENCES staff(id),       -- leeg = geen voorkeur
+  date_from      TEXT NOT NULL,
+  date_to        TEXT NOT NULL,
+  days           TEXT NOT NULL DEFAULT '0,1,2,3,4,5,6', -- weekdagen (0 = zondag)
+  parts          TEXT NOT NULL DEFAULT 'morning,afternoon,evening',
+  channel        TEXT NOT NULL DEFAULT 'email',      -- email | whatsapp | both
+  notes          TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL DEFAULT 'waiting',    -- waiting | booked | removed
+  token          TEXT NOT NULL UNIQUE,
+  source         TEXT NOT NULL DEFAULT 'online',
+  created_at     TEXT NOT NULL,
+  created_by     TEXT NOT NULL DEFAULT '',
+  last_offer_at  TEXT,
+  appointment_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_waitlist_status ON waitlist(status, date_to);
+
+-- Aangeboden plekken (zodat dezelfde plek niet twee keer wordt aangeboden)
+CREATE TABLE IF NOT EXISTS waitlist_offers (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  waitlist_id INTEGER NOT NULL REFERENCES waitlist(id) ON DELETE CASCADE,
+  date        TEXT NOT NULL,
+  times       TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_offers_wl ON waitlist_offers(waitlist_id, date);
+
+-- Berichten naar klanten (mail of WhatsApp). De server verstuurt 'pending'; 'manual' verstuurt de salon zelf.
+CREATE TABLE IF NOT EXISTS messages (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE,
+  waitlist_id INTEGER,
+  kind        TEXT NOT NULL DEFAULT 'waitlist',
+  channel     TEXT NOT NULL,                 -- email | whatsapp
+  to_addr     TEXT NOT NULL,
+  subject     TEXT NOT NULL DEFAULT '',
+  body        TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'pending', -- pending | sent | failed | manual | skipped
+  error       TEXT NOT NULL DEFAULT '',
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  sent_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_messages_status ON messages(status);
+
 CREATE TABLE IF NOT EXISTS closings (
   id                  INTEGER PRIMARY KEY AUTOINCREMENT,
   date                TEXT NOT NULL UNIQUE,
@@ -252,6 +302,13 @@ export function migrate(db) {
   for (const c of ['address', 'postcode', 'city', 'birthday', 'photo']) addColumn(db, 'customers', c, "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'appointments', 'created_by', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'imports', 'kind', "TEXT NOT NULL DEFAULT 'products'");
+  // Fooi (geen omzet, geen btw) en samen afrekenen
+  addColumn(db, 'sales', 'tip_cents', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'sales', 'tip_staff_id', 'INTEGER');
+  addColumn(db, 'sale_lines', 'appointment_id', 'INTEGER');
+  // Terugkerende afspraken
+  addColumn(db, 'appointments', 'series_id', 'INTEGER');
+  addColumn(db, 'customers', 'rebook_weeks', 'INTEGER');
   seedIfEmpty(db);
   backfillCustomerHistory(db);
 }

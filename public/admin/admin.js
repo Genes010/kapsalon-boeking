@@ -66,6 +66,7 @@ function bindApp() {
     if (e.key === 'ArrowRight') step(1);
     if (e.key === 't') $('#today').click();
   });
+  $('#wl-btn').onclick = () => openWaitlist('list');
   $('#add-service').onclick = () => openService({});
   $('#add-staff').onclick = () => openStaff({});
   $('#settings-form').onsubmit = saveSettings;
@@ -154,6 +155,7 @@ async function loadCalendar(quiet) {
     const r = await api(`/api/admin/calendar?from=${from}&days=${days}`);
     S.appts = r.appointments;
     S.roster = r.roster || {};
+    updateWlBadge(r.waitlist);
     renderCalendar(from, days);
   } catch (e) {
     if (e.status === 401) return location.reload();
@@ -290,7 +292,7 @@ function renderCalendar(from, days) {
         style="top:${top}px;height:${height}px;left:calc(${lane * w}% + 2px);width:calc(${w}% - 4px);background:${color}22;border-left-color:${color}">
         ${short
           ? `<div class="n"><span class="t">${a.start}</span> ${ns ? '<span class="badge ns">no-show</span> ' : ''}${esc(a.customer_name || a.notes || 'Geblokkeerd')}</div>`
-          : `<div class="t">${a.start}–${a.end}${ns ? '<span class="badge ns">no-show</span>' : ''}${a.source === 'online' ? '<span class="badge">online</span>' : ''}${a.sale_id ? '<span class="badge paid">✓ betaald</span>' : ''}</div>
+          : `<div class="t">${a.start}–${a.end}${ns ? '<span class="badge ns">no-show</span>' : ''}${a.series_id ? '<span class="badge" title="Reeks">🔁</span>' : ''}${a.source === 'online' ? '<span class="badge">online</span>' : ''}${a.sale_id ? '<span class="badge paid">✓ betaald</span>' : ''}</div>
              <div class="n">${esc(a.customer_name || 'Geblokkeerd')}</div>
              <div class="s">${esc(a.service_name || a.notes || '')}${S.mode === 'week' && !S.staffFilter ? ` · ${esc(a.staff_name)}` : ''}</div>`}
       </div>`;
@@ -412,10 +414,10 @@ function openAppt(a) {
   const services = S.boot.services.filter((s) => s.active || s.id === a.service_id);
   const staff = S.boot.staff.filter((s) => s.active || s.id === a.staff_id);
   const dur = a.end_min ? a.end_min - a.start_min : (services[0]?.duration_min || 30);
-  const svcId = a.id ? a.service_id : null;
+  const svcId = a.id || a.service_id ? a.service_id : null;
   const cust = a.customer_id ? { id: a.customer_id, name: a.customer_name, phone: a.phone, email: a.email } : null;
 
-  openModal(isNew ? 'Nieuwe afspraak' : 'Afspraak', `
+  openModal(isNew ? (a.from_waitlist ? 'Afspraak van de wachtlijst' : 'Nieuwe afspraak') : 'Afspraak', `
     <form id="appt-form" autocomplete="off">
       <div class="cust-box" id="cust-box"></div>
       <label><span>Behandeling</span>
@@ -439,14 +441,17 @@ function openAppt(a) {
         ${isNew || a.sale_id ? '<span></span>' : '<button type="button" class="btn ghost" id="appt-cancel" style="color:var(--err);border-color:var(--err)">Afspraak annuleren</button>'}
         <button class="btn">Opslaan</button>
       </div>
-      ${!isNew && !a.sale_id && a.status !== 'no_show' ? '<button type="button" class="btn" id="appt-checkout" style="width:100%;margin-top:.75rem">Afrekenen</button>' : ''}
+      ${!isNew && !a.sale_id ? `<button type="button" class="btn ${a.status === 'no_show' ? 'ghost' : ''}" id="appt-checkout" style="width:100%;margin-top:.75rem">${a.status === 'no_show' ? 'No-show afrekenen (bv. kosten)' : 'Afrekenen'}</button>` : ''}
       ${!isNew && a.customer_id ? `<div class="appt-extra">
         ${a.status === 'no_show'
           ? '<div class="msg err" style="flex:1;margin:0">No-show: de klant is niet gekomen. <button type="button" class="linkish" id="appt-ns-undo">Ongedaan maken</button></div>'
-          : !a.sale_id && apptStarted(a) ? '<button type="button" class="btn ghost small" id="appt-ns">🚫 No-show</button>' : ''}
+          : apptStarted(a) ? '<button type="button" class="btn ghost small" id="appt-ns">🚫 No-show</button>' : ''}
         ${waNumber(a.phone) ? '<button type="button" class="btn ghost small wa-btn" id="appt-wa">💬 WhatsApp</button>' : ''}
         <button type="button" class="btn ghost small" id="appt-cust">👤 Klantpagina</button>
-      </div>` : ''}
+        ${a.status !== 'cancelled' && a.service_id ? `${a.rebook_weeks ? `<button type="button" class="btn ghost small" id="appt-next" title="Zelfde tijd, medewerker en behandeling">📅 Volgende over ${weeksTxt(a.rebook_weeks)}</button>` : ''}
+          <button type="button" class="btn ghost small" id="appt-repeat">🔁 Herhalen…</button>` : ''}
+      </div>
+      ${a.series_id ? `<div class="meta-line">🔁 Onderdeel van een reeks${!a.sale_id && a.status === 'booked' ? ' · <button type="button" class="linkish" id="appt-cancel-following">deze en alle volgende annuleren</button>' : ''}</div>` : ''}` : ''}
       ${a.sale_id ? `<div class="msg ok" style="margin-top:.75rem">Afgerekend · <button type="button" class="linkish" id="appt-sale">bon ${esc(a.sale_number)}</button></div>` : ''}
       ${!isNew ? `<div class="meta-line">${a.source === 'online' ? 'Online geboekt door de klant' : `Ingepland door ${a.created_by ? esc(a.created_by) : 'de salon'}`} op ${esc(dmyTime(a.created_at))}</div>` : ''}
     </form>`);
@@ -516,6 +521,7 @@ function openAppt(a) {
       duration_min: Number(f.duration_min.value),
       notes: f.notes.value,
     };
+    if (a.waitlist_id) body.waitlist_id = a.waitlist_id;
     if (customer) body.customer_id = customer.id;
     else if (newCustomer) {
       body.customer = {
@@ -550,11 +556,22 @@ function openAppt(a) {
       afterApptChange();
     } catch (err) { $('#appt-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
-  $('#appt-ns')?.addEventListener('click', () => confirm(`${a.customer_name} is niet gekomen? De afspraak blijft in de agenda staan als no-show.`) && setNoShow(true));
+  $('#appt-ns')?.addEventListener('click', () => confirm(`${a.customer_name} is niet gekomen? De afspraak blijft in de agenda staan als no-show.${a.sale_id ? `\n\nLet op: deze afspraak is al afgerekend (bon ${a.sale_number}). De bon blijft staan; maak zo nodig een creditbon.` : ''}`) && setNoShow(true));
   $('#appt-ns-undo')?.addEventListener('click', () => setNoShow(false));
   $('#appt-wa')?.addEventListener('click', () => openWhatsApp(a.customer_id, a.phone, reminderText(a, (a.customer_name || '').split(' ')[0]), `afspraakherinnering ${dmyDate(a.date)} ${a.start}`, a.id));
   $('#appt-cust')?.addEventListener('click', () => { closeModal(); showCustomer(a.customer_id); });
   $('#appt-sale')?.addEventListener('click', () => openSale(a.sale_id));
+  $('#appt-next')?.addEventListener('click', () => quickNextAppt(a, a.rebook_weeks));
+  $('#appt-repeat')?.addEventListener('click', () => openRepeat(a));
+  $('#appt-cancel-following')?.addEventListener('click', async () => {
+    if (!confirm('Deze afspraak en alle volgende afspraken van deze reeks annuleren?')) return;
+    try {
+      const r = await api(`/api/admin/appointments/${a.id}?following=1`, { method: 'DELETE' });
+      closeModal();
+      toast(`${r.cancelled} ${r.cancelled === 1 ? 'afspraak' : 'afspraken'} geannuleerd`);
+      refreshAfterAppt(a.customer_id);
+    } catch (err) { $('#appt-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  });
 
   $('#appt-cancel')?.addEventListener('click', async () => {
     if (!confirm('Deze afspraak annuleren?')) return;
@@ -705,6 +722,12 @@ function renderSettings() {
   const f = $('#settings-form');
   for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead', 'kvk_number', 'vat_number', 'receipt_footer', 'whatsapp_template']) f[k].value = s[k] ?? '';
   f.cash_float.value = ((s.cash_float_cents || 0) / 100).toFixed(2).replace('.', ',');
+  f.waitlist_enabled.checked = !!s.waitlist_enabled;
+  f.waitlist_auto.checked = !!s.waitlist_auto;
+  f.waitlist_subject.value = s.waitlist_subject || '';
+  f.waitlist_template.value = s.waitlist_template || '';
+  const ch = S.boot.channels || {};
+  $('#wl-channels').innerHTML = `Automatisch versturen kan via e-mail: <strong>${ch.email ? 'ingesteld' : 'niet ingesteld'}</strong>, WhatsApp: <strong>${ch.whatsapp ? 'ingesteld' : 'niet ingesteld'}</strong>. ${ch.email && ch.whatsapp ? '' : 'Wat niet ingesteld is, zet de site klaar onder Agenda → Wachtlijst → Berichten, en verstuur je daar met één klik zelf.'}`;
   f.slot_step_min.value = String(s.slot_step_min);
   $('#hours').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => {
     const h = s.opening_hours[d];
@@ -737,6 +760,7 @@ async function saveSettings(e) {
         slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value),
         max_days_ahead: Number(f.max_days_ahead.value), opening_hours,
         kvk_number: f.kvk_number.value, vat_number: f.vat_number.value, receipt_footer: f.receipt_footer.value, whatsapp_template: f.whatsapp_template.value,
+        waitlist_enabled: f.waitlist_enabled.checked, waitlist_auto: f.waitlist_auto.checked, waitlist_subject: f.waitlist_subject.value, waitlist_template: f.waitlist_template.value,
         cash_float_cents: parseEuro(f.cash_float.value) || 0,
       },
     });

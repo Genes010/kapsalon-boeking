@@ -1,5 +1,8 @@
 // Boekingsflow voor klanten: behandeling → medewerker → datum/tijd → gegevens
-const state = { info: null, step: 1, service: null, staffId: null, month: null, available: new Set(), date: null, time: null };
+const state = { info: null, step: 1, service: null, staffId: null, month: null, available: new Set(), date: null, time: null, wlToken: null, me: null };
+// Op dit apparaat onthouden: de link van de laatste afspraak (alleen in deze browser)
+const ME_KEY = 'kapsalon-mijn-afspraak';
+const PARTS = [['morning', 'Ochtend', 'tot 12:00'], ['afternoon', 'Middag', '12:00–17:00'], ['evening', 'Avond', 'vanaf 17:00']];
 
 async function init() {
   state.info = await api('/api/info');
@@ -13,6 +16,87 @@ async function init() {
   renderStaff();
   bindNav();
   show(1);
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('wl')) await openFromWaitlist(qs.get('wl'), qs.get('date'));
+  else await loadMe();
+}
+
+/** Terugkerende klant: laatste behandeling tonen om die opnieuw te kiezen */
+async function loadMe() {
+  let token = null;
+  try { token = localStorage.getItem(ME_KEY); } catch { /* privé-modus */ }
+  if (!token) return;
+  let me;
+  try { me = await api(`/api/bookings/${encodeURIComponent(token)}/last`); } catch (e) {
+    if (e.status === 404) localStorage.removeItem(ME_KEY);
+    return;
+  }
+  state.me = me;
+  prefill($('#details'), me);
+  const last = me.last;
+  const svc = last && state.info.services.find((s) => s.id === last.service_id);
+  $('#welcome').innerHTML = `<div class="card welcome">
+    <div class="grow"><h2 style="margin:0 0 .3rem">Welkom terug, ${esc(me.first_name)}!</h2>
+      ${svc ? `<div>${last.date <= state.info.today ? 'Vorige keer' : 'Laatst geboekt'}: <strong>${esc(svc.name)}</strong>${last.staff_name ? ` bij ${esc(last.staff_name)}` : ''} <span class="muted">(${longDate(last.date)})</span></div>` : ''}
+      ${me.upcoming ? `<div class="muted">Je volgende afspraak: ${longDate(me.upcoming.date)} om ${me.upcoming.start}${me.upcoming.service_name ? ` (${esc(me.upcoming.service_name)})` : ''}</div>` : ''}
+    </div>
+    <div class="welcome-acts">
+      ${svc ? '<button class="btn" id="again">Dezelfde behandeling boeken</button>' : ''}
+      <button class="linkish" id="forget">Niet ${esc(me.first_name)}? Vergeet mij</button>
+    </div></div>`;
+  if (svc) {
+    const tile = $(`[data-service="${svc.id}"]`);
+    tile?.querySelector('.title')?.insertAdjacentHTML('beforeend', ` <span class="tag-last">${last.date <= state.info.today ? 'vorige keer' : 'laatst geboekt'}</span>`);
+    $('#again').onclick = () => {
+      state.service = svc;
+      $$('[data-service]').forEach((x) => x.classList.toggle('selected', Number(x.dataset.service) === svc.id));
+      const st = last.staff_id && state.info.staff.find((s) => s.id === last.staff_id);
+      state.staffId = st ? st.id : null;
+      $$('[data-staff]').forEach((x) => x.classList.toggle('selected', (x.dataset.staff ? Number(x.dataset.staff) : null) === state.staffId));
+      state.date = null;
+      state.time = null;
+      show(3);
+      loadMonth();
+    };
+  }
+  $('#forget').onclick = () => {
+    localStorage.removeItem(ME_KEY);
+    state.me = null;
+    $('#welcome').innerHTML = '';
+    $$('.tag-last').forEach((t) => t.remove());
+    for (const k of ['first_name', 'last_name', 'email', 'phone']) { $('#details')[k].value = ''; $('#wl-form')[k].value = ''; }
+  };
+}
+
+function prefill(form, p) {
+  for (const k of ['first_name', 'last_name', 'email', 'phone']) {
+    const v = p[k] && typeof p[k] === 'object' ? p[k].value : p[k];
+    if (v && !form[k].value) form[k].value = v;
+  }
+}
+
+/** Link uit een wachtlijstbericht: meteen naar de vrijgekomen dag */
+async function openFromWaitlist(token, date) {
+  let r;
+  try { r = await api(`/api/waitlist/${encodeURIComponent(token)}`); } catch {
+    $('#welcome').innerHTML = '<div class="msg err">Deze wachtlijstlink is niet (meer) geldig. Kies hieronder zelf een tijd.</div>';
+    return;
+  }
+  const w = r.waitlist;
+  const svc = state.info.services.find((s) => s.id === w.service_id);
+  prefill($('#details'), r);
+  prefill($('#wl-form'), r);
+  if (!svc) return;
+  state.service = svc;
+  state.staffId = w.staff_id && state.info.staff.some((s) => s.id === w.staff_id) ? w.staff_id : null;
+  if (w.status === 'waiting') state.wlToken = token;
+  $('#welcome').innerHTML = w.status === 'waiting'
+    ? `<div class="msg ok">Hoi ${esc(r.first_name)}, er is een plek vrijgekomen voor <strong>${esc(svc.name)}</strong>. Kies hieronder een tijd. Is hij al weg? Dan blijf je gewoon op de wachtlijst.</div>`
+    : `<div class="msg info">${w.status === 'booked' ? 'Je hebt al een afspraak gemaakt via de wachtlijst.' : 'Je staat niet meer op de wachtlijst.'} Je kunt hieronder wel een andere tijd kiezen.</div>`;
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) state.month = date.slice(0, 7);
+  show(3);
+  await loadMonth();
+  if (date && state.available.has(date)) selectDate(date);
 }
 
 function show(step) {
@@ -23,7 +107,7 @@ function show(step) {
     li.classList.toggle('active', n === step);
     li.classList.toggle('done', n < step && step <= 4);
   });
-  $('#steps').classList.toggle('hidden', step === 5);
+  $('#steps').classList.toggle('hidden', step >= 5);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -38,6 +122,8 @@ function bindNav() {
   $('#prev-month').addEventListener('click', () => shiftMonth(-1));
   $('#next-month').addEventListener('click', () => shiftMonth(1));
   $('#details').addEventListener('submit', submit);
+  $('#wl-form').addEventListener('submit', submitWaitlist);
+  $('#wl-back').addEventListener('click', () => show(3));
 }
 
 function renderServices() {
@@ -109,8 +195,80 @@ async function loadMonth() {
     state.available = new Set();
   }
   renderCalendar();
+  renderWaitlistCta();
   // Automatisch de eerste vrije dag kiezen als er nog niets gekozen is
   if (!state.date && state.available.size) selectDate([...state.available].sort()[0]);
+}
+
+function renderWaitlistCta() {
+  const box = $('#wl-cta');
+  if (!state.info.waitlist_enabled || !state.service) return (box.innerHTML = '');
+  const none = !state.available.size;
+  box.innerHTML = `<div class="wl-cta ${none ? 'strong' : ''}">
+    <div>${none ? 'In deze maand is er geen plek meer vrij.' : 'Geen tijd die je uitkomt?'} Zet je op de wachtlijst: komt er iets vrij dat past, dan krijg je bericht.</div>
+    <button class="btn ${none ? '' : 'ghost'} small" id="wl-open">Op de wachtlijst</button></div>`;
+  $('#wl-open').onclick = openWaitlistForm;
+}
+
+function openWaitlistForm() {
+  const f = $('#wl-form');
+  const today = state.info.today;
+  const max = addDaysISO(today, state.info.max_days_ahead);
+  f.date_from.min = f.date_to.min = today;
+  f.date_from.max = f.date_to.max = max;
+  if (!f.date_from.value) f.date_from.value = state.date || today;
+  if (!f.date_to.value) { const to = addDaysISO(f.date_from.value, 28); f.date_to.value = to > max ? max : to; }
+  // Dagen waarop de gekozen medewerker (of de salon) werkt staan aan
+  const staff = state.staffId ? state.info.staff.filter((s) => s.id === state.staffId) : state.info.staff;
+  const work = new Set(staff.flatMap((s) => String(s.work_days).split(',').filter(Boolean).map(Number)));
+  if (!$('#wl-days').children.length) {
+    $('#wl-days').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="check ${work.has(d) ? '' : 'off'}"><input type="checkbox" name="days" value="${d}" ${work.has(d) ? 'checked' : ''}> ${DAYS_SHORT[d]}</label>`).join('');
+    $('#wl-parts').innerHTML = PARTS.map(([k, l, t]) => `<label class="check"><input type="checkbox" name="parts" value="${k}" checked> ${l} <small>${t}</small></label>`).join('');
+  }
+  prefill(f, $('#details'));
+  if (state.me) prefill(f, state.me);
+  const staffName = state.staffId ? state.info.staff.find((s) => s.id === state.staffId).name : 'Geen voorkeur';
+  $('#wl-summary').innerHTML = `<dl><dt>Behandeling</dt><dd>${esc(state.service.name)}</dd><dt>Bij</dt><dd>${esc(staffName)}</dd><dt>Duur</dt><dd>${duration(state.service.duration_min)}</dd></dl>`;
+  $('#wl-msg').innerHTML = '';
+  show(6);
+}
+
+async function submitWaitlist(e) {
+  e.preventDefault();
+  const f = e.target;
+  const fd = new FormData(f);
+  $('#wl-submit').disabled = true;
+  $('#wl-msg').innerHTML = '';
+  try {
+    const r = await api('/api/waitlist', { method: 'POST', body: {
+      service_id: state.service.id, staff_id: state.staffId,
+      date_from: fd.get('date_from'), date_to: fd.get('date_to'), days: fd.getAll('days').map(Number), parts: fd.getAll('parts'),
+      first_name: fd.get('first_name'), last_name: fd.get('last_name'), email: fd.get('email'), phone: fd.get('phone'),
+      channel: fd.get('channel'), notes: fd.get('notes'),
+    } });
+    const w = r.waitlist;
+    $('#wl-done-summary').innerHTML = `<dl><dt>Behandeling</dt><dd>${esc(w.service_name)}</dd><dt>Bij</dt><dd>${esc(w.staff_name || 'Geen voorkeur')}</dd><dt>Wanneer</dt><dd>${esc(w.prefs)}</dd><dt>Bericht via</dt><dd>${{ email: 'e-mail', whatsapp: 'WhatsApp', both: 'e-mail en WhatsApp' }[w.channel]}</dd></dl>`;
+    $('#wl-done-matches').innerHTML = r.matches.length ? `<div class="msg ok" style="margin-top:1rem"><strong>Goed nieuws:</strong> er is nu al plek die past. Meteen boeken?
+      <div class="times" style="margin-top:.5rem">${r.matches.flatMap((m) => m.times.slice(0, 4).map((t) => `<button data-now="${m.date}|${t}">${DAYS_SHORT[parseDate(m.date).getDay()]} ${Number(m.date.slice(8))}-${Number(m.date.slice(5, 7))} ${t}</button>`)).join('')}</div></div>` : '';
+    $$('[data-now]').forEach((b) => (b.onclick = async () => {
+      const [d, t] = b.dataset.now.split('|');
+      state.wlToken = r.token;
+      state.month = d.slice(0, 7);
+      state.date = d;
+      state.time = t;
+      prefill($('#details'), Object.fromEntries(fd));
+      renderSummary($('#summary'));
+      show(4);
+    }));
+    const url = new URL(`wachtlijst.html?t=${encodeURIComponent(r.token)}`, APP_BASE).href;
+    $('#wl-link').href = url;
+    $('#wl-link').textContent = url;
+    show(7);
+  } catch (err) {
+    $('#wl-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+  } finally {
+    $('#wl-submit').disabled = false;
+  }
 }
 
 function renderCalendar() {
@@ -195,9 +353,11 @@ async function submit(e) {
         staff_id: state.staffId,
         date: state.date,
         time: state.time,
+        waitlist_token: state.wlToken,
         ...Object.fromEntries(f),
       },
     });
+    try { localStorage.setItem(ME_KEY, r.token); } catch { /* privé-modus */ }
     renderSummary($('#done-summary'), { staff_name: r.appointment.staff_name });
     const url = new URL(`afspraak.html?t=${encodeURIComponent(r.token)}`, APP_BASE).href;
     $('#manage-link').href = url;

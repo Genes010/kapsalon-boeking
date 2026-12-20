@@ -164,6 +164,8 @@ function renderCustOverview(body, c) {
           <button data-act="sale">🛒 Afrekenen in de kassa</button>
           ${wa ? '<button data-act="wa">💬 Bericht op WhatsApp</button>' : ''}
           ${wa && next ? `<button data-act="wa-remind">⏰ Herinnering via WhatsApp<small>${esc(longDate(next.date))} ${next.start}</small></button>` : ''}
+          ${c.rebook_weeks && lastApptOf(c) ? `<button data-act="next">🔁 Volgende afspraak over ${weeksTxt(c.rebook_weeks)}<small>zelfde tijd en behandeling als ${dmyDate(lastApptOf(c).date)}</small></button>` : ''}
+          ${lastApptOf(c) ? '<button data-act="repeat">🔁 Afspraken herhalen…</button>' : ''}
           <button data-act="recipe">🎨 Kleurrecept toevoegen</button>
         </div>
         <div class="card cust-details">
@@ -216,6 +218,8 @@ function bindCustActions(body, c, next) {
     wa: () => openWhatsApp(c.id, c.phone, '', 'bericht'),
     'wa-remind': () => openWhatsApp(c.id, c.phone, reminderText(next, c.first_name), `afspraakherinnering ${dmyDate(next.date)} ${next.start}`, next.id),
     recipe: () => openRecipe(c, {}),
+    next: () => quickNextAppt(lastApptOf(c), c.rebook_weeks),
+    repeat: () => openRepeat({ ...lastApptOf(c), rebook_weeks: c.rebook_weeks }),
     edit: () => { CU.tab = 'gegevens'; renderCustomerPage(); },
     history: () => { CU.tab = 'geschiedenis'; renderCustomerPage(); },
     note: () => noteEditor(c, null),
@@ -274,7 +278,9 @@ function renderCustDetails(body, c) {
     <div class="row2">
       <label><span>Postcode</span><input name="postcode" value="${esc(c.postcode || '')}"></label>
       <label><span>Plaats</span><input name="city" value="${esc(c.city || '')}"></label></div>
-    <label><span>Geboortedatum</span><input name="birthday" type="date" value="${esc(c.birthday || '')}" style="max-width:220px"></label>
+    <div class="row2">
+      <label><span>Geboortedatum</span><input name="birthday" type="date" value="${esc(c.birthday || '')}"></label>
+      <label><span>Vaste tussenperiode (weken)</span><input name="rebook_weeks" type="number" min="1" max="52" value="${c.rebook_weeks || ''}" placeholder="bv. 6"></label></div>
     <label><span>Foto</span></label>
     <div class="photo-row">${avatarHtml(c, 64)}<button type="button" class="btn small ghost" id="cf-photo">${c.photo ? 'Andere foto' : 'Foto kiezen'}</button>${c.photo ? '<button type="button" class="btn small ghost danger-ghost" id="cf-photo-del">Foto verwijderen</button>' : ''}</div>
     <div id="cust-msg"></div>

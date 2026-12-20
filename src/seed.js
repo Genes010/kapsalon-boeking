@@ -8,6 +8,10 @@ export const DEFAULT_SETTINGS = {
   vat_number: '',
   receipt_footer: 'Bedankt voor je bezoek!',
   whatsapp_template: 'Hoi {voornaam}, ter herinnering: je hebt een afspraak bij {salon} op {datum} om {tijd} ({behandeling} bij {medewerker}). Tot dan!',
+  waitlist_enabled: true,  // klanten kunnen zich online op de wachtlijst zetten
+  waitlist_auto: true,     // bericht sturen zodra een passende plek vrijkomt
+  waitlist_subject: 'Er is een plek vrij bij {salon}',
+  waitlist_template: 'Hoi {voornaam}, er is een plek vrijgekomen bij {salon} voor {behandeling} op {datum} ({tijden}). Wie het eerst boekt, krijgt de plek. Boeken kan hier: {link}',
   cash_float_cents: 10000,  // standaard wisselgeld in de kassa: € 100
   slot_step_min: 15,
   min_notice_min: 120,     // minimaal 2 uur van tevoren online boeken
