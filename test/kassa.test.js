@@ -135,3 +135,53 @@ test('bonnummers lopen door en bonnenlijst', async () => {
   const nums = list.body.map((s) => s.number).reverse();
   assert.deepEqual(nums, nums.map((_, i) => `2026-${String(i + 1).padStart(5, '0')}`));
 });
+
+test('producten importeren: voorbeeld, toevoegen, bijwerken en voorraad', async () => {
+  const before = (await call('GET', 'products')).body;
+  const shampoo = before.find((p) => p.sku === 'VZ-001');
+  const rows = [
+    { row: 2, sku: 'VZ-001', name: 'Shampoo herstellend', category: '', size: '', purchase_price_cents: 800, price_cents: 1995, vat_rate: null, stock: 20 },
+    { row: 3, sku: 'NW-100', name: 'Droogshampoo', category: 'Nieuwe lijn', size: '200 ml', purchase_price_cents: 650, price_cents: 1595, vat_rate: 21, stock: 6 },
+    { row: 4, sku: 'VZ-002', name: 'Conditioner', category: 'Verzorging', size: '250 ml', purchase_price_cents: 845, price_cents: 1995, vat_rate: 21, stock: null },
+  ];
+  const dry = await call('POST', 'products/import', { rows, stock_mode: 'set', dry_run: true });
+  assert.equal(dry.status, 200, JSON.stringify(dry.body));
+  assert.deepEqual(dry.body.summary, { created: 1, updated: 1, unchanged: 1 });
+  assert.deepEqual(dry.body.rows[0].changes, ['inkoop', 'verkoop', 'voorraad']);
+  assert.equal(dry.body.rows[0].stock_to, 20);
+  // Voorbeeld verandert niets
+  assert.equal((await call('GET', 'products')).body.length, before.length);
+
+  const done = await call('POST', 'products/import', { rows, stock_mode: 'set' });
+  assert.equal(done.status, 200);
+  const after = (await call('GET', 'products')).body;
+  const s = after.find((p) => p.sku === 'VZ-001');
+  assert.equal(s.price_cents, 1995);
+  assert.equal(s.purchase_price_cents, 800);
+  assert.equal(s.category, shampoo.category); // lege cel: blijft staan
+  assert.equal(s.size, '250 ml');
+  assert.equal(s.stock, 20);
+  const n = after.find((p) => p.sku === 'NW-100');
+  assert.equal(n.stock, 6);
+  assert.equal(n.size, '200 ml');
+  const moves = (await call('GET', `products/${s.id}/moves`)).body;
+  assert.equal(moves[0].reason, 'Import Excel (telling)');
+  assert.equal(moves[0].delta, 20 - shampoo.stock);
+
+  // Optellen (levering)
+  const add = await call('POST', 'products/import', { rows: [{ row: 2, sku: 'NW-100', name: 'Droogshampoo', price_cents: 1595, stock: 4 }], stock_mode: 'add' });
+  assert.equal(add.body.rows[0].stock_to, 10);
+
+  // Fouten: dubbel en ongeldig
+  const dup = await call('POST', 'products/import', { rows: [rows[1], { ...rows[1], row: 9 }], dry_run: true });
+  assert.equal(dup.status, 400);
+  assert.match(dup.body.error, /Rij 9: staat dubbel/);
+  const badVat = await call('POST', 'products/import', { rows: [{ row: 5, name: 'X', price_cents: 100, vat_rate: 15 }], dry_run: true });
+  assert.match(badVat.body.error, /Rij 5: btw/);
+});
+
+test('product met inhoud komt zo op de bon', async () => {
+  const p = (await call('GET', 'products')).body.find((x) => x.sku === 'NW-100');
+  const r = await call('POST', 'sales', { lines: [{ kind: 'product', ref_id: p.id }], payments: [{ method: 'pin', amount_cents: 1595 }] });
+  assert.equal(r.body.lines[0].description, 'Droogshampoo 200 ml');
+});

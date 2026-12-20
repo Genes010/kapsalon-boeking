@@ -160,6 +160,10 @@ export function migrate(db) {
   // Pincontrole bij dagafsluiting: kassa versus pinautomaat
   addColumn(db, 'closings', 'expected_pin_cents', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'closings', 'counted_pin_cents', 'INTEGER');
+  // Productgegevens voor import uit Excel
+  addColumn(db, 'products', 'sku', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'products', 'size', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'products', 'purchase_price_cents', 'INTEGER');
   seedIfEmpty(db);
 }
 
@@ -179,7 +183,7 @@ function seedIfEmpty(db) {
   }
   if (db.prepare('SELECT COUNT(*) AS n FROM products').get().n === 0) {
     const ins = db.prepare(
-      'INSERT INTO products (name, category, price_cents, vat_rate, stock, sort) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT INTO products (sku, name, category, size, purchase_price_cents, price_cents, vat_rate, stock, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     for (const r of SEED_PRODUCTS) ins.run(...r);
   }

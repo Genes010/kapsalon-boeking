@@ -92,7 +92,15 @@
     <!-- Producten -->
     <section data-view="producten" class="view hidden">
       <div class="page">
-        <div class="toolbar"><h2 class="grow">Producten</h2><button class="btn small" id="add-product">+ Product</button></div>
+        <div class="toolbar">
+          <h2 class="grow">Producten</h2>
+          <input id="prod-q" class="search" placeholder="Zoek op naam, lijn of artikelnummer" style="max-width:280px">
+          <button class="btn small ghost" id="prod-export">Exporteren naar Excel</button>
+          <button class="btn small ghost" id="prod-import">Importeren uit Excel</button>
+          <button class="btn small" id="add-product">+ Product</button>
+          <input type="file" id="prod-file" accept=".xlsx,.csv" hidden>
+        </div>
+        <div class="card prod-summary" id="prod-summary"></div>
         <div class="card"><table class="tbl" id="prod-table"></table></div>
       </div>
     </section>
@@ -166,6 +174,8 @@
   <script src="../common.js"></script>
   <script src="receipt.js"></script>
   <script src="kassa.js"></script>
+  <script src="producten.js"></script>
+  <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>
   <script src="admin.js"></script>
 </body>
 </html>

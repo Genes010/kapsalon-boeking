@@ -166,3 +166,22 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
 .check-block h4 { margin: 0 0 .5rem; font-size: .95rem; }
 .check-block .tbl.plain td { border-bottom: 0; }
 .pos { color: var(--ok); }
+
+/* Producten en import */
+.muted-txt { color: var(--muted); }
+.prod-summary { display: flex; flex-wrap: wrap; gap: .5rem 2rem; padding: .75rem 1rem; margin-bottom: .75rem; font-size: .92rem; }
+#prod-table code, .imp-table code { font-size: .82rem; color: var(--muted); }
+#prod-table .neg { color: var(--err); }
+.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .5rem .75rem; }
+.map-grid label span { font-size: .8rem; }
+.radio { display: flex; gap: .5rem; align-items: flex-start; margin: .35rem 0; cursor: pointer; }
+.radio input { width: auto; margin-top: .25rem; }
+.imp-sum { display: flex; gap: .5rem; margin-bottom: .5rem; }
+.pill { display: inline-block; padding: .1rem .5rem; border-radius: 99px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+.pill.new { background: #e3f1e6; color: var(--ok); }
+.pill.upd { background: var(--accent-soft); color: var(--accent); }
+.pill.same { background: #eee; color: var(--muted); }
+.imp-table { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin-bottom: .75rem; }
+.imp-table .tbl { margin: 0; }
+.tile-name small { color: var(--muted); font-weight: 400; }
+.modal.wide { max-width: 820px; }

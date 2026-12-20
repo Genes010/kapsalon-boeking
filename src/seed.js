@@ -42,12 +42,12 @@ export const SEED_SERVICES = [
   ['Knippen kinderen (t/m 11 jaar)', 'Kinderen', 30, 1950, '', 8],
 ];
 
-// [naam, categorie, prijs (cent), btw %, voorraad, volgorde]
+// [artikelnummer, naam, categorie/lijn, inhoud, inkoop excl. btw (cent), verkoop incl. btw (cent), btw %, voorraad, volgorde]
 export const SEED_PRODUCTS = [
-  ['Shampoo herstellend 250 ml', 'Verzorging', 1895, 21, 12, 1],
-  ['Conditioner 250 ml', 'Verzorging', 1995, 21, 10, 2],
-  ['Haarolie 100 ml', 'Verzorging', 2450, 21, 6, 3],
-  ['Wax matte finish', 'Styling', 1650, 21, 15, 4],
-  ['Haarlak sterk', 'Styling', 1395, 21, 8, 5],
-  ['Föhnborstel rond', 'Accessoires', 2995, 21, 4, 6],
+  ['VZ-001', 'Shampoo herstellend', 'Verzorging', '250 ml', 795, 1895, 21, 12, 1],
+  ['VZ-002', 'Conditioner', 'Verzorging', '250 ml', 845, 1995, 21, 10, 2],
+  ['VZ-003', 'Haarolie', 'Verzorging', '100 ml', 1050, 2450, 21, 6, 3],
+  ['ST-001', 'Wax matte finish', 'Styling', '75 ml', 690, 1650, 21, 15, 4],
+  ['ST-002', 'Haarlak sterk', 'Styling', '300 ml', 560, 1395, 21, 8, 5],
+  ['AC-001', 'Föhnborstel rond', 'Accessoires', '', 1250, 2995, 21, 4, 6],
 ];

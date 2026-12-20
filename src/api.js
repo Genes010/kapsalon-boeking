@@ -431,31 +431,126 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const name = str(b.name, 120);
     if (!name) throw bad('Naam is verplicht');
     const price_cents = Math.round(Number(b.price_cents));
-    if (!isCents(price_cents) || price_cents < 0) throw bad('Ongeldige prijs');
+    if (!isCents(price_cents) || price_cents < 0) throw bad('Ongeldige verkoopprijs');
+    let purchase = b.purchase_price_cents;
+    if (purchase === '' || purchase === undefined) purchase = null;
+    if (purchase !== null) {
+      purchase = Math.round(Number(purchase));
+      if (!isCents(purchase) || purchase < 0) throw bad('Ongeldige inkoopprijs');
+    }
     return {
-      name, category: str(b.category, 60) || 'Overig', price_cents, vat_rate: vatRate(b.vat_rate, 21),
+      sku: str(b.sku, 60), name, category: str(b.category, 60) || 'Overig', size: str(b.size, 40),
+      purchase_price_cents: purchase, price_cents, vat_rate: vatRate(b.vat_rate, 21),
       barcode: str(b.barcode, 60), active: b.active === false ? 0 : 1, sort: Number(b.sort) || 0,
     };
   }
+  const PRODUCT_COLS = ['sku', 'name', 'category', 'size', 'purchase_price_cents', 'price_cents', 'vat_rate', 'barcode', 'active', 'sort'];
+  const insertProduct = (v, stock) => Number(db.prepare(
+    `INSERT INTO products (${PRODUCT_COLS.join(', ')}, stock) VALUES (${PRODUCT_COLS.map(() => '?').join(', ')}, ?)`
+  ).run(...PRODUCT_COLS.map((k) => v[k]), stock).lastInsertRowid);
+  const updateProduct = (id, v) => db.prepare(
+    `UPDATE products SET ${PRODUCT_COLS.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`
+  ).run(...PRODUCT_COLS.map((k) => v[k]), Number(id));
+  const logMove = (productId, delta, reason, ts) =>
+    db.prepare('INSERT INTO stock_moves (product_id, delta, reason, created_at) VALUES (?, ?, ?, ?)').run(productId, delta, reason, ts);
+
   admin('GET', 'products', () => db.prepare('SELECT * FROM products ORDER BY sort, id').all());
   admin('POST', 'products', ({ b }) => {
     const v = readProduct(b);
     const stock = Number.isInteger(Number(b.stock)) ? Number(b.stock) : 0;
     const id = tx(db, () => {
-      const id = db.prepare('INSERT INTO products (name, category, price_cents, vat_rate, barcode, active, sort, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(v.name, v.category, v.price_cents, v.vat_rate, v.barcode, v.active, v.sort, stock).lastInsertRowid;
-      if (stock) db.prepare('INSERT INTO stock_moves (product_id, delta, reason, created_at) VALUES (?, ?, ?, ?)').run(id, stock, 'Beginvoorraad', stamp());
+      const id = insertProduct(v, stock);
+      if (stock) logMove(id, stock, 'Beginvoorraad', stamp());
       return id;
     });
     return created(product(id));
   });
   admin('PUT', 'products/(\\d+)', ({ b, m }) => {
     const v = readProduct(b);
-    const r = db.prepare('UPDATE products SET name = ?, category = ?, price_cents = ?, vat_rate = ?, barcode = ?, active = ?, sort = ? WHERE id = ?')
-      .run(v.name, v.category, v.price_cents, v.vat_rate, v.barcode, v.active, v.sort, Number(m[1]));
+    const r = updateProduct(m[1], v);
     if (!r.changes) throw notFound('Product');
     return product(m[1]);
   });
+
+  // Import uit Excel: producten toevoegen of bijwerken. Met dry_run alleen een voorbeeld.
+  admin('POST', 'products/import', ({ b }) => {
+    const rows = Array.isArray(b.rows) ? b.rows : [];
+    if (!rows.length) throw bad('Geen producten om te importeren');
+    if (rows.length > 5000) throw bad('Maximaal 5000 producten per keer');
+    const mode = b.stock_mode === 'add' ? 'add' : 'set';
+    const all = db.prepare('SELECT * FROM products').all();
+    const low = (x) => String(x || '').trim().toLowerCase();
+    const findExisting = (r) =>
+      (r.sku && all.find((p) => p.sku && low(p.sku) === low(r.sku))) ||
+      (r.barcode && all.find((p) => p.barcode && p.barcode === r.barcode)) ||
+      (!r.sku && all.find((p) => low(p.name) === low(r.name) && low(p.size) === low(r.size))) ||
+      null;
+
+    const seen = new Map();
+    const plan = rows.map((raw, i) => {
+      const rowNo = Number(raw.row) || i + 1;
+      const r = {
+        sku: str(raw.sku, 60), barcode: str(raw.barcode, 60), name: str(raw.name, 120), category: str(raw.category, 60),
+        size: str(raw.size, 40),
+        purchase_price_cents: raw.purchase_price_cents ?? null, price_cents: raw.price_cents ?? null,
+        vat_rate: raw.vat_rate ?? null, stock: raw.stock ?? null,
+      };
+      const fail = (msg) => { throw bad(`Rij ${rowNo}: ${msg}`); };
+      if (!r.name) fail('productnaam ontbreekt');
+      if (!isCents(r.price_cents) || r.price_cents < 0) fail('verkoopprijs ontbreekt of is ongeldig');
+      if (r.purchase_price_cents !== null && (!isCents(r.purchase_price_cents) || r.purchase_price_cents < 0)) fail('inkoopprijs ongeldig');
+      if (r.vat_rate !== null && !VAT_RATES.includes(r.vat_rate)) fail('btw moet 0, 9 of 21 zijn');
+      if (r.stock !== null && (!Number.isInteger(r.stock) || Math.abs(r.stock) > 100000)) fail('voorraad ongeldig');
+      const key = r.sku ? `sku:${low(r.sku)}` : `name:${low(r.name)}|${low(r.size)}`;
+      if (seen.has(key)) fail(`staat dubbel in het bestand (ook rij ${seen.get(key)})`);
+      seen.set(key, rowNo);
+
+      const ex = findExisting(r);
+      if (!ex) {
+        const v = { ...r, category: r.category || 'Overig', vat_rate: r.vat_rate ?? 21, active: 1, sort: 0 };
+        return { row: rowNo, action: 'new', name: r.name, v, stock_from: 0, stock_to: r.stock ?? 0 };
+      }
+      // Lege cellen laten bestaande gegevens staan
+      const v = {
+        sku: r.sku || ex.sku, name: r.name, category: r.category || ex.category, size: r.size || ex.size,
+        purchase_price_cents: r.purchase_price_cents ?? ex.purchase_price_cents, price_cents: r.price_cents,
+        vat_rate: r.vat_rate ?? ex.vat_rate, barcode: r.barcode || ex.barcode, active: ex.active, sort: ex.sort,
+      };
+      const labels = { sku: 'artikelnr', name: 'naam', category: 'lijn', size: 'inhoud', purchase_price_cents: 'inkoop', price_cents: 'verkoop', vat_rate: 'btw', barcode: 'barcode' };
+      const changes = Object.keys(labels).filter((k) => (v[k] ?? null) !== (ex[k] ?? null)).map((k) => labels[k]);
+      const stockTo = r.stock === null ? ex.stock : mode === 'add' ? ex.stock + r.stock : r.stock;
+      if (stockTo !== ex.stock) changes.push('voorraad');
+      return { row: rowNo, action: changes.length ? 'update' : 'same', product_id: ex.id, name: r.name, v, changes, stock_from: ex.stock, stock_to: stockTo };
+    });
+
+    const summary = {
+      created: plan.filter((p) => p.action === 'new').length,
+      updated: plan.filter((p) => p.action === 'update').length,
+      unchanged: plan.filter((p) => p.action === 'same').length,
+    };
+    const out = plan.map(({ v, ...p }) => p);
+    if (b.dry_run) return { dry_run: true, stock_mode: mode, summary, rows: out };
+
+    tx(db, () => {
+      const ts = stamp();
+      const reason = mode === 'add' ? 'Import Excel (levering)' : 'Import Excel (telling)';
+      for (const p of plan) {
+        if (p.action === 'new') {
+          const id = insertProduct(p.v, p.stock_to);
+          if (p.stock_to) logMove(id, p.stock_to, reason, ts);
+        } else if (p.action === 'update') {
+          updateProduct(p.product_id, p.v);
+          const delta = p.stock_to - p.stock_from;
+          if (delta) {
+            db.prepare('UPDATE products SET stock = ? WHERE id = ?').run(p.stock_to, p.product_id);
+            logMove(p.product_id, delta, reason, ts);
+          }
+        }
+      }
+    });
+    return { dry_run: false, stock_mode: mode, summary, rows: out };
+  });
+
   admin('POST', 'products/(\\d+)/stock', ({ b, m }) => {
     const p = product(m[1]);
     if (!p) throw notFound('Product');
@@ -548,7 +643,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (l.kind === 'product') {
         const p = product(l.ref_id);
         if (!p) throw bad('Onbekend product');
-        return { kind: 'product', ref_id: p.id, description: p.name, qty, unit_price_cents: unit ?? p.price_cents, discount_cents, vat_rate: p.vat_rate, staff_id };
+        return { kind: 'product', ref_id: p.id, description: p.size ? `${p.name} ${p.size}` : p.name, qty, unit_price_cents: unit ?? p.price_cents, discount_cents, vat_rate: p.vat_rate, staff_id };
       }
       if (l.kind === 'giftcard') {
         if (!unit || unit < 500) throw bad('Een cadeaubon is minimaal € 5');

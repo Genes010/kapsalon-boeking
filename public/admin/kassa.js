@@ -21,7 +21,7 @@ function bindKassa() {
   $('#sales-from').onchange = $('#sales-to').onchange = loadSales;
   $('#report-date').onchange = loadReport;
   $('#gc-q').oninput = debounce(loadGiftcards, 200);
-  $('#add-product').onclick = () => openProduct({});
+  bindProducts();
 }
 
 function showKassa() {
@@ -112,12 +112,12 @@ function renderCatalog() {
   } else {
     const list = (K.cat === 'service' ? S.boot.services : S.boot.products)
       .filter((x) => x.active)
-      .filter((x) => !q || x.name.toLowerCase().includes(q) || (x.barcode && x.barcode === q) || x.category.toLowerCase().includes(q));
+      .filter((x) => !q || x.name.toLowerCase().includes(q) || (x.barcode && x.barcode === q) || (x.sku && x.sku.toLowerCase() === q) || x.category.toLowerCase().includes(q));
     const groups = {};
     for (const x of list) (groups[x.category] ||= []).push(x);
     body = Object.entries(groups).map(([cat, items]) => `<div class="cat">${esc(cat)}</div><div class="tiles">${items.map((x) => `
       <button class="tile" data-add="${x.id}">
-        <span class="tile-name">${esc(x.name)}</span>
+        <span class="tile-name">${esc(x.name)}${x.size ? ` <small>${esc(x.size)}</small>` : ''}</span>
         <span class="tile-price">${euro(x.price_cents)}</span>
         ${K.cat === 'product' ? `<span class="tile-sub ${x.stock <= 2 ? 'low' : ''}">voorraad ${x.stock}</span>` : `<span class="tile-sub">${duration(x.duration_min)}</span>`}
       </button>`).join('')}</div>`).join('') || '<div class="empty">Niets gevonden.</div>';
@@ -524,71 +524,4 @@ async function loadGiftcards() {
       <td>${!g.active ? 'ingetrokken' : !g.balance_cents ? 'opgebruikt' : ''}</td></tr>`).join('')}</table>`
     : '<div class="empty">Nog geen cadeaubonnen. Verkoop er een via Afrekenen → Cadeaubon / overig.</div>';
   $$('#gc-list [data-sale]').forEach((b) => (b.onclick = () => openSale(Number(b.dataset.sale))));
-}
-
-// ---------- Producten ----------
-function renderProducts() {
-  $('#prod-table').innerHTML = `<tr><th>Product</th><th>Categorie</th><th style="text-align:right">Prijs</th><th>Btw</th><th style="text-align:right">Voorraad</th><th></th></tr>` +
-    S.boot.products.map((p) => `<tr data-id="${p.id}" class="${p.active ? '' : 'inactive'}">
-      <td>${esc(p.name)}</td><td>${esc(p.category)}</td><td style="text-align:right">${euro(p.price_cents)}</td><td>${p.vat_rate}%</td>
-      <td style="text-align:right" class="${p.stock <= 2 ? 'neg' : ''}"><strong>${p.stock}</strong></td><td>${p.active ? '' : 'niet in kassa'}</td></tr>`).join('');
-  $$('#prod-table [data-id]').forEach((tr) => (tr.onclick = () => openProduct(S.boot.products.find((p) => p.id === Number(tr.dataset.id)))));
-}
-
-async function openProduct(p) {
-  const vatSel = (v) => [21, 9, 0].map((r) => `<option value="${r}" ${r === v ? 'selected' : ''}>${r}%</option>`).join('');
-  openModal(p.id ? 'Product bewerken' : 'Nieuw product', `
-    <form id="prod-form">
-      <label><span>Naam</span><input name="name" value="${esc(p.name || '')}" required></label>
-      <div class="row2">
-        <label><span>Categorie</span><input name="category" value="${esc(p.category || '')}" list="pcats"></label>
-        <label><span>Barcode (optioneel)</span><input name="barcode" value="${esc(p.barcode || '')}"></label>
-      </div>
-      <datalist id="pcats">${[...new Set(S.boot.products.map((x) => x.category))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <div class="row3">
-        <label><span>Prijs incl. btw (€)</span><input name="price" inputmode="decimal" value="${euroInput(p.price_cents || 0)}"></label>
-        <label><span>Btw</span><select name="vat_rate">${vatSel(p.vat_rate ?? 21)}</select></label>
-        ${p.id ? `<label><span>Voorraad</span><input value="${p.stock}" disabled></label>` : '<label><span>Beginvoorraad</span><input name="stock" type="number" value="0"></label>'}
-      </div>
-      <div class="row2">
-        <label><span>Volgorde</span><input name="sort" type="number" value="${p.sort || 0}"></label>
-        <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem"><input type="checkbox" name="active" style="width:auto" ${p.active !== 0 ? 'checked' : ''}> In de kassa</label>
-      </div>
-      <div id="prod-msg"></div>
-      <div class="actions"><span></span><button class="btn">Opslaan</button></div>
-    </form>
-    ${p.id ? `<h3 style="margin-top:1.5rem">Voorraad aanpassen</h3>
-      <div class="row-inline"><input id="mv-delta" type="number" placeholder="+12 of -1" style="width:110px">
-        <input id="mv-reason" placeholder="Reden, bv. levering of breuk"><button class="btn small" id="mv-save">Opslaan</button></div>
-      <ul class="hist" id="mv-list" style="margin-top:.75rem"></ul>` : ''}`);
-  const f = $('#prod-form');
-  f.onsubmit = async (e) => {
-    e.preventDefault();
-    const body = {
-      name: f.name.value, category: f.category.value, barcode: f.barcode.value, price_cents: parseEuro(f.price.value),
-      vat_rate: Number(f.vat_rate.value), sort: Number(f.sort.value), active: f.active.checked,
-    };
-    if (!p.id) body.stock = Number(f.stock.value) || 0;
-    try {
-      await api(p.id ? `/api/admin/products/${p.id}` : '/api/admin/products', { method: p.id ? 'PUT' : 'POST', body });
-      await loadBoot();
-      closeModal();
-      renderProducts();
-    } catch (err) { $('#prod-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
-  };
-  if (!p.id) return;
-  const loadMoves = async () => {
-    const moves = await api(`/api/admin/products/${p.id}/moves`);
-    $('#mv-list').innerHTML = moves.map((m) => `<li><span style="width:8.5rem">${fmtStamp(m.created_at)}</span><span class="grow">${esc(m.reason)}${m.sale_number ? ` (bon ${esc(m.sale_number)})` : ''}</span><strong>${m.delta > 0 ? '+' : ''}${m.delta}</strong></li>`).join('') || '<li class="empty">Nog geen mutaties.</li>';
-  };
-  loadMoves();
-  $('#mv-save').onclick = async () => {
-    try {
-      const np = await api(`/api/admin/products/${p.id}/stock`, { method: 'POST', body: { delta: Number($('#mv-delta').value), reason: $('#mv-reason').value } });
-      await loadBoot();
-      renderProducts();
-      toast(`Voorraad ${np.name}: ${np.stock}`);
-      openProduct(np);
-    } catch (err) { $('#prod-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
-  };
 }

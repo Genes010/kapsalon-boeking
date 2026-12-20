@@ -16,7 +16,7 @@ export function createApp(db, { password, secret, now = () => nowLocal(), stamp 
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '200kb' }));
+  app.use(express.json({ limit: '5mb' })); // ruim voor een productimport
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
   // Inloggen voor de salon

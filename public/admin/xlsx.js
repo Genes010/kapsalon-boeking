@@ -1,0 +1,331 @@
+// Kleine Excel-lezer en -schrijver (.xlsx), plus CSV-lezer. Geen externe pakketten.
+// Een .xlsx is een zip met XML-bestanden. Werkt in de browser en in Node 18+.
+
+// ---------- Zip lezen ----------
+const u16 = (b, o) => b[o] | (b[o + 1] << 8);
+const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+
+async function inflateRaw(data) {
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** Lees een zip: geeft een Map van bestandsnaam naar Uint8Array. */
+export async function unzip(buf) {
+  const b = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) {
+    if (u32(b, i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Dit is geen geldig Excel-bestand (.xlsx)');
+  const count = u16(b, eocd + 10);
+  let p = u32(b, eocd + 16);
+  const files = new Map();
+  const dec = new TextDecoder();
+  for (let i = 0; i < count; i++) {
+    if (u32(b, p) !== 0x02014b50) throw new Error('Beschadigd Excel-bestand');
+    const method = u16(b, p + 10);
+    const csize = u32(b, p + 20);
+    const nameLen = u16(b, p + 28), extraLen = u16(b, p + 30), commentLen = u16(b, p + 32);
+    const local = u32(b, p + 42);
+    const name = dec.decode(b.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + extraLen + commentLen;
+    const start = local + 30 + u16(b, local + 26) + u16(b, local + 28);
+    const raw = b.subarray(start, start + csize);
+    if (method === 0) files.set(name, raw);
+    else if (method === 8) files.set(name, await inflateRaw(raw));
+    else throw new Error('Onbekende compressie in Excel-bestand');
+  }
+  return files;
+}
+
+// ---------- XML-hulpjes ----------
+const decodeXml = (s) => s
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+  .replace(/&amp;/g, '&');
+const encodeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const attr = (tag, name) => {
+  const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
+  return m ? decodeXml(m[1]) : null;
+};
+/** Alle tekst in <t>-elementen (ook rich text met meerdere runs) */
+const textOf = (xml) => [...xml.matchAll(/<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?t>/g)].map((m) => decodeXml(m[1])).join('');
+
+const colIndex = (ref) => {
+  const letters = ref.match(/^[A-Z]+/)[0];
+  let n = 0;
+  for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+};
+
+/**
+ * Lees het eerste werkblad van een .xlsx.
+ * @returns {Promise<(string|number|boolean|null)[][]>} rijen met celwaarden
+ */
+export async function readXlsx(buf) {
+  const files = await unzip(buf);
+  const dec = new TextDecoder();
+  const get = (name) => (files.has(name) ? dec.decode(files.get(name)) : null);
+
+  // Eerste werkblad zoeken via workbook.xml en de relaties
+  let sheetPath = 'xl/worksheets/sheet1.xml';
+  const wb = get('xl/workbook.xml');
+  const rels = get('xl/_rels/workbook.xml.rels');
+  if (wb && rels) {
+    const firstSheet = wb.match(/<(?:\w+:)?sheet\s[^>]*>/);
+    const rid = firstSheet && (attr(firstSheet[0], 'r:id') || attr(firstSheet[0], 'id'));
+    const rel = rid && [...rels.matchAll(/<Relationship\s[^>]*>/g)].map((m) => m[0]).find((t) => attr(t, 'Id') === rid);
+    if (rel) {
+      const target = attr(rel, 'Target');
+      sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`;
+    }
+  }
+  const sheet = get(sheetPath);
+  if (!sheet) throw new Error('Geen werkblad gevonden in het Excel-bestand');
+
+  const shared = [];
+  const sst = get('xl/sharedStrings.xml');
+  if (sst) for (const m of sst.matchAll(/<(?:\w+:)?si>([\s\S]*?)<\/(?:\w+:)?si>/g)) shared.push(textOf(m[1]));
+
+  const rows = [];
+  for (const rm of sheet.matchAll(/<(?:\w+:)?row\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?row>/g)) {
+    const rowNum = Number(attr(rm[0].slice(0, rm[0].indexOf('>') + 1), 'r')) || rows.length + 1;
+    const row = [];
+    for (const cm of rm[2].matchAll(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g)) {
+      const open = `<c${cm[1]}>`;
+      const ref = attr(open, 'r');
+      const idx = ref ? colIndex(ref) : row.length;
+      const t = attr(open, 't');
+      const inner = cm[2] || '';
+      const v = inner.match(/<(?:\w+:)?v>([\s\S]*?)<\/(?:\w+:)?v>/);
+      let val = null;
+      if (t === 's') val = v ? shared[Number(v[1])] ?? '' : '';
+      else if (t === 'inlineStr') val = textOf(inner);
+      else if (t === 'str') val = v ? decodeXml(v[1]) : '';
+      else if (t === 'b') val = v ? v[1] === '1' : null;
+      else if (t === 'e') val = null;
+      else if (v) val = Number(v[1]);
+      row[idx] = val;
+    }
+    rows[rowNum - 1] = Array.from(row, (x) => (x === undefined ? null : x));
+  }
+  return Array.from(rows, (r) => r || []);
+}
+
+/** CSV lezen (komma of puntkomma, met aanhalingstekens) */
+export function readCsv(text) {
+  text = text.replace(/^\uFEFF/, '');
+  const firstLine = text.split(/\r?\n/)[0] || '';
+  const sep = (firstLine.match(/;/g) || []).length >= (firstLine.match(/,/g) || []).length ? ';' : ',';
+  const rows = [];
+  let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') q = false;
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.map((r) => r.map((c) => (c.trim() === '' ? null : c.trim())));
+}
+
+/** Lees een bestand (File of {name, arrayBuffer()}) als tabel */
+export async function readTable(file) {
+  const buf = await file.arrayBuffer();
+  if (/\.csv$/i.test(file.name)) return readCsv(new TextDecoder().decode(buf));
+  if (/\.xls$/i.test(file.name)) throw new Error('Oude .xls-bestanden worden niet ondersteund. Sla het bestand in Excel op als .xlsx.');
+  return readXlsx(buf);
+}
+
+// ---------- Excel schrijven ----------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+const crc32 = (b) => {
+  let c = 0xffffffff;
+  for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+/** Zip zonder compressie (prima voor kleine bestanden) */
+export function zip(entries) {
+  const enc = new TextEncoder();
+  const parts = [], central = [];
+  let offset = 0;
+  const le = (n, bytes) => { const a = new Uint8Array(bytes); for (let i = 0; i < bytes; i++) a[i] = (n >>> (8 * i)) & 0xff; return a; };
+  for (const [name, content] of entries) {
+    const data = typeof content === 'string' ? enc.encode(content) : content;
+    const nameB = enc.encode(name);
+    const crc = crc32(data);
+    const header = [le(0x04034b50, 4), le(20, 2), le(0x0800, 2), le(0, 2), le(0, 2), le(0x21, 2), le(crc, 4), le(data.length, 4), le(data.length, 4), le(nameB.length, 2), le(0, 2), nameB];
+    const cen = [le(0x02014b50, 4), le(20, 2), le(20, 2), le(0x0800, 2), le(0, 2), le(0, 2), le(0x21, 2), le(crc, 4), le(data.length, 4), le(data.length, 4), le(nameB.length, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 4), le(offset, 4), nameB];
+    for (const h of header) { parts.push(h); offset += h.length; }
+    parts.push(data); offset += data.length;
+    central.push(...cen);
+  }
+  const cenSize = central.reduce((s, x) => s + x.length, 0);
+  const end = [le(0x06054b50, 4), le(0, 2), le(0, 2), le(entries.length, 2), le(entries.length, 2), le(cenSize, 4), le(offset, 4), le(0, 2)];
+  const all = [...parts, ...central, ...end];
+  const out = new Uint8Array(all.reduce((s, x) => s + x.length, 0));
+  let p = 0;
+  for (const x of all) { out.set(x, p); p += x.length; }
+  return out;
+}
+
+const colName = (i) => { let s = ''; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+
+/**
+ * Maak een .xlsx met één werkblad. De eerste rij wordt vet.
+ * @param {(string|number|null)[][]} rows
+ * @param {{sheetName?:string, widths?:number[], numFmt?:(string|null)[]}} opts  numFmt per kolom, bv. '0.00'
+ */
+export function writeXlsx(rows, { sheetName = 'Blad1', widths = [], numFmt = [] } = {}) {
+  const fmts = [...new Set(numFmt.filter(Boolean))];
+  const fmtId = (f) => 164 + fmts.indexOf(f);
+  // Stijlen: 0 normaal, 1 vet (kop), daarna één per getalnotatie
+  const xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>', '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1"/>',
+    ...fmts.map((f) => `<xf numFmtId="${fmtId(f)}" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>`)];
+  const styleFor = (col) => (numFmt[col] ? 2 + fmts.indexOf(numFmt[col]) : 0);
+  const cols = widths.length ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '';
+  const sheetRows = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => {
+    if (v === null || v === undefined || v === '') return '';
+    const ref = `${colName(ci)}${ri + 1}`;
+    const s = ri === 0 ? 1 : styleFor(ci);
+    if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
+    return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${encodeXml(v)}</t></is></c>`;
+  }).join('')}</row>`).join('');
+  return zip([
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${encodeXml(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${fmts.length ? `<numFmts count="${fmts.length}">${fmts.map((f) => `<numFmt numFmtId="${fmtId(f)}" formatCode="${encodeXml(f)}"/>`).join('')}</numFmts>` : ''}<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs></styleSheet>`],
+    ['xl/worksheets/sheet1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${sheetRows}</sheetData></worksheet>`],
+  ]);
+}
+
+// ---------- Kolommen herkennen en waarden omzetten ----------
+export const PRODUCT_FIELDS = [
+  { key: 'sku', label: 'Artikelnummer', words: ['artikelnummer', 'artikelnr', 'artnr', 'artnummer', 'sku', 'productcode', 'artikelcode', 'itemnummer'] },
+  { key: 'barcode', label: 'Barcode / EAN', words: ['barcode', 'ean', 'gtin'] },
+  { key: 'purchase', label: 'Inkoopprijs (excl. btw)', words: ['inkoop', 'kostprijs', 'netto'] },
+  { key: 'price', label: 'Verkoopprijs (incl. btw)', words: ['verkoop', 'consumentenprijs', 'adviesprijs', 'winkelprijs', 'prijs'] },
+  { key: 'vat', label: 'Btw', words: ['btw', 'vat', 'tarief'] },
+  { key: 'stock', label: 'Voorraad', words: ['voorraad', 'aantal', 'stock', 'opvoorraad'] },
+  { key: 'size', label: 'Inhoud / grootte', words: ['inhoud', 'grootte', 'grote', 'maat', 'milliliter', 'volume', 'ml'] },
+  { key: 'category', label: 'Categorie / lijn', words: ['categorie', 'lijn', 'productlijn', 'serie', 'merk', 'groep'] },
+  { key: 'name', label: 'Productnaam', words: ['productnaam', 'naam', 'product', 'omschrijving', 'artikel', 'benaming'] },
+];
+
+const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Zoek per veld de kolom waarvan het kopje er het best bij past. */
+export function guessColumns(header) {
+  const map = {};
+  const used = new Set();
+  for (const f of PRODUCT_FIELDS) {
+    let best = -1;
+    for (const w of f.words) {
+      best = header.findIndex((h, i) => !used.has(i) && norm(h) === w);
+      if (best >= 0) break;
+    }
+    if (best < 0) {
+      for (const w of f.words) {
+        best = header.findIndex((h, i) => !used.has(i) && norm(h).includes(w));
+        if (best >= 0) break;
+      }
+    }
+    if (best >= 0) { map[f.key] = best; used.add(best); }
+  }
+  return map;
+}
+
+/** '€ 12,95', '12.95', 12.95, '1.234,50' → centen; leeg → null; ongeldig → NaN */
+export function parseMoney(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return Math.round(v * 100);
+  let s = String(v).replace(/[€\s]|eur/gi, '');
+  if (!s) return null;
+  if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else s = s.replace(/,/g, '');
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.round(n * 100) : NaN;
+}
+
+/** 21, '21%', 0.21, 'hoog', 'laag', '9 %' → 21/9/0; leeg → null; ongeldig → NaN */
+export function parseVat(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const s = String(v).toLowerCase().trim();
+  if (s === 'hoog') return 21;
+  if (s === 'laag') return 9;
+  if (/^(geen|vrij|nul)$/.test(s)) return 0;
+  let n = Number(s.replace('%', '').replace(',', '.').trim());
+  if (!Number.isFinite(n)) return NaN;
+  if (n > 0 && n < 1) n = Math.round(n * 100);
+  return [0, 9, 21].includes(n) ? n : NaN;
+}
+
+export function parseStock(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) && Number.isInteger(n) ? n : NaN;
+}
+
+/** Inhoud: getal in een kolom met 'ml' in de kop → '250 ml' */
+export function parseSize(v, header = '') {
+  if (v === null || v === undefined || v === '') return '';
+  if (typeof v === 'number' || /^\d+([.,]\d+)?$/.test(String(v).trim())) {
+    const h = norm(header);
+    const unit = h.includes('ml') || h.includes('milliliter') ? 'ml' : h.endsWith('gr') || h.includes('gram') ? 'g' : '';
+    return `${String(v).replace('.', ',')}${unit ? ` ${unit}` : ''}`;
+  }
+  return String(v).trim();
+}
+
+/**
+ * Zet tabelrijen om naar producten met fouten per rij.
+ * @returns {{row:number, data:object, errors:string[]}[]}
+ */
+export function rowsToProducts(rows, map, header = []) {
+  const cell = (r, key) => (map[key] === undefined || map[key] === null ? null : r[map[key]] ?? null);
+  const str = (v) => (v === null || v === undefined ? '' : String(typeof v === 'number' && !Number.isInteger(v) ? v : v).trim());
+  const out = [];
+  rows.forEach((r, i) => {
+    if (!r || r.every((c) => c === null || c === '')) return; // lege rij
+    const errors = [];
+    const data = {
+      sku: str(cell(r, 'sku')),
+      barcode: str(cell(r, 'barcode')),
+      name: str(cell(r, 'name')),
+      category: str(cell(r, 'category')),
+      size: parseSize(cell(r, 'size'), header[map.size]),
+      purchase_price_cents: parseMoney(cell(r, 'purchase')),
+      price_cents: parseMoney(cell(r, 'price')),
+      vat_rate: parseVat(cell(r, 'vat')),
+      stock: parseStock(cell(r, 'stock')),
+    };
+    if (!data.name) errors.push('geen productnaam');
+    if (data.price_cents === null) errors.push('geen verkoopprijs');
+    else if (Number.isNaN(data.price_cents) || data.price_cents < 0) errors.push('verkoopprijs onleesbaar');
+    if (Number.isNaN(data.purchase_price_cents)) errors.push('inkoopprijs onleesbaar');
+    if (Number.isNaN(data.vat_rate)) errors.push('btw moet 0, 9 of 21 zijn');
+    if (Number.isNaN(data.stock)) errors.push('voorraad moet een heel getal zijn');
+    out.push({ row: i + 2, data, errors });
+  });
+  return out;
+}

@@ -10,7 +10,8 @@ Website voor een kapsalon met twee delen:
   - **Creditbon**: een bon wordt nooit gewijzigd of verwijderd. Een fout herstel je met een creditbon. Het geld gaat terug via dezelfde betaalwijze en de producten komen terug op voorraad.
   - **Dagafsluiting**: omzet per betaalwijze, btw per tarief en omzet per medewerker. Controle van de kas (geteld versus verwacht) en van de pin (dagtotaal van de pinautomaat versus wat in de kassa als pin is afgerekend), elk met het verschil.
   - **Cadeaubonnen**: verkopen met een unieke code, inwisselen (ook gedeeltelijk) en het saldo bekijken. Btw wordt pas berekend bij het inwisselen.
-  - **Producten**: prijzen, btw en voorraad. De voorraad gaat automatisch omlaag bij verkoop, en je kunt hem aanpassen met een reden (levering, breuk). Werkt ook met een barcodescanner.
+  - **Producten** (eigen tabblad): artikelnummer, naam, categorie of lijn, inhoud (bv. 250 ml), inkoopprijs (excl. btw), verkoopprijs (incl. btw), btw en voorraad, met de marge per product en de voorraadwaarde. De voorraad gaat automatisch omlaag bij verkoop, en je kunt hem aanpassen met een reden (levering, breuk). Werkt ook met een barcodescanner.
+  - **Excel importeren en exporteren**: upload een .xlsx- of .csv-bestand met je productenlijst. De kolommen worden herkend aan de kop (Artikelnummer, Productnaam, Lijn, Inhoud, Inkoopprijs, Verkoopprijs, BTW, Voorraad, EAN) en zijn zelf te kiezen. Je ziet eerst een voorbeeld: wat nieuw is, wat verandert en welke regels fout zijn. Bestaande producten worden herkend aan het artikelnummer. Voorraad kan als telling (overnemen) of als levering (optellen); elke wijziging staat in de voorraadhistorie. Lege cellen laten bestaande gegevens staan. Exporteren geeft een Excel in hetzelfde formaat, dus je kunt exporteren, aanpassen en weer importeren. Oude .xls-bestanden: eerst opslaan als .xlsx.
 
 Btw-tarieven staan standaard op 9% voor behandelingen (kappersdiensten) en 21% voor producten. Dat is per behandeling en per product aan te passen. Laat je boekhouder dit even nakijken.
 
@@ -101,6 +102,7 @@ src/app.js             Express: inloggen, API en statische bestanden
 src/auth.js            inloggen voor de salon
 public/                boekingspagina (index.html, book.js) en afspraakpagina
 public/admin/          agenda, kassa en beheer
+public/admin/xlsx.js   Excel (.xlsx) en CSV lezen en schrijven, zonder externe bibliotheek
 src/seed.js            standaard medewerkers, behandelingen en instellingen
 demo/                  demo: echte API met SQLite in de browser
 scripts/build-demo.mjs bouwt de demo

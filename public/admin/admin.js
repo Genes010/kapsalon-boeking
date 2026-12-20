@@ -698,8 +698,9 @@ async function saveSettings(e) {
 }
 
 // ---------- Hulpjes ----------
-function openModal(title, html) {
+function openModal(title, html, { wide = false } = {}) {
   $('#modal-title').textContent = title;
+  $('#modal-title').closest('.modal').classList.toggle('wide', wide);
   $('#modal-body').innerHTML = html;
   $('#overlay').classList.remove('hidden');
 }
