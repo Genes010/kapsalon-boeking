@@ -673,8 +673,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   const updateProduct = (id, v) => db.prepare(
     `UPDATE products SET ${PRODUCT_COLS.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`
   ).run(...PRODUCT_COLS.map((k) => v[k]), Number(id));
-  const logMove = (productId, delta, reason, ts) =>
-    db.prepare('INSERT INTO stock_moves (product_id, delta, reason, created_at) VALUES (?, ?, ?, ?)').run(productId, delta, reason, ts);
+  const logMove = (productId, delta, reason, ts, importId = null) =>
+    db.prepare('INSERT INTO stock_moves (product_id, delta, reason, created_at, import_id) VALUES (?, ?, ?, ?, ?)').run(productId, delta, reason, ts, importId);
 
   admin('GET', 'products', () => db.prepare('SELECT * FROM products ORDER BY sort, id').all());
   admin('POST', 'products', ({ b }) => {
@@ -758,25 +758,85 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const out = plan.map(({ v, ...p }) => p);
     if (b.dry_run) return { dry_run: true, stock_mode: mode, summary, rows: out };
 
-    tx(db, () => {
+    const importId = tx(db, () => {
       const ts = stamp();
       const src = { excel: 'Excel', pdf: 'pdf', foto: 'pakbon' }[b.source] || 'Excel';
       const reason = mode === 'add' ? `Import ${src} (levering)` : `Import ${src} (telling)`;
+      const importId = Number(db.prepare('INSERT INTO imports (created_at, source, file_name, stock_mode, created, updated) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(ts, ['excel', 'pdf', 'foto'].includes(b.source) ? b.source : 'excel', str(b.file_name, 200), mode, summary.created, summary.updated).lastInsertRowid);
+      const item = db.prepare('INSERT INTO import_items (import_id, product_id, action, before, stock_delta) VALUES (?, ?, ?, ?, ?)');
       for (const p of plan) {
         if (p.action === 'new') {
           const id = insertProduct(p.v, p.stock_to);
-          if (p.stock_to) logMove(id, p.stock_to, reason, ts);
+          if (p.stock_to) logMove(id, p.stock_to, reason, ts, importId);
+          item.run(importId, id, 'new', null, p.stock_to);
         } else if (p.action === 'update') {
+          const ex = product(p.product_id);
           updateProduct(p.product_id, p.v);
           const delta = p.stock_to - p.stock_from;
           if (delta) {
             db.prepare('UPDATE products SET stock = ? WHERE id = ?').run(p.stock_to, p.product_id);
-            logMove(p.product_id, delta, reason, ts);
+            logMove(p.product_id, delta, reason, ts, importId);
           }
+          item.run(importId, p.product_id, 'update', JSON.stringify(Object.fromEntries(PRODUCT_COLS.map((k) => [k, ex[k]]))), delta);
         }
       }
+      return importId;
     });
-    return { dry_run: false, stock_mode: mode, summary, rows: out };
+    return { dry_run: false, stock_mode: mode, summary, rows: out, import_id: importId };
+  });
+
+  // Importgeschiedenis en terugdraaien
+  const presentImport = (r) => ({ ...r, undone: !!r.undone_at });
+  admin('GET', 'imports', () => db.prepare('SELECT * FROM imports ORDER BY id DESC LIMIT 50').all().map(presentImport));
+  /**
+   * Een import terugdraaien: nieuwe producten weg, bestaande producten terug naar hoe ze waren,
+   * voorraad min wat de import erbij deed. Wat sindsdien verkocht of aangepast is, blijft kloppen:
+   * een verkocht nieuw product blijft bestaan (uit de kassa), alleen de voorraad van de import gaat eraf.
+   */
+  admin('POST', 'imports/(\\d+)/undo', ({ m }) => {
+    const imp = db.prepare('SELECT * FROM imports WHERE id = ?').get(Number(m[1]));
+    if (!imp) throw notFound('Import');
+    if (imp.undone_at) throw bad('Deze import is al teruggedraaid');
+    const items = db.prepare('SELECT * FROM import_items WHERE import_id = ?').all(imp.id);
+    // Een latere import die dezelfde producten raakte moet eerst terug, anders klopt het "voor" niet meer
+    const later = db.prepare(`SELECT i.id, i.created_at, i.file_name FROM imports i JOIN import_items it ON it.import_id = i.id
+      WHERE i.id > ? AND i.undone_at IS NULL AND it.product_id IN (SELECT product_id FROM import_items WHERE import_id = ?) ORDER BY i.id DESC LIMIT 1`).get(imp.id, imp.id);
+    if (later) throw bad(`Draai eerst de latere import van ${later.created_at.slice(0, 16)}${later.file_name ? ` (${later.file_name})` : ''} terug: die raakte dezelfde producten.`);
+    const ts = stamp();
+    const kept = [];
+    let removed = 0, restored = 0;
+    tx(db, () => {
+      for (const it of items) {
+        const p = product(it.product_id);
+        if (!p) continue;
+        // Andere mutaties dan imports (en het terugdraaien daarvan): verkoop, telling, correctie
+        const otherMoves = db.prepare('SELECT COUNT(*) AS n FROM stock_moves WHERE product_id = ? AND (import_id IS NULL OR (import_id != ? AND import_id NOT IN (SELECT id FROM imports WHERE undone_at IS NOT NULL)))').get(p.id, imp.id).n;
+        const sold = db.prepare("SELECT COUNT(*) AS n FROM sale_lines WHERE kind = 'product' AND ref_id = ?").get(p.id).n;
+        if (it.action === 'new') {
+          if (!otherMoves && !sold) {
+            db.prepare('DELETE FROM stock_moves WHERE product_id = ?').run(p.id);
+            db.prepare('DELETE FROM products WHERE id = ?').run(p.id);
+            removed++;
+            continue;
+          }
+          // Al verkocht of geteld: laten staan, uit de kassa, voorraad van de import eraf
+          db.prepare('UPDATE products SET active = 0, stock = stock - ? WHERE id = ?').run(it.stock_delta, p.id);
+          if (it.stock_delta) logMove(p.id, -it.stock_delta, 'Import teruggedraaid', ts, imp.id);
+          kept.push(p.name);
+          continue;
+        }
+        const before = JSON.parse(it.before || '{}');
+        updateProduct(p.id, { ...p, ...before });
+        if (it.stock_delta) {
+          db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(it.stock_delta, p.id);
+          logMove(p.id, -it.stock_delta, 'Import teruggedraaid', ts, imp.id);
+        }
+        restored++;
+      }
+      db.prepare('UPDATE imports SET undone_at = ? WHERE id = ?').run(ts, imp.id);
+    });
+    return { removed, restored, kept };
   });
 
   admin('POST', 'products/(\\d+)/stock', ({ b, m }) => {

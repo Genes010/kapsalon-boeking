@@ -159,6 +159,27 @@ CREATE TABLE IF NOT EXISTS giftcards (
 );
 
 -- Dagafsluiting (kassa opmaken)
+-- Productimports: per import wat er veranderd is, zodat hij terug te draaien is
+CREATE TABLE IF NOT EXISTS imports (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at  TEXT NOT NULL,
+  source      TEXT NOT NULL DEFAULT 'excel',
+  file_name   TEXT NOT NULL DEFAULT '',
+  stock_mode  TEXT NOT NULL DEFAULT 'set',
+  created     INTEGER NOT NULL DEFAULT 0,
+  updated     INTEGER NOT NULL DEFAULT 0,
+  undone_at   TEXT
+);
+CREATE TABLE IF NOT EXISTS import_items (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  import_id   INTEGER NOT NULL REFERENCES imports(id),
+  product_id  INTEGER NOT NULL,
+  action      TEXT NOT NULL,               -- new | update
+  before      TEXT,                        -- productgegevens vóór de import (JSON)
+  stock_delta INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_import_items ON import_items(import_id);
+
 CREATE TABLE IF NOT EXISTS closings (
   id                  INTEGER PRIMARY KEY AUTOINCREMENT,
   date                TEXT NOT NULL UNIQUE,
@@ -190,6 +211,7 @@ export function migrate(db) {
   addColumn(db, 'products', 'sku', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'products', 'size', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'products', 'purchase_price_cents', 'INTEGER');
+  addColumn(db, 'stock_moves', 'import_id', 'INTEGER');
   seedIfEmpty(db);
 }
 

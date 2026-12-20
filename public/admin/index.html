@@ -98,13 +98,15 @@
         <div class="toolbar">
           <h2 class="grow">Producten</h2>
           <input id="prod-q" class="search" placeholder="Zoek op naam, lijn of artikelnummer" style="max-width:280px">
-          <button class="btn small ghost" id="prod-export">Exporteren naar Excel</button>
+          <button class="btn small ghost" id="prod-export" title="Exporteren naar Excel">Exporteren</button>
           <button class="btn small ghost" id="prod-import" title="Excel (.xlsx of .xls), CSV of pdf">Importeren</button>
           <button class="btn small ghost" id="prod-photo-btn" title="Maak of kies een foto van een pakbon: de aantallen komen bij de voorraad">Foto pakbon</button>
           <input type="file" id="prod-photo" accept="image/*" hidden>
+          <button class="btn small ghost" id="prod-history" title="Eerdere imports bekijken en terugdraaien">Imports</button>
           <button class="btn small" id="add-product">+ Product</button>
           <input type="file" id="prod-file" accept=".xlsx,.xls,.csv,.txt,.pdf,image/*" hidden>
         </div>
+        <div id="prod-last-import"></div>
         <div class="card prod-summary" id="prod-summary"></div>
         <div class="card"><table class="tbl" id="prod-table"></table></div>
       </div>

@@ -213,3 +213,43 @@ test('pakbon (foto): bestaande producten alleen voorraad erbij, nieuwe zonder pr
   assert.equal(x.status, 200, JSON.stringify(x.body));
   assert.equal((await call('GET', 'products')).body.find((p) => p.sku === 'VZ-003').price_cents, olie.price_cents);
 });
+
+test('import terugdraaien: nieuw weg, bestaand terug, verkopen blijven kloppen, volgorde bewaakt', async () => {
+  const prods = async () => (await call('GET', 'products')).body;
+  const before = (await prods()).find((p) => p.id === 2);
+  const imp = await call('POST', 'products/import', {
+    stock_mode: 'add', source: 'excel', file_name: 'levering.xlsx',
+    rows: [
+      { row: 2, sku: before.sku || 'X-2', name: before.name, price_cents: before.price_cents + 100, stock: 5 },
+      { row: 3, sku: 'UNDO-1', name: 'Proefproduct', price_cents: 999, stock: 3 },
+      { row: 4, sku: 'UNDO-2', name: 'Verkocht product', price_cents: 500, stock: 4 },
+    ],
+  });
+  assert.equal(imp.status, 200);
+  assert.ok(imp.body.import_id);
+  const sold = (await prods()).find((p) => p.sku === 'UNDO-2');
+  assert.equal((await call('POST', 'sales', { lines: [{ kind: 'product', ref_id: sold.id, qty: 1 }], payments: [{ method: 'pin', amount_cents: 500 }] })).status, 201);
+
+  // Een latere import die hetzelfde product raakt, moet eerst terug
+  const later = await call('POST', 'products/import', { stock_mode: 'add', rows: [{ row: 2, sku: 'UNDO-1', name: 'Proefproduct', stock: 1 }] });
+  const refused = await call('POST', `imports/${imp.body.import_id}/undo`);
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /latere import/);
+  assert.equal((await call('POST', `imports/${later.body.import_id}/undo`)).status, 200);
+
+  const undo = await call('POST', `imports/${imp.body.import_id}/undo`);
+  assert.equal(undo.status, 200);
+  assert.deepEqual(undo.body, { removed: 1, restored: 1, kept: ['Verkocht product'] });
+  const after = await prods();
+  assert.ok(!after.some((p) => p.sku === 'UNDO-1'));
+  const back = after.find((p) => p.id === 2);
+  assert.equal(back.price_cents, before.price_cents);
+  assert.equal(back.stock, before.stock);
+  const kept = after.find((p) => p.sku === 'UNDO-2');
+  assert.equal(kept.active, 0);
+  assert.equal(kept.stock, -1); // 4 erbij, 1 verkocht, 4 eraf
+  assert.equal((await call('POST', `imports/${imp.body.import_id}/undo`)).status, 400);
+  const list = (await call('GET', 'imports')).body;
+  assert.ok(list.find((i) => i.id === imp.body.import_id).undone);
+  assert.equal(list.find((i) => i.id === imp.body.import_id).file_name, 'levering.xlsx');
+});

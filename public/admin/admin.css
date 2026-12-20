@@ -281,3 +281,6 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
 @media print {
   :root[data-theme="dark"] { --bg: #fff; --card: #fff; --ink: #2b2420; --muted: #7a6f68; --line: #e7dfd8; --field: #fff; color-scheme: light; }
 }
+.last-import { display: flex; align-items: center; gap: .6rem; margin-bottom: .75rem; }
+.last-import span { flex: 1; }
+.last-import .iconbtn { width: 1.9rem; height: 1.9rem; }

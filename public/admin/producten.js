@@ -7,6 +7,7 @@ function bindProducts() {
   $('#add-product').onclick = () => openProduct({});
   $('#prod-q').oninput = debounce(renderProducts, 150);
   $('#prod-export').onclick = exportProducts;
+  $('#prod-history').onclick = openImportHistory;
   $('#prod-import').onclick = () => $('#prod-file').click();
   $('#prod-photo-btn').onclick = () => $('#prod-photo').click();
   $('#prod-photo').onchange = (e) => {
@@ -316,13 +317,53 @@ async function preview(ok) {
 async function runImport(ok) {
   $('#imp-go').disabled = true;
   try {
-    const r = await api('/api/admin/products/import', { method: 'POST', body: { rows: toPayload(ok), stock_mode: IMP.mode, source: srcOf() } });
+    const r = await api('/api/admin/products/import', { method: 'POST', body: { rows: toPayload(ok), stock_mode: IMP.mode, source: srcOf(), file_name: IMP.file?.name || '' } });
     await loadBoot();
     closeModal();
     renderProducts();
-    toast(`Import klaar: ${r.summary.created} nieuw, ${r.summary.updated} bijgewerkt`);
+    showLastImport(r);
   } catch (e) {
     $('#imp-msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
     $('#imp-go').disabled = false;
   }
+}
+
+// ---------- Importgeschiedenis en terugdraaien ----------
+const SRC_LABEL = { excel: 'Excel', pdf: 'Pdf', foto: 'Foto pakbon' };
+const importCounts = (i) => [i.created && `${i.created} nieuw`, i.updated && `${i.updated} bijgewerkt`].filter(Boolean).join(', ') || 'geen wijzigingen';
+
+/** Balk boven de producten na een import, met meteen een knop om terug te draaien */
+function showLastImport(r) {
+  const box = $('#prod-last-import');
+  box.innerHTML = `<div class="msg ok last-import"><span>Import klaar: ${esc(importCounts(r.summary))}. Klopt er iets niet?</span>
+    <button class="btn small ghost" id="undo-last">Import terugdraaien</button><button class="iconbtn" id="undo-hide" title="Sluiten">×</button></div>`;
+  $('#undo-hide').onclick = () => (box.innerHTML = '');
+  $('#undo-last').onclick = () => undoImport({ id: r.import_id, ...r.summary }, () => (box.innerHTML = ''));
+}
+
+async function undoImport(imp, done) {
+  const what = [imp.created && `${imp.created} nieuwe producten worden verwijderd`, imp.updated && `${imp.updated} bijgewerkte producten krijgen hun oude gegevens en voorraad terug`].filter(Boolean).join(' en ');
+  if (!confirm(`Import terugdraaien?\n\n${what}.\nVerkopen sinds de import blijven gewoon staan.`)) return;
+  try {
+    const r = await api(`/api/admin/imports/${imp.id}/undo`, { method: 'POST' });
+    await loadBoot();
+    renderProducts();
+    done?.();
+    const parts = [r.removed && `${r.removed} verwijderd`, r.restored && `${r.restored} hersteld`].filter(Boolean).join(', ');
+    toast(`Import teruggedraaid${parts ? `: ${parts}` : ''}`);
+    if (r.kept.length) alert(`Deze nieuwe producten zijn sinds de import al verkocht of aangepast. Ze blijven bestaan (niet in de kassa), alleen de voorraad van de import is eraf gehaald:\n\n${r.kept.join('\n')}`);
+  } catch (e) { alert(e.message); }
+}
+
+async function openImportHistory() {
+  let list;
+  try { list = await api('/api/admin/imports'); } catch (e) { return toast(e.message); }
+  openModal('Importgeschiedenis', list.length ? `
+    <p class="muted-txt" style="margin-top:0">Draai een import terug als er iets mis ging: nieuwe producten worden verwijderd, bestaande producten krijgen hun oude gegevens en voorraad terug. Verkopen sinds de import blijven kloppen. Draai bij meerdere imports de nieuwste eerst terug.</p>
+    <table class="tbl" id="imp-history">${list.map((i) => `<tr class="${i.undone ? 'muted' : ''}">
+      <td>${esc(i.created_at.slice(8, 10))}-${esc(i.created_at.slice(5, 7))}-${esc(i.created_at.slice(0, 4))} ${esc(i.created_at.slice(11, 16))}<br><small class="muted-txt">${esc(SRC_LABEL[i.source] || i.source)}${i.stock_mode === 'add' ? ' · levering' : ' · telling'}</small></td>
+      <td>${esc(i.file_name || '')}<br><small class="muted-txt">${esc(importCounts(i))}</small></td>
+      <td style="text-align:right">${i.undone ? `<span class="tag">teruggedraaid</span>` : `<button class="btn small ghost" data-undo="${i.id}">Terugdraaien</button>`}</td></tr>`).join('')}</table>`
+    : '<p class="muted-txt">Nog geen imports.</p>', { wide: true });
+  $$('#imp-history [data-undo]').forEach((b) => (b.onclick = () => undoImport(list.find((i) => i.id === Number(b.dataset.undo)), () => { $('#prod-last-import').innerHTML = ''; openImportHistory(); })));
 }
