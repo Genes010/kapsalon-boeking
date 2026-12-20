@@ -64,7 +64,7 @@ function renderMonth(from) {
 function bindJump() {
   const sel = $('#jump');
   if (!sel) return;
-  sel.innerHTML = '<option value="">Vooruit…</option>' + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">+${i + 1} ${i ? 'weken' : 'week'}</option>`).join('');
+  sel.innerHTML = '<option value="">&gt;&gt;</option>' + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">+${i + 1} ${i ? 'weken' : 'week'}</option>`).join('');
   sel.onchange = () => {
     const n = Number(sel.value);
     sel.value = '';
@@ -94,7 +94,7 @@ function renderMoveBar() {
   if (!a) { bar.innerHTML = ''; return; }
   bar.innerHTML = `<span class="mv-ico">↔</span>
     <span class="grow"><strong>Verplaatsen:</strong> ${esc(a.customer_name || 'blokkade')}${a.service_name ? ` · ${esc(a.service_name)}` : ''} (${longDate(a.date)} ${a.start}).
-      Klik in de agenda op de nieuwe tijd. Met ‹ › of <em>Vooruit…</em> ga je naar een andere week.</span>
+      Klik in de agenda op de nieuwe tijd. Met ‹ › of <em>&gt;&gt;</em> (naast de datum) ga je naar een andere week.</span>
     <button class="btn small ghost" id="mv-list">Vrije tijden in een lijst</button>
     <button class="btn small ghost" id="mv-stop">Stoppen</button>`;
   $('#mv-stop').onclick = stopMoveMode;

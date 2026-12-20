@@ -158,15 +158,8 @@ function renderWlForm(box) {
       $('#wl-cust-x').onclick = () => { customer = null; renderCust(); };
       return;
     }
-    cbox.innerHTML = `<label><span>Klant</span><input id="wl-cust-q" data-clear placeholder="Zoek klant op naam of telefoon"></label><div id="wl-cust-sugg"></div>`;
-    const q = $('#wl-cust-q');
-    q.oninput = debounce(async () => {
-      const v = q.value.trim();
-      if (!v) return ($('#wl-cust-sugg').innerHTML = '');
-      const rows = await api(`/api/admin/customers?q=${encodeURIComponent(v)}`);
-      $('#wl-cust-sugg').innerHTML = rows.length ? `<div class="suggest">${rows.slice(0, 6).map((c, i) => `<button type="button" data-i="${i}">${esc(c.first_name)} ${esc(c.last_name)}<div class="sub">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</div></button>`).join('')}</div>` : '<div class="meta-line">Geen klant gevonden. Maak eerst de klant aan bij Klanten.</div>';
-      $$('#wl-cust-sugg [data-i]').forEach((b) => (b.onclick = () => { const c = rows[Number(b.dataset.i)]; customer = { id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone, email: c.email }; renderCust(); }));
-    }, 200);
+    cbox.innerHTML = `<label><span>Klant</span><input id="wl-cust-q" data-clear placeholder="Zoek klant op naam of telefoon, of scroll door de lijst"></label><div id="wl-cust-sugg"></div>`;
+    customerBrowser($('#wl-cust-q'), $('#wl-cust-sugg'), (c) => { customer = { id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone, email: c.email }; renderCust(); });
   };
   renderCust();
   const f = $('#wl-form');

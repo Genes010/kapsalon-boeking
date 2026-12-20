@@ -97,7 +97,7 @@ function renderRoster() {
       const brks = (R.data.breaks || []).filter((b) => b.staff_id === s.id && b.date === d).map((b) => `<button class="brk-chip" data-brk="${b.id}" data-date="${d}" title="Pauze wijzigen">
           ☕ ${b.start}–${b.end}${b.label && b.label !== 'Pauze' ? ` <small>${esc(b.label)}</small>` : ''}${b.repeat !== 'none' ? '<i class="rep" title="Herhaalt">↻</i>' : ''}</button>`).join('');
       html += `<div class="rg-cell ${d === today ? 'today' : ''} ${groups.length ? '' : 'empty'}" data-date="${d}" data-staff="${s.id}">
-        ${chips}${brks}${abs}<span class="rg-adds"><button class="rg-add" data-date="${d}" data-staff="${s.id}" title="Tijden toevoegen">+</button>${groups.length ? `<button class="rg-add rg-brk" data-brk-add data-date="${d}" data-staff="${s.id}" title="Pauze toevoegen">☕</button>` : ''}</span></div>`;
+        ${chips}${brks}${abs}<span class="rg-adds"><button class="rg-add" data-date="${d}" data-staff="${s.id}" title="Tijden toevoegen">+</button></span></div>`;
     }
   }
   if (!list.length) html += '<div class="rg-empty">Nog geen medewerkers. Voeg ze toe onder Medewerkers.</div>';
@@ -113,14 +113,6 @@ function renderRoster() {
   $$('.brk-chip', grid).forEach((el) => (el.onclick = (e) => {
     e.stopPropagation();
     openBreak(R.data.breaks.find((b) => b.id === Number(el.dataset.brk) && b.date === el.dataset.date));
-  }));
-  $$('[data-brk-add]', grid).forEach((el) => (el.onclick = (e) => {
-    e.stopPropagation();
-    const st = R.data.staff.find((x) => x.id === Number(el.dataset.staff));
-    const w = st?.days[el.dataset.date]?.shifts || [];
-    // Voorstel: midden van de werkdag, of het gat tussen twee tijdblokken
-    const gap = w.length > 1 ? w[0].end_min : w.length ? Math.round((w[0].start_min + w[0].end_min) / 2 / 30) * 30 : 12 * 60 + 30;
-    openBreak({ staff_id: Number(el.dataset.staff), date: el.dataset.date, start: toHHMM(gap), duration_min: w.length > 1 ? Math.min(60, w[1].start_min - w[0].end_min) || 30 : 30 });
   }));
   $$('.rg-cell, .rg-add:not([data-brk-add])', grid).forEach((el) => (el.onclick = (e) => {
     if (e.target.closest('.shift-chip, .abs-chip, .brk-chip, [data-brk-add]')) return;

@@ -8,10 +8,9 @@ function showSettingsTab(tab = SET.tab) {
   $$('#set-tabs [data-set]').forEach((b) => b.classList.toggle('on', b.dataset.set === tab));
   $$('#settings-form .set-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
   // Categorieën en export hebben eigen knoppen; daar is Opslaan niet nodig
-  $('#settings-form .set-save').classList.toggle('hidden', ['behandelingen', 'prijzen', 'export'].includes(tab));
-  if (tab === 'behandelingen') renderCategoriesCard();
+  $('#settings-form .set-save').classList.toggle('hidden', ['prijzen', 'export'].includes(tab));
   if (tab === 'export') initExport();
-  if (tab === 'prijzen') renderPricesCard();
+  if (tab === 'prijzen') { $('#set-prices').onclick = openPriceChange; renderPricesCard(); }
 }
 
 /** Na het laden van de instellingen: de extra velden vullen */
@@ -94,16 +93,6 @@ function resizeLogo(file) {
   });
 }
 
-// ---------- Categorieën ----------
-function renderCategoriesCard() {
-  const top = S.boot.services.filter((x) => !x.parent_id);
-  $('#set-cats').innerHTML = `<ol class="set-cat-list">${(S.boot.categories || []).map((c) => {
-    const n = top.filter((x) => x.category === c).length;
-    return `<li><strong>${esc(c)}</strong> <span class="meta-line">${n} behandeling${n === 1 ? '' : 'en'}</span></li>`;
-  }).join('')}</ol>`;
-  $('#set-cats-edit').onclick = openCategories;
-  $('#set-prices').onclick = openPriceChange;
-}
 
 // ---------- Export voor de boekhouder ----------
 function initExport() {

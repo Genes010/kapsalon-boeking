@@ -344,20 +344,11 @@ function renderTicketCustomer() {
     $('#tk-cust-x').onclick = () => { t.customer = null; renderTicketCustomer(); $('#tk-cust-q').focus(); };
     return;
   }
-  box.innerHTML = `<input id="tk-cust-q" data-clear placeholder="Klant zoeken (optioneel)" autocomplete="off"><div id="tk-cust-sugg"></div>`;
-  const input = $('#tk-cust-q');
-  input.oninput = debounce(async () => {
-    const q = input.value.trim();
-    if (!q) return ($('#tk-cust-sugg').innerHTML = '');
-    const rows = await api(`/api/admin/customers?q=${encodeURIComponent(q)}`);
-    $('#tk-cust-sugg').innerHTML = rows.length ? `<div class="suggest" style="margin-top:.25rem">${rows.slice(0, 6).map((c, i) =>
-      `<button type="button" data-i="${i}">${esc(c.first_name)} ${esc(c.last_name)}<div class="sub">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</div></button>`).join('')}</div>` : '';
-    $$('#tk-cust-sugg [data-i]').forEach((b) => (b.onclick = () => {
-      const c = rows[Number(b.dataset.i)];
-      t.customer = { id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), email: c.email, phone: c.phone };
-      renderTicketCustomer();
-    }));
-  }, 200);
+  box.innerHTML = `<input id="tk-cust-q" data-clear placeholder="Klant zoeken of klik om door de lijst te scrollen (optioneel)" autocomplete="off"><div id="tk-cust-sugg" class="tk-cust-sugg"></div>`;
+  customerBrowser($('#tk-cust-q'), $('#tk-cust-sugg'), (c) => {
+    t.customer = { id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), email: c.email, phone: c.phone };
+    renderTicketCustomer();
+  }, { onFocus: true });
 }
 
 async function addPayment(method) {

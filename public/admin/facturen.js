@@ -98,15 +98,8 @@ function openInvoiceEditor({ customer = null, lines = [] }) {
       $('#inv-cust-x').onclick = () => { data.customer = null; drawCust(); };
       return;
     }
-    box.innerHTML = `<label><span>Klant zoeken (of hieronder zelf invullen)</span><input id="inv-cs" data-clear placeholder="Naam, telefoon of e-mail"></label><div id="inv-cs-res" class="inv-cs-res"></div>`;
-    const inp = $('#inv-cs');
-    inp.oninput = debounce(async () => {
-      const t = inp.value.trim();
-      if (t.length < 2) { $('#inv-cs-res').innerHTML = ''; return; }
-      const list = await api(`/api/admin/customers?q=${encodeURIComponent(t)}&limit=8`);
-      $('#inv-cs-res').innerHTML = list.map((c) => `<button type="button" data-c='${esc(JSON.stringify({ id: c.id, first_name: c.first_name, last_name: c.last_name, email: c.email, address: c.address, postcode: c.postcode, city: c.city }))}'>${esc(fullName(c))} <small>${esc(c.email || c.phone || '')}</small></button>`).join('') || '<span class="muted-txt">Niet gevonden: vul de gegevens zelf in.</span>';
-      $$('#inv-cs-res [data-c]').forEach((b) => (b.onclick = () => { data.customer = JSON.parse(b.dataset.c); fillFrom(data.customer); drawCust(); }));
-    }, 200);
+    box.innerHTML = `<label><span>Klant zoeken of door de lijst scrollen (of hieronder zelf invullen)</span><input id="inv-cs" data-clear placeholder="Naam, telefoon of e-mail"></label><div id="inv-cs-res"></div>`;
+    customerBrowser($('#inv-cs'), $('#inv-cs-res'), (c) => { data.customer = c; fillFrom(c); drawCust(); }, { onFocus: true });
   };
   const lineTotal = (l) => Math.max(0, l.qty * l.unit_price_cents - (l.discount_cents || 0));
   const drawTotal = () => {

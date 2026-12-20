@@ -3026,6 +3026,132 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     };
   });
 
+  // ---------- Rapportage ----------
+  /** Omzet en btw per document (bon of factuur), zonder verkochte cadeaubonnen (dat is vooruitbetaling) */
+  function revenueDocs(from, to) {
+    const docs = [];
+    const sales = db.prepare('SELECT id, date, total_cents, tip_cents FROM sales WHERE date BETWEEN ? AND ?').all(from, to);
+    const lineQ = db.prepare('SELECT kind, total_cents, vat_rate FROM sale_lines WHERE sale_id = ?');
+    for (const s of sales) {
+      const lines = lineQ.all(s.id);
+      docs.push({ kind: 'sale', date: s.date, vat: vatBreakdown(lines), tip_cents: s.tip_cents || 0,
+        giftcards_cents: lines.filter((l) => l.kind === 'giftcard').reduce((t, l) => t + l.total_cents, 0) });
+    }
+    const invQ = db.prepare('SELECT kind, total_cents, vat_rate FROM invoice_lines WHERE invoice_id = ?');
+    for (const inv of db.prepare('SELECT id, date FROM invoices WHERE date BETWEEN ? AND ?').all(from, to)) {
+      docs.push({ kind: 'invoice', date: inv.date, vat: vatBreakdown(invQ.all(inv.id)), tip_cents: 0, giftcards_cents: 0 });
+    }
+    return docs;
+  }
+  const QUARTER = (d) => `${d.slice(0, 4)}-K${Math.floor((Number(d.slice(5, 7)) - 1) / 3) + 1}`;
+
+  admin('GET', 'reports/revenue', ({ q }) => {
+    const group = ['month', 'quarter', 'year'].includes(q.get('group')) ? q.get('group') : 'month';
+    const year = Number(q.get('year')) || Number(now().date.slice(0, 4));
+    const firstSale = db.prepare('SELECT MIN(d) AS d FROM (SELECT MIN(date) AS d FROM sales UNION SELECT MIN(date) FROM invoices)').get().d;
+    const firstYear = firstSale ? Number(firstSale.slice(0, 4)) : year;
+    const thisYear = Number(now().date.slice(0, 4));
+    const from = group === 'year' ? `${Math.min(firstYear, thisYear)}-01-01` : `${year}-01-01`;
+    const to = group === 'year' ? `${thisYear}-12-31` : `${year}-12-31`;
+    const keys = group === 'month' ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
+      : group === 'quarter' ? [1, 2, 3, 4].map((k) => `${year}-K${k}`)
+      : Array.from({ length: thisYear - Math.min(firstYear, thisYear) + 1 }, (_, i) => String(Math.min(firstYear, thisYear) + i));
+    const keyOf = (d) => (group === 'month' ? d.slice(0, 7) : group === 'quarter' ? QUARTER(d) : d.slice(0, 4));
+    const blank = (key) => ({ key, sales: 0, invoices: 0, gross_cents: 0, net_cents: 0, vat_cents: 0, invoice_cents: 0, tip_cents: 0, giftcards_cents: 0, vat: {} });
+    const rows = new Map(keys.map((k) => [k, blank(k)]));
+    const total = blank('totaal');
+    for (const doc of revenueDocs(from, to)) {
+      for (const r of [rows.get(keyOf(doc.date)), total]) {
+        if (!r) continue;
+        r[doc.kind === 'sale' ? 'sales' : 'invoices'] += 1;
+        r.tip_cents += doc.tip_cents;
+        r.giftcards_cents += doc.giftcards_cents;
+        for (const v of doc.vat) {
+          r.gross_cents += v.gross_cents; r.net_cents += v.net_cents; r.vat_cents += v.vat_cents;
+          if (doc.kind === 'invoice') r.invoice_cents += v.gross_cents;
+          const t = r.vat[v.rate] || (r.vat[v.rate] = { net_cents: 0, vat_cents: 0, gross_cents: 0 });
+          t.net_cents += v.net_cents; t.vat_cents += v.vat_cents; t.gross_cents += v.gross_cents;
+        }
+      }
+    }
+    const rates = [...new Set([...rows.values(), total].flatMap((r) => Object.keys(r.vat).map(Number)))].sort((a, b) => a - b);
+    return { group, year, years: Array.from({ length: thisYear - Math.min(firstYear, thisYear) + 1 }, (_, i) => Math.min(firstYear, thisYear) + i).reverse(), rates, rows: [...rows.values()], total };
+  });
+
+  admin('GET', 'reports/insights', ({ q }) => {
+    const from = q.get('from'), to = q.get('to');
+    if (!isValidDate(from) || !isValidDate(to) || from > to) throw bad('Kies een geldige periode');
+    const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+    if (days > 3700) throw bad('Kies een periode van hoogstens 10 jaar');
+    // Afspraken met een klant (blokkades tellen niet mee)
+    const appts = db.prepare(`SELECT a.*, s.name AS service_name, s.parent_id, p.name AS parent_name, st.name AS staff_name FROM appointments a
+      LEFT JOIN services s ON s.id = a.service_id LEFT JOIN services p ON p.id = s.parent_id LEFT JOIN staff st ON st.id = a.staff_id
+      WHERE a.date BETWEEN ? AND ? AND a.customer_id IS NOT NULL AND a.status IN ('booked', 'no_show', 'cancelled')`).all(from, to);
+    const done = appts.filter((a) => a.status !== 'cancelled');
+    const top = (map, n = 10) => [...map.values()].sort((a, b) => b.count - a.count || b.cents - a.cents).slice(0, n);
+    const bump = (map, key, label, count = 1, cents = 0) => { const r = map.get(key) || map.set(key, { label, count: 0, cents: 0 }).get(key); r.count += count; r.cents += cents; };
+
+    const booked = new Map();
+    for (const a of done) if (a.service_id) bump(booked, a.parent_id || a.service_id, a.parent_name || a.service_name);
+    // Drukte: per weekdag en uur (begintijd), en per weekdag
+    const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
+    for (const a of done) heat[new Date(`${a.date}T12:00:00Z`).getUTCDay()][Math.floor(a.start_min / 60)] += 1;
+    const byDay = heat.map((h) => h.reduce((t, n) => t + n, 0));
+    const dates = new Map();
+    for (const a of done) dates.set(a.date, (dates.get(a.date) || 0) + 1);
+    const busiestDate = [...dates.entries()].sort((a, b) => b[1] - a[1])[0] || null;
+
+    // Verkoop (kassa en facturen)
+    const lines = [
+      ...db.prepare(`SELECT l.kind, l.ref_id, l.description, l.qty, l.total_cents, l.staff_id, s.customer_id, s.id AS doc FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE s.date BETWEEN ? AND ?`).all(from, to),
+      ...db.prepare(`SELECT l.kind, l.ref_id, l.description, l.qty, l.total_cents, NULL AS staff_id, i.customer_id, -i.id AS doc FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id WHERE i.date BETWEEN ? AND ?`).all(from, to),
+    ].filter((l) => l.kind !== 'giftcard');
+    const svcName = new Map(db.prepare('SELECT s.id, coalesce(p.id, s.id) AS top_id, coalesce(p.name, s.name) AS top_name FROM services s LEFT JOIN services p ON p.id = s.parent_id').all().map((r) => [r.id, r]));
+    const svcRev = new Map(), prods = new Map(), staffRev = new Map(), custRev = new Map();
+    for (const l of lines) {
+      if (l.kind === 'service') {
+        const s = svcName.get(l.ref_id);
+        bump(svcRev, s?.top_id ?? `d:${l.description}`, s?.top_name ?? l.description, l.qty, l.total_cents);
+      }
+      if (l.kind === 'product') bump(prods, l.ref_id ?? `d:${l.description}`, l.description, l.qty, l.total_cents);
+      if (l.staff_id) bump(staffRev, l.staff_id, '', 0, l.total_cents);
+      if (l.customer_id) bump(custRev, l.customer_id, '', 0, l.total_cents);
+    }
+    const staffNames = new Map(db.prepare('SELECT id, name FROM staff').all().map((s) => [s.id, s.name]));
+    const revenue = lines.reduce((t, l) => t + l.total_cents, 0);
+    const docs = new Set(lines.map((l) => l.doc)).size;
+    const custIds = [...custRev.keys()];
+    const custNames = new Map(custIds.length ? db.prepare(`SELECT id, trim(first_name || ' ' || last_name) AS name FROM customers WHERE id IN (${custIds.join(',')})`).all().map((c) => [c.id, c.name]) : []);
+    // Klanten: uniek in de periode, nieuw (eerste afspraak ooit in deze periode)
+    const visitors = new Set(done.map((a) => a.customer_id));
+    const firstVisit = db.prepare("SELECT customer_id, MIN(date) AS d FROM appointments WHERE customer_id IS NOT NULL AND status IN ('booked', 'no_show') GROUP BY customer_id").all();
+    const newCust = firstVisit.filter((r) => r.d >= from && r.d <= to).length;
+
+    return {
+      from, to, days,
+      appointments: {
+        total: done.length, cancelled: appts.length - done.length, no_show: done.filter((a) => a.status === 'no_show').length,
+        online: done.filter((a) => a.source === 'online').length,
+        minutes: done.reduce((t, a) => t + (a.end_min - a.start_min), 0),
+        per_staff: top(done.reduce((m, a) => (bump(m, a.staff_id, a.staff_name || ''), m), new Map()), 20),
+      },
+      customers: { unique: visitors.size, new: newCust, returning: Math.max(0, visitors.size - newCust), paying: custRev.size },
+      revenue: {
+        total_cents: revenue, docs, avg_doc_cents: docs ? Math.round(revenue / docs) : 0,
+        avg_customer_cents: custRev.size ? Math.round([...custRev.values()].reduce((t, r) => t + r.cents, 0) / custRev.size) : 0,
+        services_cents: lines.filter((l) => l.kind === 'service').reduce((t, l) => t + l.total_cents, 0),
+        products_cents: lines.filter((l) => l.kind === 'product').reduce((t, l) => t + l.total_cents, 0),
+      },
+      top_booked: top(booked),
+      top_service_revenue: [...svcRev.values()].sort((a, b) => b.cents - a.cents).slice(0, 10),
+      top_products: top(prods),
+      staff_revenue: [...staffRev.entries()].map(([id, r]) => ({ label: staffNames.get(id) || '?', cents: r.cents })).sort((a, b) => b.cents - a.cents),
+      top_customers: [...custRev.entries()].map(([id, r]) => ({ id, label: custNames.get(id) || '?', cents: r.cents })).sort((a, b) => b.cents - a.cents).slice(0, 10),
+      heat, by_day: byDay,
+      busiest_date: busiestDate ? { date: busiestDate[0], count: busiestDate[1] } : null,
+    };
+  });
+
   admin('GET', 'report', ({ q }) => {
     const date = q.get('date') || now().date;
     if (!isValidDate(date)) throw bad('Ongeldige datum');

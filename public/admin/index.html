@@ -31,6 +31,7 @@
         <button data-tab="producten">Producten</button>
         <button data-tab="rooster">Rooster</button>
         <button data-tab="medewerkers">Medewerkers</button>
+        <button data-tab="rapportage">Rapportage</button>
         <button data-tab="instellingen">Instellingen</button>
       </div>
       <div class="right">
@@ -47,8 +48,8 @@
         <button class="btn small ghost" id="today">Vandaag</button>
         <button class="iconbtn" id="prev" aria-label="Vorige">‹</button>
         <button class="iconbtn" id="next" aria-label="Volgende">›</button>
-        <select id="jump" class="small-select" title="Vanaf vandaag een aantal weken vooruit springen"></select>
         <input type="date" id="date-pick" class="datepick">
+        <select id="jump" class="small-select" title="Vooruit springen: vanaf vandaag 1 tot 12 weken" aria-label="Vooruit springen"></select>
         <strong id="range-label"></strong>
         <span class="grow"></span>
         <select id="staff-filter" class="small-select"></select>
@@ -159,10 +160,20 @@
     <!-- Behandelingen -->
     <section data-view="behandelingen" class="view hidden">
       <div class="page">
-        <div class="toolbar"><h2 class="grow">Behandelingen</h2><button class="btn small ghost" id="svc-cats">Categorieën</button><button class="btn small" id="add-service">+ Behandeling</button></div>
-        <p class="meta-line" style="margin:-.4rem 0 .8rem">Sleep een behandeling (⋮⋮) naar boven of beneden, of naar een andere categorie. Zo staat hij ook op de boekingspagina.</p>
-        <div id="price-plans"></div>
-        <div class="card"><table class="tbl" id="svc-table"></table></div>
+        <div class="toolbar" style="padding-left:0">
+          <div class="seg" id="svc-seg"><button data-svcsub="lijst" class="on">Behandelingen</button><button data-svcsub="pauzes">☕ Pauzes</button></div>
+        </div>
+        <div data-svcpage="lijst">
+          <div class="toolbar" style="padding-left:0"><button class="btn small" id="add-service">+ Behandeling</button><button class="btn small ghost" id="svc-cats">Categorieën aanpassen</button></div>
+          <p class="meta-line" style="margin:-.4rem 0 .8rem">Sleep een behandeling (⋮⋮) naar boven of beneden, of naar een andere categorie. Zo staat hij ook op de boekingspagina.</p>
+          <div id="price-plans"></div>
+          <div class="card"><table class="tbl" id="svc-table"></table></div>
+        </div>
+        <div data-svcpage="pauzes" class="hidden">
+          <div class="toolbar" style="padding-left:0"><button class="btn small" id="brk-new">+ Pauze</button></div>
+          <p class="meta-line" style="margin:-.4rem 0 .8rem">Vaste pauzes staan als blok in de agenda en zijn online niet te boeken. Je kunt meerdere pauzes per dag hebben (bv. koffie om 10:30 en lunch om 12:30). Een pauze op één dag overslaan of verschuiven doe je door er in de agenda op te klikken.</p>
+          <div id="brk-list"></div>
+        </div>
       </div>
     </section>
 
@@ -190,7 +201,7 @@
         <div id="r-rooster">
           <h2 class="r-week" id="r-week"></h2>
           <div class="card roster-card"><div id="roster-grid" class="roster-grid"></div></div>
-          <p class="hint">Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Met ☕ voeg je een (terugkerende) pauze toe; die staat in de agenda als blok en is online niet te boeken. ↻ = herhaalt. De online agenda volgt dit rooster, min afwezigheden en pauzes.</p>
+          <p class="hint">Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Pauzes (☕) zie je hier ook; die zet je in de agenda via <em>Behandelingen → Pauzes</em>. ↻ = herhaalt. De online agenda volgt dit rooster, min afwezigheden en pauzes.</p>
         </div>
         <div id="r-afwezig" class="hidden">
           <div class="card"><table class="tbl" id="abs-table"></table></div>
@@ -207,10 +218,18 @@
     </section>
 
     <!-- Instellingen -->
+    <section data-view="rapportage" class="view hidden">
+      <div class="page page-wide">
+        <div class="toolbar" style="padding-left:0"><div class="seg" id="rp-seg"><button data-rpsub="omzet" class="on">Omzet en btw</button><button data-rpsub="inzichten">Inzichten</button></div></div>
+        <div data-rppage="omzet" id="rp-omzet"></div>
+        <div data-rppage="inzichten" id="rp-inzichten" class="hidden"></div>
+      </div>
+    </section>
+
     <section data-view="instellingen" class="view hidden">
       <div class="page">
         <div class="set-layout">
-          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="behandelingen">Behandelingen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button></nav>
+          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button></nav>
           <form class="card" id="settings-form">
             <div class="set-pane" data-pane="salon">
           <h2>Salon</h2>
@@ -323,12 +342,6 @@
           <label><span>Bericht</span><textarea name="payment_request_template" rows="5"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Verstuur je vanuit de klantpagina of de kassa. Je kunt {voornaam} {naam} {bedrag} {omschrijving} {link} {salon} gebruiken; {link} is de betaallink (iDEAL, Bancontact, creditcard…).</p>
             </div>
-            <div class="set-pane" data-pane="behandelingen">
-          <h2>Categorieën van behandelingen</h2>
-          <div id="set-cats"></div>
-          <div class="set-actions"><button type="button" class="btn small ghost" id="set-cats-edit">Categorieën aanpassen</button></div>
-          <p class="meta-line">De volgorde van de behandelingen zelf verander je door ze te slepen bij <em>Behandelingen</em>.</p>
-            </div>
             <div class="set-pane" data-pane="prijzen">
           <h2>Prijswijzigingen</h2>
           <p class="meta-line" style="margin-top:0">Pas prijzen aan met een percentage of per behandeling, meteen of vanaf een datum. Zo zet je de prijzen voor het nieuwe jaar alvast klaar: tot die datum gelden de huidige prijzen, daarna gaan de nieuwe vanzelf in.</p>
@@ -380,6 +393,8 @@
   <script src="agenda-maand.js"></script>
   <script src="../factuur-pdf.js"></script>
   <script src="facturen.js"></script>
+  <script src="pauzes.js"></script>
+  <script src="rapportage.js"></script>
   <script src="betalen.js"></script>
   <script src="instellingen.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>

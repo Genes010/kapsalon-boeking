@@ -70,6 +70,8 @@ function bindApp() {
   $('#wl-btn').onclick = () => openWaitlist('list');
   $('#add-service').onclick = () => openService({});
   $('#svc-cats').onclick = openCategories;
+  $$('#svc-seg [data-svcsub]').forEach((b) => (b.onclick = () => showSvcSub(b.dataset.svcsub)));
+  $('#brk-new').onclick = () => openBreakGroup();
   $('#add-staff').onclick = () => openStaff({});
   $('#settings-form').onsubmit = saveSettings;
   $('#delay-btn').onclick = openDelay;
@@ -86,9 +88,10 @@ function switchTab(tab) {
   if (tab === 'kassa') showKassa();
   if (tab === 'producten') renderProducts();
   if (tab === 'klanten') loadCustomers();
-  if (tab === 'behandelingen') renderServices();
+  if (tab === 'behandelingen') showSvcSub(S.svcSub || 'lijst');
   if (tab === 'rooster') showRooster();
   if (tab === 'medewerkers') renderStaffTable();
+  if (tab === 'rapportage') showReports();
   if (tab === 'instellingen') renderSettings();
 }
 
@@ -606,43 +609,10 @@ function openAppt(a) {
         <span class="meta-line" style="margin-left:.5rem">of leeg laten voor een blokkade</span>
 `;
       const input = $('#cust-search');
-      // Klantenlijst om door te scrollen (bijladen onderaan); met zoekterm gefilterd
-      const PAGE = 50;
-      let run = 0, q = '', count = 0, total = 0, loading = false;
-      const rowHtml = (c) => `<button type="button" data-c='${esc(JSON.stringify({ id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone, email: c.email, blocked: c.blocked, blocked_reason: c.blocked_reason }))}'>
-          ${esc(c.first_name)} ${esc(c.last_name)}${c.blocked ? ' <span class="tag blocked-tag">zwarte lijst</span>' : ''}${c.no_shows ? ` <span class="tag noshow-tag">${c.no_shows} no-show</span>` : ''}
-          <div class="sub">${esc([c.phone, c.email].filter(Boolean).join(' · ')) || '&nbsp;'}</div></button>`;
-      const bindRows = () => $$('#cust-sugg [data-c]').forEach((b) => (b.onclick = () => { customer = JSON.parse(b.dataset.c); renderCustBox(); }));
-      const loadMore = async () => {
-        if (loading || count >= total) return;
-        loading = true;
-        const my = run;
-        const rows = await api(`/api/admin/customers?q=${encodeURIComponent(q)}&limit=${PAGE}&offset=${count}`).finally(() => { loading = false; });
-        if (my !== run) return;
-        $('#cust-sugg .suggest')?.insertAdjacentHTML('beforeend', rows.map(rowHtml).join(''));
-        count += rows.length;
-        if (!rows.length) total = count;
-        bindRows();
-      };
-      const load = async () => {
-        q = input.value.trim();
-        const my = ++run;
-        const [rows, cnt] = await Promise.all([
-          api(`/api/admin/customers?q=${encodeURIComponent(q)}&limit=${PAGE}&offset=0`),
-          api(`/api/admin/customers/count?q=${encodeURIComponent(q)}`),
-        ]);
-        if (my !== run) return;
-        count = rows.length;
-        total = cnt.total;
-        $('#cust-sugg').innerHTML = rows.length
-          ? `<div class="meta-line cust-count-line">${q ? `${total} gevonden` : `${total} klanten`}</div><div class="suggest cust-browse">${rows.map(rowHtml).join('')}</div>`
-          : `<div class="meta-line" style="margin:-.25rem 0 .5rem">Geen klant gevonden.</div>`;
-        const list = $('#cust-sugg .suggest');
-        if (list) list.onscroll = () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 60) loadMore(); };
-        bindRows();
-      };
-      input.oninput = debounce(load, 200);
-      load();
+      customerBrowser(input, $('#cust-sugg'), (c) => {
+        customer = { id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone, email: c.email, blocked: c.blocked, blocked_reason: c.blocked_reason };
+        renderCustBox();
+      });
       $('#cust-new').onclick = () => { newCustomer = { first_name: input.value.trim() }; renderCustBox(); };
     }
   }
@@ -881,7 +851,6 @@ function openCategories() {
       closeModal();
       toast('Categorieën opgeslagen');
       if (S.tab === 'behandelingen') renderServices();
-      if (S.tab === 'instellingen') renderCategoriesCard?.();
     } catch (err) { $('#cat-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
   draw();
@@ -1190,4 +1159,59 @@ function serviceColor(id) {
 function apptColor(a, st) {
   const own = S.boot.settings.agenda_color !== 'staff' && a.service_id ? serviceColor(a.service_id) : '';
   return own || st?.color || '#888';
+}
+
+/** Behandelingen-scherm: lijst of pauzes */
+function showSvcSub(sub) {
+  S.svcSub = sub;
+  $$('#svc-seg [data-svcsub]').forEach((b) => b.classList.toggle('on', b.dataset.svcsub === sub));
+  $$('[data-svcpage]').forEach((p) => p.classList.toggle('hidden', p.dataset.svcpage !== sub));
+  if (sub === 'pauzes') loadBreaksTab(); else renderServices();
+}
+
+/**
+ * Klant kiezen: zoeken op naam, telefoon of e-mail, of door het hele klantenbestand scrollen (bijladen onderaan).
+ * Wordt gebruikt bij afspraak, kassa, wachtlijst en factuur. onPick krijgt de volledige klantregel.
+ * Met onFocus: true verschijnt de lijst pas als je in het zoekveld klikt (bv. in de kassa).
+ */
+function customerBrowser(input, box, onPick, { onFocus = false } = {}) {
+  const PAGE = 50;
+  let run = 0, q = '', count = 0, total = 0, loading = false;
+  const rows = new Map();
+  const rowHtml = (c) => { rows.set(c.id, c); return `<button type="button" data-cid="${c.id}">
+      ${esc(c.first_name)} ${esc(c.last_name)}${c.blocked ? ' <span class="tag blocked-tag">zwarte lijst</span>' : ''}${c.no_shows ? ` <span class="tag noshow-tag">${c.no_shows} no-show</span>` : ''}
+      <div class="sub">${esc([c.phone, c.email].filter(Boolean).join(' · ')) || '&nbsp;'}</div></button>`; };
+  const bindRows = () => $$('[data-cid]', box).forEach((b) => (b.onclick = () => onPick(rows.get(Number(b.dataset.cid)))));
+  const loadMore = async () => {
+    if (loading || count >= total) return;
+    loading = true;
+    const my = run;
+    const list = await api(`/api/admin/customers?q=${encodeURIComponent(q)}&limit=${PAGE}&offset=${count}`).finally(() => { loading = false; });
+    if (my !== run) return;
+    $('.suggest', box)?.insertAdjacentHTML('beforeend', list.map(rowHtml).join(''));
+    count += list.length;
+    if (!list.length) total = count;
+    bindRows();
+  };
+  const load = async () => {
+    q = input.value.trim();
+    const my = ++run;
+    const [list, cnt] = await Promise.all([
+      api(`/api/admin/customers?q=${encodeURIComponent(q)}&limit=${PAGE}&offset=0`),
+      api(`/api/admin/customers/count?q=${encodeURIComponent(q)}`),
+    ]);
+    if (my !== run) return;
+    count = list.length;
+    total = cnt.total;
+    box.innerHTML = list.length
+      ? `<div class="meta-line cust-count-line">${q ? `${total} gevonden` : `${total} klanten`}</div><div class="suggest cust-browse">${list.map(rowHtml).join('')}</div>`
+      : `<div class="meta-line" style="margin:-.25rem 0 .5rem">Geen klant gevonden.</div>`;
+    const el = $('.suggest', box);
+    if (el) el.onscroll = () => { if (el.scrollTop + el.clientHeight > el.scrollHeight - 60) loadMore(); };
+    bindRows();
+  };
+  input.oninput = debounce(load, 200);
+  if (onFocus) input.onfocus = () => { if (!box.innerHTML) load(); };
+  else load();
+  return { reload: load };
 }
