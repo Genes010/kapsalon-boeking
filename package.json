@@ -1,0 +1,16 @@
+{
+  "name": "kapsalon-boeking",
+  "version": "0.1.0",
+  "description": "Online afspraken boeken voor een kapsalon, met agenda voor de salon",
+  "type": "module",
+  "main": "server.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

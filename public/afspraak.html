@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Je afspraak</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="site-header"><div class="wrap"><h1 id="salon-name">Je afspraak</h1></div></header>
+  <main class="wrap" style="padding-top:1.5rem">
+    <section class="card" id="box"><div class="empty">Laden…</div></section>
+    <p><a href="/">Nieuwe afspraak maken</a></p>
+  </main>
+  <script src="/common.js"></script>
+  <script>
+    const token = location.pathname.split('/').pop();
+    async function load() {
+      const [info, r] = await Promise.all([api('/api/info'), api(`/api/bookings/${encodeURIComponent(token)}`)]);
+      $('#salon-name').textContent = info.salon_name;
+      const a = r.appointment;
+      const cancelled = a.status === 'cancelled';
+      $('#box').innerHTML = `
+        <h2>${cancelled ? 'Deze afspraak is geannuleerd' : `Hoi ${esc(a.customer_name.split(' ')[0])}, je afspraak`}</h2>
+        <div class="summary"><dl>
+          <dt>Behandeling</dt><dd>${esc(a.service_name || '-')}</dd>
+          <dt>Bij</dt><dd>${esc(a.staff_name)}</dd>
+          <dt>Datum</dt><dd>${longDate(a.date)}</dd>
+          <dt>Tijd</dt><dd>${a.start} – ${a.end}</dd>
+          ${a.price_cents != null ? `<dt>Prijs</dt><dd>${euro(a.price_cents)}</dd>` : ''}
+        </dl></div>
+        <div id="msg"></div>
+        ${r.can_cancel ? '<div class="actions"><span></span><button class="btn danger" id="cancel">Afspraak annuleren</button></div>'
+          : cancelled ? '' : `<p class="empty">Annuleren of verzetten? Bel de salon: ${esc(r.phone)}</p>`}`;
+      $('#cancel')?.addEventListener('click', async () => {
+        if (!confirm('Weet je zeker dat je deze afspraak wilt annuleren?')) return;
+        try {
+          await api(`/api/bookings/${encodeURIComponent(token)}/cancel`, { method: 'POST' });
+          load();
+        } catch (e) {
+          $('#msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+        }
+      });
+    }
+    load().catch((e) => { $('#box').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; });
+  </script>
+</body>
+</html>

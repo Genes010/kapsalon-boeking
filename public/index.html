@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Afspraak maken</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <h1 id="salon-name">Afspraak maken</h1>
+      <div class="meta" id="salon-meta"></div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <ol class="steps" id="steps">
+      <li data-step="1">1. Behandeling</li>
+      <li data-step="2">2. Medewerker</li>
+      <li data-step="3">3. Datum en tijd</li>
+      <li data-step="4">4. Gegevens</li>
+    </ol>
+
+    <section class="card" data-panel="1">
+      <h2>Kies een behandeling</h2>
+      <div id="services"></div>
+    </section>
+
+    <section class="card hidden" data-panel="2">
+      <h2>Bij wie wil je een afspraak?</h2>
+      <div id="staff"></div>
+      <div class="actions"><button class="btn ghost" data-back>Terug</button></div>
+    </section>
+
+    <section class="card hidden" data-panel="3">
+      <h2>Kies een datum en tijd</h2>
+      <div class="split">
+        <div>
+          <div class="cal-head">
+            <button class="iconbtn" id="prev-month" aria-label="Vorige maand">‹</button>
+            <strong id="month-label"></strong>
+            <button class="iconbtn" id="next-month" aria-label="Volgende maand">›</button>
+          </div>
+          <div class="cal" id="cal"></div>
+        </div>
+        <div>
+          <div id="day-label" class="empty">Kies eerst een dag in de kalender.</div>
+          <div class="times" id="times"></div>
+        </div>
+      </div>
+      <div class="actions"><button class="btn ghost" data-back>Terug</button></div>
+    </section>
+
+    <section class="card hidden" data-panel="4">
+      <h2>Je gegevens</h2>
+      <div class="split">
+        <form id="details" novalidate>
+          <div class="row2">
+            <label><span>Voornaam *</span><input name="first_name" autocomplete="given-name" required></label>
+            <label><span>Achternaam</span><input name="last_name" autocomplete="family-name"></label>
+          </div>
+          <label><span>E-mailadres *</span><input name="email" type="email" autocomplete="email" required></label>
+          <label><span>Telefoonnummer *</span><input name="phone" type="tel" autocomplete="tel" required></label>
+          <label><span>Opmerking (optioneel)</span><textarea name="notes" rows="3" placeholder="Bijvoorbeeld: graag een kopje thee"></textarea></label>
+          <div id="form-msg"></div>
+          <div class="actions">
+            <button type="button" class="btn ghost" data-back>Terug</button>
+            <button type="submit" class="btn" id="submit">Afspraak bevestigen</button>
+          </div>
+        </form>
+        <div class="summary" id="summary"></div>
+      </div>
+    </section>
+
+    <section class="card hidden" data-panel="5">
+      <div class="success-icon">✓</div>
+      <h2>Je afspraak staat gepland</h2>
+      <div class="summary" id="done-summary"></div>
+      <p>Bewaar deze link om je afspraak later te bekijken of te annuleren:<br><a id="manage-link"></a></p>
+      <button class="btn ghost" onclick="location.reload()">Nog een afspraak maken</button>
+    </section>
+
+    <footer class="site" id="footer"></footer>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/book.js"></script>
+</body>
+</html>

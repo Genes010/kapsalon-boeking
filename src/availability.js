@@ -1,0 +1,127 @@
+// Berekent vrije tijdsloten. Alle tijden zijn lokale salontijd:
+// datum als 'YYYY-MM-DD', tijden als minuten na middernacht.
+
+export const toMin = (hhmm) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+
+export const toHHMM = (min) =>
+  `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+/** Weekdag (0 = zondag) van een 'YYYY-MM-DD'-datum, onafhankelijk van tijdzone. */
+export function weekday(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+export function addDays(dateStr, n) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return dt.toISOString().slice(0, 10);
+}
+
+export const isValidDate = (s) =>
+  typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s;
+
+export function worksOn(staff, dateStr) {
+  return String(staff.work_days)
+    .split(',')
+    .filter(Boolean)
+    .map(Number)
+    .includes(weekday(dateStr));
+}
+
+export const overlaps = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && bStart < aEnd;
+
+/**
+ * Vrije starttijden voor één medewerker op één dag.
+ * @param {object} o
+ * @param {{open:string, close:string}|null} o.hours  openingstijden die dag
+ * @param {number} o.duration   duur behandeling in minuten
+ * @param {number} o.step       stapgrootte in minuten
+ * @param {{start_min:number,end_min:number}[]} o.busy  bestaande afspraken
+ * @param {number} [o.earliest] eerste toegestane starttijd (bv. nu + minimale voortijd)
+ */
+export function freeSlots({ hours, duration, step, busy, earliest = 0 }) {
+  if (!hours) return [];
+  const open = toMin(hours.open);
+  const close = toMin(hours.close);
+  const out = [];
+  for (let t = open; t + duration <= close; t += step) {
+    if (t < earliest) continue;
+    if (busy.some((b) => overlaps(t, t + duration, b.start_min, b.end_min))) continue;
+    out.push(t);
+  }
+  return out;
+}
+
+/** Huidige datum en minuten in de tijdzone van de salon. */
+export function nowLocal(tz = process.env.TZ_SALON || 'Europe/Amsterdam', now = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(now)
+      .map((p) => [p.type, p.value])
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: Number(parts.hour) * 60 + Number(parts.minute),
+  };
+}
+
+export function busyFor(db, staffId, date, excludeId = null) {
+  return db
+    .prepare(
+      `SELECT id, start_min, end_min FROM appointments
+       WHERE staff_id = ? AND date = ? AND status = 'booked' AND id IS NOT ?`
+    )
+    .all(staffId, date, excludeId);
+}
+
+/**
+ * Vrije sloten voor online boeken. Geeft per starttijd de medewerkers die vrij zijn.
+ * @returns {{time:string, minutes:number, staff_ids:number[]}[]}
+ */
+export function onlineSlots(db, settings, { date, service, staffList, now = nowLocal() }) {
+  const hours = settings.opening_hours[weekday(date)] ?? null;
+  if (!hours) return [];
+
+  const lastDate = addDays(now.date, settings.max_days_ahead);
+  if (date < now.date || date > lastDate) return [];
+
+  let earliest = 0;
+  if (date === now.date) earliest = now.minutes + settings.min_notice_min;
+  else if (date === addDays(now.date, 1) && now.minutes + settings.min_notice_min > 1440) {
+    earliest = now.minutes + settings.min_notice_min - 1440;
+  }
+  // Starttijden altijd netjes op de stapgrootte
+  const step = settings.slot_step_min;
+  earliest = Math.ceil(earliest / step) * step;
+
+  const byTime = new Map();
+  for (const s of staffList) {
+    if (!worksOn(s, date)) continue;
+    const slots = freeSlots({
+      hours,
+      duration: service.duration_min,
+      step,
+      busy: busyFor(db, s.id, date),
+      earliest,
+    });
+    for (const t of slots) {
+      if (!byTime.has(t)) byTime.set(t, []);
+      byTime.get(t).push(s.id);
+    }
+  }
+  return [...byTime.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([t, ids]) => ({ time: toHHMM(t), minutes: t, staff_ids: ids }));
+}

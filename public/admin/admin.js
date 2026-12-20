@@ -1,0 +1,701 @@
+// Salon-agenda: dag/weekoverzicht per medewerker, afspraken maken, verslepen en beheren
+const PX_PER_MIN = 1.5;
+const S = { boot: null, mode: 'day', date: null, staffFilter: '', appts: [], tab: 'agenda' };
+
+// ---------- Opstart en inloggen ----------
+async function start() {
+  const { logged_in } = await api('/api/admin/me');
+  if (!logged_in) return showLogin();
+  await loadBoot();
+  $('#login').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  S.date = S.date || S.boot.today;
+  const saved = JSON.parse(localStorage.getItem('agenda-view') || '{}');
+  if (saved.mode) S.mode = saved.mode;
+  if (saved.staffFilter !== undefined) S.staffFilter = saved.staffFilter;
+  bindApp();
+  renderStaffFilter();
+  syncToolbar();
+  loadCalendar();
+  setInterval(() => S.tab === 'agenda' && loadCalendar(true), 60_000); // nieuwe online boekingen ophalen
+}
+
+function showLogin() {
+  $('#login').classList.remove('hidden');
+  $('#app').classList.add('hidden');
+  $('#login-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/login', { method: 'POST', body: { password: e.target.password.value } });
+      start();
+    } catch (err) {
+      $('#login-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+    }
+  };
+}
+
+async function loadBoot() {
+  S.boot = await api('/api/admin/bootstrap');
+  $('#brand').textContent = S.boot.settings.salon_name;
+  document.title = `Agenda – ${S.boot.settings.salon_name}`;
+}
+
+let bound = false;
+function bindApp() {
+  if (bound) return;
+  bound = true;
+  $$('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  $('#logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); location.reload(); };
+  $('#today').onclick = () => { S.date = S.boot.today; syncToolbar(); loadCalendar(); };
+  $('#prev').onclick = () => step(-1);
+  $('#next').onclick = () => step(1);
+  $('#date-pick').onchange = (e) => { if (e.target.value) { S.date = e.target.value; syncToolbar(); loadCalendar(); } };
+  $$('.seg [data-mode]').forEach((b) => b.addEventListener('click', () => { S.mode = b.dataset.mode; saveView(); syncToolbar(); loadCalendar(); }));
+  $('#staff-filter').onchange = (e) => { S.staffFilter = e.target.value; saveView(); loadCalendar(); };
+  $('#new-appt').onclick = () => {
+    const staffId = Number(S.staffFilter) || workingStaff(S.date)[0]?.id || S.boot.staff[0]?.id;
+    openAppt({ date: S.date, start: defaultStart(), staff_id: staffId });
+  };
+  $('#overlay').addEventListener('click', (e) => { if (e.target.id === 'overlay') closeModal(); });
+  $('#modal-close').onclick = closeModal;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModal();
+    if (S.tab !== 'agenda' || !$('#overlay').classList.contains('hidden') || e.target.matches('input,textarea,select')) return;
+    if (e.key === 'ArrowLeft') step(-1);
+    if (e.key === 'ArrowRight') step(1);
+    if (e.key === 't') $('#today').click();
+  });
+  $('#cust-q').addEventListener('input', debounce(loadCustomers, 200));
+  $('#add-service').onclick = () => openService({});
+  $('#add-staff').onclick = () => openStaff({});
+  $('#settings-form').onsubmit = saveSettings;
+}
+
+const saveView = () => localStorage.setItem('agenda-view', JSON.stringify({ mode: S.mode, staffFilter: S.staffFilter }));
+
+function switchTab(tab) {
+  S.tab = tab;
+  $$('.tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  $$('[data-view]').forEach((v) => v.classList.toggle('hidden', v.dataset.view !== tab));
+  if (tab === 'agenda') loadCalendar();
+  if (tab === 'klanten') loadCustomers();
+  if (tab === 'behandelingen') renderServices();
+  if (tab === 'medewerkers') renderStaffTable();
+  if (tab === 'instellingen') renderSettings();
+}
+
+function step(dir) {
+  S.date = addDaysISO(S.date, dir * (S.mode === 'week' ? 7 : 1));
+  syncToolbar();
+  loadCalendar();
+}
+
+function syncToolbar() {
+  $$('.seg [data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === S.mode));
+  $('#date-pick').value = S.date;
+  if (S.mode === 'day') {
+    $('#range-label').textContent = longDate(S.date);
+  } else {
+    const from = weekStart(S.date), to = addDaysISO(from, 6);
+    const f = parseDate(from), t = parseDate(to);
+    $('#range-label').textContent = `${f.getDate()} ${f.getMonth() !== t.getMonth() ? MONTHS[f.getMonth()] + ' ' : ''}– ${t.getDate()} ${MONTHS[t.getMonth()]} ${t.getFullYear()}`;
+  }
+}
+
+function renderStaffFilter() {
+  const active = S.boot.staff.filter((s) => s.active);
+  $('#staff-filter').innerHTML = `<option value="">Alle medewerkers</option>` +
+    active.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  if (!active.some((s) => String(s.id) === S.staffFilter)) S.staffFilter = '';
+  $('#staff-filter').value = S.staffFilter;
+}
+
+// ---------- Agenda ----------
+const weekStart = (d) => { const wd = (parseDate(d).getDay() + 6) % 7; return addDaysISO(d, -wd); };
+const worksOn = (s, date) => String(s.work_days).split(',').map(Number).includes(parseDate(date).getDay());
+const workingStaff = (date) => S.boot.staff.filter((s) => s.active && worksOn(s, date));
+const staffById = (id) => S.boot.staff.find((s) => s.id === Number(id));
+const hoursFor = (date) => S.boot.settings.opening_hours[parseDate(date).getDay()] || null;
+
+function defaultStart() {
+  const h = hoursFor(S.date);
+  return h ? h.open : '09:00';
+}
+
+async function loadCalendar(quiet) {
+  const from = S.mode === 'week' ? weekStart(S.date) : S.date;
+  const days = S.mode === 'week' ? 7 : 1;
+  try {
+    const r = await api(`/api/admin/calendar?from=${from}&days=${days}`);
+    S.appts = r.appointments;
+    renderCalendar(from, days);
+  } catch (e) {
+    if (e.status === 401) return location.reload();
+    if (!quiet) toast(e.message);
+  }
+}
+
+function columns(from, days) {
+  if (S.mode === 'day') {
+    let list = S.boot.staff.filter((s) => s.active && (worksOn(s, from) || S.appts.some((a) => a.staff_id === s.id)));
+    if (S.staffFilter) list = S.boot.staff.filter((s) => String(s.id) === S.staffFilter);
+    if (!list.length) list = S.boot.staff.filter((s) => s.active);
+    return list.map((s) => ({ date: from, staff: s }));
+  }
+  const staff = S.staffFilter ? staffById(S.staffFilter) : null;
+  return Array.from({ length: days }, (_, i) => ({ date: addDaysISO(from, i), staff }));
+}
+
+function visibleRange(cols) {
+  let lo = 24 * 60, hi = 0;
+  for (const h of Object.values(S.boot.settings.opening_hours)) {
+    if (!h) continue;
+    lo = Math.min(lo, toMin(h.open));
+    hi = Math.max(hi, toMin(h.close));
+  }
+  for (const a of S.appts) { lo = Math.min(lo, a.start_min); hi = Math.max(hi, a.end_min); }
+  if (lo >= hi) { lo = 9 * 60; hi = 18 * 60; }
+  lo = Math.max(0, Math.floor(lo / 60) * 60 - 60);
+  hi = Math.min(24 * 60, Math.ceil(hi / 60) * 60 + 60);
+  return { lo, hi };
+}
+
+/** Overlappende afspraken naast elkaar zetten. */
+function layoutLanes(list) {
+  const sorted = [...list].sort((a, b) => a.start_min - b.start_min || b.end_min - a.end_min);
+  const out = [];
+  let cluster = [], clusterEnd = -1;
+  const flush = () => {
+    const lanes = [];
+    for (const a of cluster) {
+      let lane = lanes.findIndex((end) => end <= a.start_min);
+      if (lane === -1) { lane = lanes.length; lanes.push(0); }
+      lanes[lane] = a.end_min;
+      out.push({ a, lane });
+    }
+    for (const o of out.slice(out.length - cluster.length)) o.lanes = lanes.length;
+    cluster = [];
+  };
+  for (const a of sorted) {
+    if (a.start_min >= clusterEnd && cluster.length) flush();
+    cluster.push(a);
+    clusterEnd = Math.max(clusterEnd, a.end_min);
+  }
+  if (cluster.length) flush();
+  return out;
+}
+
+function renderCalendar(from, days) {
+  const cols = columns(from, days);
+  const { lo, hi } = visibleRange(cols);
+  const H = (hi - lo) * PX_PER_MIN;
+  const minW = S.mode === 'day' ? 170 : 120;
+  const cal = $('#calendar');
+  const prevScroll = cal.scrollTop;
+  const firstRender = !cal.firstChild || cal.dataset.key !== `${S.mode}`;
+  cal.dataset.key = S.mode;
+
+  const hourPx = 60 * PX_PER_MIN;
+  const bg = `repeating-linear-gradient(to bottom, #ebe4de 0 1px, transparent 1px ${hourPx / 2}px, #f5f1ed ${hourPx / 2}px ${hourPx / 2 + 1}px, transparent ${hourPx / 2 + 1}px ${hourPx}px)`;
+  const now = new Date();
+  const todayISO = fmtISO(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+
+  let html = `<div class="cal-grid" style="grid-template-columns:56px repeat(${cols.length}, minmax(${minW}px, 1fr)); grid-template-rows:auto ${H}px">`;
+  html += '<div class="cal-corner"></div>';
+  cols.forEach((c) => {
+    const count = S.appts.filter((a) => matchCol(a, c) && a.customer_id).length;
+    const title = S.mode === 'day'
+      ? `<span class="dot" style="background:${esc(c.staff.color)}"></span>${esc(c.staff.name)}`
+      : `${DAYS_SHORT[parseDate(c.date).getDay()]} ${parseDate(c.date).getDate()}`;
+    html += `<div class="cal-colhead ${c.date === todayISO && S.mode === 'week' ? 'today' : ''}">${title}<span class="count">${count || ''}</span></div>`;
+  });
+
+  // Tijden-kolom
+  html += `<div class="cal-times" style="height:${H}px">`;
+  for (let m = lo + 60; m < hi; m += 60) html += `<div style="top:${(m - lo) * PX_PER_MIN}px">${toHHMM(m)}</div>`;
+  html += '</div>';
+
+  cols.forEach((c, ci) => {
+    html += `<div class="cal-col" data-col="${ci}" style="height:${H}px; background-image:${bg}">`;
+    // Gesloten / niet werkzaam
+    const h = hoursFor(c.date);
+    const off = c.staff && !worksOn(c.staff, c.date);
+    if (!h || off) html += `<div class="closed" style="top:0;height:${H}px"></div>`;
+    else {
+      const o = toMin(h.open), cl = toMin(h.close);
+      if (o > lo) html += `<div class="closed" style="top:0;height:${(o - lo) * PX_PER_MIN}px"></div>`;
+      if (cl < hi) html += `<div class="closed" style="top:${(cl - lo) * PX_PER_MIN}px;height:${(hi - cl) * PX_PER_MIN}px"></div>`;
+    }
+    if (c.date === todayISO && nowMin > lo && nowMin < hi) html += `<div class="now-line" style="top:${(nowMin - lo) * PX_PER_MIN}px"></div>`;
+    html += '<div class="hover-slot"></div>';
+
+    for (const { a, lane, lanes } of layoutLanes(S.appts.filter((a) => matchCol(a, c)))) {
+      const st = staffById(a.staff_id);
+      const color = st?.color || '#888';
+      const top = (a.start_min - lo) * PX_PER_MIN;
+      const height = Math.max((a.end_min - a.start_min) * PX_PER_MIN - 2, 16);
+      const w = 100 / lanes;
+      const short = a.end_min - a.start_min <= 20;
+      const block = !a.customer_id;
+      html += `<div class="appt ${block ? 'block' : ''}" data-id="${a.id}"
+        style="top:${top}px;height:${height}px;left:calc(${lane * w}% + 2px);width:calc(${w}% - 4px);background:${color}22;border-left-color:${color}">
+        ${short
+          ? `<div class="n"><span class="t">${a.start}</span> ${esc(a.customer_name || a.notes || 'Geblokkeerd')}</div>`
+          : `<div class="t">${a.start}–${a.end}${a.source === 'online' ? '<span class="badge">online</span>' : ''}</div>
+             <div class="n">${esc(a.customer_name || 'Geblokkeerd')}</div>
+             <div class="s">${esc(a.service_name || a.notes || '')}${S.mode === 'week' && !S.staffFilter ? ` · ${esc(a.staff_name)}` : ''}</div>`}
+      </div>`;
+    }
+    html += '</div>';
+  });
+  html += '</div>';
+  cal.innerHTML = html;
+
+  if (firstRender) {
+    const h = hoursFor(S.date);
+    cal.scrollTop = Math.max(0, ((h ? toMin(h.open) : 9 * 60) - lo - 30) * PX_PER_MIN);
+  } else cal.scrollTop = prevScroll;
+
+  bindCalendar(cols, lo);
+}
+
+function matchCol(a, c) {
+  return a.date === c.date && (!c.staff || a.staff_id === c.staff.id);
+}
+
+function bindCalendar(cols, lo) {
+  const stepMin = S.boot.settings.slot_step_min || 15;
+  const minuteAt = (col, clientY) => {
+    const r = col.getBoundingClientRect();
+    return lo + Math.floor((clientY - r.top) / PX_PER_MIN / stepMin) * stepMin;
+  };
+
+  $$('#calendar .cal-col').forEach((col) => {
+    const c = cols[Number(col.dataset.col)];
+    const hover = $('.hover-slot', col);
+    col.addEventListener('mousemove', (e) => {
+      if (e.target.closest('.appt')) { hover.style.display = 'none'; return; }
+      hover.style.display = '';
+      const m = minuteAt(col, e.clientY);
+      hover.style.top = `${(m - lo) * PX_PER_MIN}px`;
+      hover.style.height = `${stepMin * PX_PER_MIN}px`;
+      hover.textContent = toHHMM(m);
+    });
+    col.addEventListener('click', (e) => {
+      if (e.target.closest('.appt')) return;
+      const staffId = c.staff?.id || Number(S.staffFilter) || workingStaff(c.date)[0]?.id || S.boot.staff[0]?.id;
+      openAppt({ date: c.date, start: toHHMM(minuteAt(col, e.clientY)), staff_id: staffId });
+    });
+  });
+
+  $$('#calendar .appt').forEach((el) => {
+    el.addEventListener('pointerdown', (e) => startDrag(e, el, cols, lo, stepMin));
+  });
+}
+
+function startDrag(e, el, cols, lo, stepMin) {
+  if (e.button !== 0) return;
+  const a = S.appts.find((x) => x.id === Number(el.dataset.id));
+  const startY = e.clientY, startX = e.clientX;
+  const origTop = parseFloat(el.style.top);
+  const colEls = $$('#calendar .cal-col');
+  const origCol = el.parentElement;
+  let dragging = false, targetCol = origCol, newStart = a.start_min;
+  el.setPointerCapture(e.pointerId);
+
+  const move = (ev) => {
+    const dy = ev.clientY - startY, dx = ev.clientX - startX;
+    if (!dragging && Math.hypot(dx, dy) < 5) return;
+    if (!dragging) {
+      dragging = true;
+      el.classList.add('dragging');
+      el.style.left = '2px';
+      el.style.width = 'calc(100% - 4px)';
+    }
+    const deltaMin = Math.round(dy / PX_PER_MIN / stepMin) * stepMin;
+    newStart = Math.max(0, Math.min(24 * 60 - (a.end_min - a.start_min), a.start_min + deltaMin));
+    const over = colEls.find((c) => { const r = c.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX < r.right; });
+    if (over && over !== targetCol) { targetCol = over; over.appendChild(el); }
+    el.style.top = `${(newStart - lo) * PX_PER_MIN}px`;
+    $('.t', el).textContent = `${toHHMM(newStart)}–${toHHMM(newStart + a.end_min - a.start_min)}`;
+  };
+
+  const up = async () => {
+    el.removeEventListener('pointermove', move);
+    el.removeEventListener('pointerup', up);
+    el.removeEventListener('pointercancel', up);
+    if (!dragging) return openAppt(a);
+    const c = cols[Number(targetCol.dataset.col)];
+    const patch = { date: c.date, start: toHHMM(newStart), staff_id: c.staff ? c.staff.id : a.staff_id };
+    if (patch.date === a.date && newStart === a.start_min && patch.staff_id === a.staff_id) {
+      el.style.top = `${origTop}px`;
+      return loadCalendar();
+    }
+    try {
+      await saveWithOverlap((allow) => api(`/api/admin/appointments/${a.id}`, { method: 'PUT', body: { ...patch, allow_overlap: allow } }));
+      toast(`Verplaatst naar ${patch.start}${c.staff && c.staff.id !== a.staff_id ? ` bij ${c.staff.name}` : ''}`);
+    } catch (err) {
+      if (err.message !== 'cancelled') toast(err.message);
+    }
+    loadCalendar();
+  };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+}
+
+/** Bij een overlap (409) vragen of het toch mag. */
+async function saveWithOverlap(fn) {
+  try {
+    return await fn(false);
+  } catch (e) {
+    if (e.status === 409 && confirm(e.message)) return fn(true);
+    if (e.status === 409) throw new Error('cancelled');
+    throw e;
+  }
+}
+
+// ---------- Afspraak-venster ----------
+function openAppt(a) {
+  const isNew = !a.id;
+  const services = S.boot.services.filter((s) => s.active || s.id === a.service_id);
+  const staff = S.boot.staff.filter((s) => s.active || s.id === a.staff_id);
+  const dur = a.end_min ? a.end_min - a.start_min : (services[0]?.duration_min || 30);
+  const svcId = a.id ? a.service_id : null;
+  const cust = a.customer_id ? { id: a.customer_id, name: a.customer_name, phone: a.phone, email: a.email } : null;
+
+  openModal(isNew ? 'Nieuwe afspraak' : 'Afspraak', `
+    <form id="appt-form" autocomplete="off">
+      <div class="cust-box" id="cust-box"></div>
+      <label><span>Behandeling</span>
+        <select name="service_id">
+          <option value="">— Geen (blokkade / pauze) —</option>
+          ${groupedServiceOptions(services, svcId ?? (isNew ? services[0]?.id : null))}
+        </select></label>
+      <label><span>Medewerker</span>
+        <select name="staff_id">${staff.map((s) => `<option value="${s.id}" ${s.id === Number(a.staff_id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+      <div class="row2">
+        <label><span>Datum</span><input type="date" name="date" value="${a.date}" required></label>
+        <label><span>Begintijd</span><input type="time" name="start" value="${a.start}" step="300" required></label>
+      </div>
+      <div class="row2">
+        <label><span>Duur (minuten)</span><input type="number" name="duration_min" min="5" max="720" step="5" value="${dur}"></label>
+        <label><span>Eindtijd</span><input name="end" disabled></label>
+      </div>
+      <label><span>Notitie</span><textarea name="notes" rows="3">${esc(a.notes || '')}</textarea></label>
+      <div id="appt-msg"></div>
+      <div class="actions">
+        ${isNew ? '<span></span>' : '<button type="button" class="btn ghost" id="appt-cancel" style="color:var(--err);border-color:var(--err)">Afspraak annuleren</button>'}
+        <button class="btn">Opslaan</button>
+      </div>
+      ${!isNew ? `<div class="meta-line">${a.source === 'online' ? 'Online geboekt' : 'Ingepland door salon'} op ${esc(a.created_at)}</div>` : ''}
+    </form>`);
+
+  const f = $('#appt-form');
+  let customer = cust;
+  let newCustomer = null;
+  renderCustBox();
+
+  const updateEnd = () => {
+    const s = f.start.value, d = Number(f.duration_min.value);
+    f.end.value = s && d ? toHHMM(toMin(s) + d) : '';
+  };
+  f.service_id.onchange = () => {
+    const s = S.boot.services.find((x) => x.id === Number(f.service_id.value));
+    if (s) f.duration_min.value = s.duration_min;
+    updateEnd();
+  };
+  f.start.oninput = f.duration_min.oninput = updateEnd;
+  if (isNew && !a.end_min) f.service_id.onchange();
+  updateEnd();
+
+  function renderCustBox() {
+    const box = $('#cust-box');
+    if (customer) {
+      box.innerHTML = `<div class="chosen"><div><strong>${esc(customer.name)}</strong>
+        <div class="sub">${esc([customer.phone, customer.email].filter(Boolean).join(' · '))}</div></div>
+        <button type="button" class="linkish" id="cust-change">Wijzigen</button></div>`;
+      $('#cust-change').onclick = () => { customer = null; newCustomer = null; renderCustBox(); $('#cust-search').focus(); };
+    } else if (newCustomer) {
+      box.innerHTML = `<div class="row2">
+          <label><span>Voornaam *</span><input id="nc-first" value="${esc(newCustomer.first_name)}"></label>
+          <label><span>Achternaam</span><input id="nc-last"></label></div>
+        <div class="row2">
+          <label><span>Telefoon</span><input id="nc-phone" type="tel"></label>
+          <label><span>E-mail</span><input id="nc-email" type="email"></label></div>
+        <button type="button" class="linkish" id="nc-back">Bestaande klant zoeken</button>`;
+      $('#nc-back').onclick = () => { newCustomer = null; renderCustBox(); };
+      $('#nc-first').focus();
+    } else {
+      box.innerHTML = `<label style="margin-bottom:.5rem"><span>Klant</span><input id="cust-search" placeholder="Zoek klant op naam of telefoon"></label>
+        <div id="cust-sugg"></div>
+        <button type="button" class="linkish" id="cust-new">+ Nieuwe klant</button>
+        <span class="meta-line" style="margin-left:.5rem">of leeg laten voor een blokkade</span>`;
+      const input = $('#cust-search');
+      input.oninput = debounce(async () => {
+        const q = input.value.trim();
+        if (!q) return ($('#cust-sugg').innerHTML = '');
+        const rows = await api(`/api/admin/customers?q=${encodeURIComponent(q)}`);
+        $('#cust-sugg').innerHTML = rows.length
+          ? `<div class="suggest">${rows.slice(0, 8).map((c) => `<button type="button" data-c='${esc(JSON.stringify({ id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone, email: c.email }))}'>
+              ${esc(c.first_name)} ${esc(c.last_name)}<div class="sub">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</div></button>`).join('')}</div>`
+          : `<div class="meta-line" style="margin:-.25rem 0 .5rem">Geen klant gevonden.</div>`;
+        $$('#cust-sugg [data-c]').forEach((b) => (b.onclick = () => { customer = JSON.parse(b.dataset.c); renderCustBox(); }));
+      }, 200);
+      $('#cust-new').onclick = () => { newCustomer = { first_name: input.value.trim() }; renderCustBox(); };
+    }
+  }
+
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = {
+      service_id: f.service_id.value ? Number(f.service_id.value) : null,
+      staff_id: Number(f.staff_id.value),
+      date: f.date.value,
+      start: f.start.value,
+      duration_min: Number(f.duration_min.value),
+      notes: f.notes.value,
+    };
+    if (customer) body.customer_id = customer.id;
+    else if (newCustomer) {
+      body.customer = {
+        first_name: $('#nc-first').value, last_name: $('#nc-last').value,
+        phone: $('#nc-phone').value, email: $('#nc-email').value,
+      };
+    } else body.customer_id = null;
+    if (!isNew && !customer && !newCustomer) body.customer_id = null;
+    try {
+      const saved = await saveWithOverlap((allow) =>
+        api(isNew ? '/api/admin/appointments' : `/api/admin/appointments/${a.id}`, {
+          method: isNew ? 'POST' : 'PUT', body: { ...body, allow_overlap: allow },
+        }));
+      closeModal();
+      toast(isNew ? 'Afspraak ingepland' : 'Afspraak opgeslagen');
+      if (S.tab === 'agenda') {
+        if (saved.date !== S.date && S.mode === 'day') { S.date = saved.date; syncToolbar(); }
+        loadCalendar();
+      } else if (S.tab === 'klanten' && saved.customer_id) showCustomer(saved.customer_id);
+    } catch (err) {
+      if (err.message !== 'cancelled') $('#appt-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+    }
+  };
+
+  $('#appt-cancel')?.addEventListener('click', async () => {
+    if (!confirm('Deze afspraak annuleren?')) return;
+    await api(`/api/admin/appointments/${a.id}`, { method: 'DELETE' });
+    closeModal();
+    toast('Afspraak geannuleerd');
+    S.tab === 'agenda' ? loadCalendar() : a.customer_id && showCustomer(a.customer_id);
+  });
+}
+
+function groupedServiceOptions(services, selectedId) {
+  const groups = {};
+  for (const s of services) (groups[s.category] ||= []).push(s);
+  return Object.entries(groups).map(([cat, list]) => `<optgroup label="${esc(cat)}">${list.map((s) =>
+    `<option value="${s.id}" ${s.id === selectedId ? 'selected' : ''}>${esc(s.name)} (${duration(s.duration_min)}, ${euro(s.price_cents)})</option>`).join('')}</optgroup>`).join('');
+}
+
+// ---------- Klanten ----------
+async function loadCustomers() {
+  const rows = await api(`/api/admin/customers?q=${encodeURIComponent($('#cust-q').value.trim())}`);
+  $('#cust-list').innerHTML = rows.length
+    ? rows.map((c) => `<button data-id="${c.id}"><strong>${esc(c.first_name)} ${esc(c.last_name)}</strong>
+        <div class="sub">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</div>
+        <div class="sub">${c.visits} afspraken${c.last_visit ? ` · laatst ${c.last_visit}` : ''}</div></button>`).join('')
+    : '<div class="empty" style="padding:.75rem">Geen klanten gevonden.</div>';
+  $$('#cust-list [data-id]').forEach((b) => (b.onclick = () => showCustomer(Number(b.dataset.id))));
+}
+
+async function showCustomer(id) {
+  $$('#cust-list [data-id]').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === id));
+  const c = await api(`/api/admin/customers/${id}`);
+  $('#cust-detail').innerHTML = `
+    <form id="cust-form">
+      <div class="row2">
+        <label><span>Voornaam</span><input name="first_name" value="${esc(c.first_name)}"></label>
+        <label><span>Achternaam</span><input name="last_name" value="${esc(c.last_name)}"></label>
+      </div>
+      <div class="row2">
+        <label><span>Telefoon</span><input name="phone" value="${esc(c.phone)}"></label>
+        <label><span>E-mail</span><input name="email" value="${esc(c.email)}"></label>
+      </div>
+      <label><span>Notities (bv. kleurrecept, voorkeuren)</span><textarea name="notes" rows="3">${esc(c.notes)}</textarea></label>
+      <div id="cust-msg"></div>
+      <div class="actions"><button type="button" class="btn ghost" id="cust-book">+ Afspraak voor deze klant</button><button class="btn">Opslaan</button></div>
+    </form>
+    <h3 style="margin:1.5rem 0 .5rem">Afspraken</h3>
+    <ul class="hist">${c.history.map((a) => `<li class="${a.status}" data-id="${a.id}">
+      <span style="width:7.5rem">${a.date} ${a.start}</span><span class="grow">${esc(a.service_name || '-')}</span><span>${esc(a.staff_name)}</span></li>`).join('') || '<li class="empty">Nog geen afspraken.</li>'}</ul>`;
+  $('#cust-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/api/admin/customers/${id}`, { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) });
+      toast('Klant opgeslagen');
+      loadCustomers();
+    } catch (err) { $('#cust-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  };
+  $('#cust-book').onclick = () => {
+    const today = S.boot.today;
+    const sid = workingStaff(today)[0]?.id || S.boot.staff[0]?.id;
+    openAppt({ date: today, start: hoursFor(today)?.open || '09:00', staff_id: sid, customer_id: c.id, customer_name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone, email: c.email, _new: true });
+  };
+  $$('.hist [data-id]').forEach((li) => (li.onclick = () => {
+    const a = c.history.find((x) => x.id === Number(li.dataset.id));
+    if (a.status === 'booked') openAppt(a);
+  }));
+}
+
+// ---------- Behandelingen ----------
+function renderServices() {
+  $('#svc-table').innerHTML = `<tr><th>Behandeling</th><th>Categorie</th><th>Duur</th><th>Prijs</th><th></th></tr>` +
+    S.boot.services.map((s) => `<tr data-id="${s.id}" class="${s.active ? '' : 'inactive'}">
+      <td>${esc(s.name)}</td><td>${esc(s.category)}</td><td>${duration(s.duration_min)}</td><td>${euro(s.price_cents)}</td>
+      <td>${s.active ? '' : 'niet online'}</td></tr>`).join('');
+  $$('#svc-table [data-id]').forEach((tr) => (tr.onclick = () => openService(S.boot.services.find((s) => s.id === Number(tr.dataset.id)))));
+}
+
+function openService(s) {
+  openModal(s.id ? 'Behandeling bewerken' : 'Nieuwe behandeling', `
+    <form id="svc-form">
+      <label><span>Naam</span><input name="name" value="${esc(s.name || '')}" required></label>
+      <label><span>Categorie</span><input name="category" value="${esc(s.category || '')}" list="cats"></label>
+      <datalist id="cats">${[...new Set(S.boot.services.map((x) => x.category))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+      <div class="row2">
+        <label><span>Duur (minuten)</span><input name="duration_min" type="number" min="5" step="5" value="${s.duration_min || 30}"></label>
+        <label><span>Prijs (€)</span><input name="price" type="number" min="0" step="0.05" value="${((s.price_cents || 0) / 100).toFixed(2)}"></label>
+      </div>
+      <label><span>Omschrijving</span><input name="description" value="${esc(s.description || '')}"></label>
+      <div class="row2">
+        <label><span>Volgorde</span><input name="sort" type="number" value="${s.sort || 0}"></label>
+        <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem"><input type="checkbox" name="active" style="width:auto" ${s.active !== 0 ? 'checked' : ''}> Online boekbaar</label>
+      </div>
+      <div id="svc-msg"></div>
+      <div class="actions"><span></span><button class="btn">Opslaan</button></div>
+    </form>`);
+  $('#svc-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const body = {
+      name: f.name.value, category: f.category.value, duration_min: Number(f.duration_min.value),
+      price_cents: Math.round(Number(f.price.value) * 100), description: f.description.value,
+      sort: Number(f.sort.value), active: f.active.checked,
+    };
+    try {
+      await api(s.id ? `/api/admin/services/${s.id}` : '/api/admin/services', { method: s.id ? 'PUT' : 'POST', body });
+      await loadBoot();
+      closeModal();
+      renderServices();
+    } catch (err) { $('#svc-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  };
+}
+
+// ---------- Medewerkers ----------
+const dayCheckboxes = (wd) => {
+  const set = String(wd || '').split(',').map(Number);
+  return `<div class="days-pick">${[1, 2, 3, 4, 5, 6, 0].map((d) =>
+    `<label><input type="checkbox" name="wd" value="${d}" ${set.includes(d) ? 'checked' : ''}>${DAYS_SHORT[d]}</label>`).join('')}</div>`;
+};
+
+function renderStaffTable() {
+  $('#staff-table').innerHTML = `<tr><th>Naam</th><th>Werkdagen</th><th></th></tr>` +
+    S.boot.staff.map((s) => `<tr data-id="${s.id}" class="${s.active ? '' : 'inactive'}">
+      <td><span class="avatar" style="background:${esc(s.color)};width:28px;height:28px;font-size:.75rem;vertical-align:middle">${esc(initials(s.name))}</span>${esc(s.name)}</td>
+      <td>${[1, 2, 3, 4, 5, 6, 0].filter((d) => String(s.work_days).split(',').map(Number).includes(d)).map((d) => DAYS_SHORT[d]).join(', ')}</td>
+      <td>${s.active ? '' : 'inactief'}</td></tr>`).join('');
+  $$('#staff-table [data-id]').forEach((tr) => (tr.onclick = () => openStaff(S.boot.staff.find((s) => s.id === Number(tr.dataset.id)))));
+}
+
+function openStaff(s) {
+  openModal(s.id ? 'Medewerker bewerken' : 'Nieuwe medewerker', `
+    <form id="staff-form">
+      <div class="row2">
+        <label><span>Naam</span><input name="name" value="${esc(s.name || '')}" required></label>
+        <label><span>Kleur in agenda</span><input name="color" type="color" value="${esc(s.color || '#7c6a5a')}" style="height:42px;padding:.2rem"></label>
+      </div>
+      <label><span>Werkdagen</span></label>${dayCheckboxes(s.work_days ?? '2,3,4,5,6')}
+      <div class="row2" style="margin-top:1rem">
+        <label><span>Volgorde</span><input name="sort" type="number" value="${s.sort || 0}"></label>
+        <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem"><input type="checkbox" name="active" style="width:auto" ${s.active !== 0 ? 'checked' : ''}> Actief</label>
+      </div>
+      <div id="staff-msg"></div>
+      <div class="actions"><span></span><button class="btn">Opslaan</button></div>
+    </form>`);
+  $('#staff-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const body = {
+      name: f.name.value, color: f.color.value, sort: Number(f.sort.value), active: f.active.checked,
+      work_days: $$('input[name=wd]:checked', f).map((x) => Number(x.value)),
+    };
+    try {
+      await api(s.id ? `/api/admin/staff/${s.id}` : '/api/admin/staff', { method: s.id ? 'PUT' : 'POST', body });
+      await loadBoot();
+      closeModal();
+      renderStaffTable();
+      renderStaffFilter();
+    } catch (err) { $('#staff-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  };
+}
+
+// ---------- Instellingen ----------
+function renderSettings() {
+  const s = S.boot.settings;
+  const f = $('#settings-form');
+  for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead']) f[k].value = s[k];
+  f.slot_step_min.value = String(s.slot_step_min);
+  $('#hours').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => {
+    const h = s.opening_hours[d];
+    return `<div class="hours-row" data-day="${d}">
+      <strong style="text-transform:capitalize">${DAYS[d]}</strong>
+      <label><input type="checkbox" class="open" ${h ? 'checked' : ''}> open</label>
+      <input type="time" class="from" value="${h?.open || '09:00'}" ${h ? '' : 'disabled'}>
+      <input type="time" class="to" value="${h?.close || '17:00'}" ${h ? '' : 'disabled'}>
+    </div>`;
+  }).join('');
+  $$('#hours .open').forEach((cb) => (cb.onchange = () => {
+    const row = cb.closest('.hours-row');
+    $('.from', row).disabled = $('.to', row).disabled = !cb.checked;
+  }));
+  $('#settings-msg').innerHTML = '';
+}
+
+async function saveSettings(e) {
+  e.preventDefault();
+  const f = e.target;
+  const opening_hours = {};
+  $$('#hours .hours-row').forEach((row) => {
+    opening_hours[row.dataset.day] = $('.open', row).checked ? { open: $('.from', row).value, close: $('.to', row).value } : null;
+  });
+  try {
+    await api('/api/admin/settings', {
+      method: 'PUT',
+      body: {
+        salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value,
+        slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value),
+        max_days_ahead: Number(f.max_days_ahead.value), opening_hours,
+      },
+    });
+    await loadBoot();
+    $('#settings-msg').innerHTML = '<div class="msg ok">Opgeslagen.</div>';
+  } catch (err) { $('#settings-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+}
+
+// ---------- Hulpjes ----------
+function openModal(title, html) {
+  $('#modal-title').textContent = title;
+  $('#modal-body').innerHTML = html;
+  $('#overlay').classList.remove('hidden');
+}
+function closeModal() { $('#overlay').classList.add('hidden'); }
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+function toast(msg) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+start().catch((e) => { document.body.innerHTML = `<div class="msg err" style="margin:2rem">${esc(e.message)}</div>`; });
