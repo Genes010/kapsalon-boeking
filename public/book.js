@@ -279,8 +279,29 @@ function openWaitlistForm() {
   const max = addDaysISO(today, state.info.max_days_ahead);
   f.date_from.min = f.date_to.min = today;
   f.date_from.max = f.date_to.max = max;
-  if (!f.date_from.value) f.date_from.value = state.date || today;
-  if (!f.date_to.value) { const to = addDaysISO(f.date_from.value, 28); f.date_to.value = to > max ? max : to; }
+  // Standaard alleen de dag die de klant probeerde te boeken; langer maken kan met de knoppen of de datums
+  const day = state.date && state.date >= today ? state.date : today;
+  f.date_from.value = day;
+  f.date_to.value = day;
+  const setLen = (days) => {
+    const to = addDaysISO(f.date_from.value, days);
+    f.date_to.value = to > max ? max : to;
+    markLen();
+  };
+  const markLen = () => {
+    $$('#wl-len [data-len]').forEach((b) => b.classList.toggle('on', addDaysISO(f.date_from.value, Number(b.dataset.len)) === f.date_to.value
+      || (Number(b.dataset.len) > 0 && addDaysISO(f.date_from.value, Number(b.dataset.len)) > max && f.date_to.value === max)));
+  };
+  $('#wl-len').innerHTML = [[0, 'Alleen deze dag'], [6, '1 week'], [13, '2 weken'], [27, '4 weken'], [55, '8 weken']]
+    .map(([n, l]) => `<button type="button" class="chip-btn" data-len="${n}">${l}</button>`).join('');
+  $$('#wl-len [data-len]').forEach((b) => (b.onclick = () => setLen(Number(b.dataset.len))));
+  f.date_from.onchange = () => {
+    f.date_to.min = f.date_from.value || today;
+    if (f.date_to.value < f.date_from.value) f.date_to.value = f.date_from.value;
+    markLen();
+  };
+  f.date_to.onchange = markLen;
+  markLen();
   // Dagen waarop de gekozen medewerker (of de salon) werkt staan aan
   const staff = state.staffId ? state.info.staff.filter((s) => s.id === state.staffId) : state.info.staff;
   const work = new Set(staff.flatMap((s) => String(s.work_days).split(',').filter(Boolean).map(Number)));

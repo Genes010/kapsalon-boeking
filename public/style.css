@@ -159,4 +159,7 @@ label.check:has(input:checked) { border-color: var(--accent); background: var(--
 .recent-row { margin-top: .45rem; display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .chip-btn { border: 1px solid var(--line, #e5e7eb); background: transparent; color: inherit; border-radius: 999px; padding: .2rem .7rem; font: inherit; font-size: .88rem; cursor: pointer; }
 .chip-btn:hover { border-color: var(--accent, #111); }
-[data-panel="0"], [data-panel="8"] { margin-top: 1.5rem; }
+[data-panel="0"], [data-panel="5"], [data-panel="6"], [data-panel="7"], [data-panel="8"] { margin-top: 1.5rem; }
+
+.wl-len { margin: -.2rem 0 .8rem; gap: .35rem; }
+.chip-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
