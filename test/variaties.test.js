@@ -1,7 +1,7 @@
 // Behandelingen met variaties (bv. kort / lang haar), elk met eigen prijs, duur en inwerktijd
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, setSettings } from '../src/db.js';
 import { createApp } from '../src/app.js';
 
 const NOW = { date: '2026-12-21', minutes: 8 * 60 };
@@ -9,6 +9,7 @@ const DAY = '2026-12-22';
 let server, base, cookie = '';
 before(async () => {
   const db = openDb(':memory:');
+  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
   const app = createApp(db, { password: 'geheim', secret: 's', now: () => NOW, stamp: () => '2026-12-21 08:00:00' });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;

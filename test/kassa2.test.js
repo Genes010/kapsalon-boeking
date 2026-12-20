@@ -1,13 +1,14 @@
 // Samen afrekenen, fooi en no-show bij een afgerekende afspraak
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, setSettings } from '../src/db.js';
 import { createApp } from '../src/app.js';
 
 const NOW = { date: '2026-12-22', minutes: 14 * 60 }; // dinsdag 14:00
 let server, base, cookie = '';
 before(async () => {
   const db = openDb(':memory:');
+  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
   const app = createApp(db, { password: 'geheim', secret: 's', now: () => NOW, stamp: () => '2026-12-22 14:00:00' });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;

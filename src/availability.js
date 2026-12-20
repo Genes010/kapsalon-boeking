@@ -125,6 +125,82 @@ export function busyFor(db, staffId, date, excludeId = null) {
     .flatMap((a) => apptBlocks(a.start_min, a.end_min, a.gap_start, a.gap_min).map((b) => ({ id: a.id, ...b })))];
 }
 
+/** Vrije stukken van de dag: werktijden min bezette blokken (pauzes, afspraken), vanaf earliest. */
+export function freeIntervals(blocks, busy, earliest = 0) {
+  const out = [];
+  const sorted = [...busy].sort((a, b) => a.start_min - b.start_min);
+  for (const r of blocks) {
+    let cur = Math.max(r.start_min, earliest);
+    for (const b of sorted) {
+      if (b.end_min <= cur || b.start_min >= r.end_min) continue;
+      if (b.start_min > cur) out.push({ start_min: cur, end_min: b.start_min });
+      cur = Math.max(cur, b.end_min);
+    }
+    if (cur < r.end_min) out.push({ start_min: cur, end_min: r.end_min });
+  }
+  return out;
+}
+
+/**
+ * Hoe past een afspraak op starttijd t in de vrije stukken? null als hij niet past.
+ * Anders { adjacent, dead, before, after }: sluit hij direct aan (gat ervoor of erna 0)
+ * en laat hij een "dood gat" achter (een rest kleiner dan minGap).
+ */
+export function fitInfo(t, duration, gap, free, minGap) {
+  const mine = apptBlocks(t, t + duration, gap?.start ?? null, gap?.min ?? 0);
+  if (!mine.length) return null;
+  const per = new Map();
+  for (const m of mine) {
+    const iv = free.find((f) => f.start_min <= m.start_min && m.end_min <= f.end_min);
+    if (!iv) return null;
+    if (!per.has(iv)) per.set(iv, []);
+    per.get(iv).push(m);
+  }
+  let adjacent = false, dead = false;
+  for (const [iv, ms] of per) {
+    // Binnen één vrij stuk tellen alleen de resten voor het eerste en na het laatste blok
+    // (de eigen inwerktijd ertussen is geen dood gat).
+    const before = ms[0].start_min - iv.start_min;
+    const after = iv.end_min - ms[ms.length - 1].end_min;
+    for (const g of [before, after]) {
+      if (g === 0) adjacent = true;
+      else if (g < minGap) dead = true;
+    }
+  }
+  return { adjacent, dead };
+}
+
+/**
+ * Strakke agenda (anti-gaten): eerst alleen tijden die direct aansluiten op begin/einde van
+ * de werkdag, een pauze of een afspraak, zonder dood gat. Is die er op die dag niet, dan tijden
+ * zonder dood gat; en anders aansluitende tijden (liever een klein gat dan geen afspraak).
+ * Op een lege dag (zonder afspraken) alleen het begin van de ochtend en van de middag.
+ */
+export function tightSlots({ hours, ranges, duration, step, busy, earliest = 0, gap = null, minGap = 30, emptyDay = false, afternoon = null }) {
+  const blocks = ranges || (hours ? [{ start_min: toMin(hours.open), end_min: toMin(hours.close) }] : []);
+  const free = freeIntervals(blocks, busy, earliest);
+  if (!free.length) return [];
+  const mine = apptBlocks(0, duration, gap?.start ?? null, gap?.min ?? 0);
+  const cand = new Set();
+  for (const r of blocks) for (let t = r.start_min; t + duration <= r.end_min; t += step) cand.add(t);
+  for (const f of free) for (const m of mine) { cand.add(f.start_min - m.start_min); cand.add(f.end_min - m.end_min); }
+  const info = [...cand].filter((t) => t >= earliest).map((t) => [t, fitInfo(t, duration, gap, free, minGap)]).filter(([, i]) => i);
+  const pick = (fn) => info.filter(([, i]) => fn(i)).map(([t]) => t).sort((a, b) => a - b);
+
+  if (emptyDay && !busy.some((b) => b.id != null)) {
+    // Lege dag: begin van elk vrij stuk (ochtend, na de pauze) en het begin van de middag
+    const starts = new Set(free.map((f) => f.start_min));
+    if (afternoon != null && ![...starts].some((x) => x >= afternoon - 90)) starts.add(afternoon);
+    const out = pick((i) => !i.dead).filter((t) => starts.has(t));
+    if (out.length) return out;
+  }
+  for (const fn of [(i) => i.adjacent && !i.dead, (i) => !i.dead, (i) => i.adjacent]) {
+    const out = pick(fn);
+    if (out.length) return out;
+  }
+  return [];
+}
+
 /**
  * Vrije sloten voor online boeken. getBusy(staffId, date) geeft de bezette tijden. Geeft per starttijd de medewerkers die vrij zijn.
  * @returns {{time:string, minutes:number, staff_ids:number[]}[]}
@@ -150,7 +226,7 @@ export function onlineSlots(getBusy, settings, { date, service, staffList, now =
     const step = s.slot_step_min || settings.slot_step_min;
     const ranges = getWork ? getWork(s.id, date) : null;
     if (getWork ? !ranges.length : !worksOn(s, date)) continue;
-    const slots = freeSlots({
+    const opts = {
       hours,
       ranges,
       duration: service.duration_min,
@@ -158,7 +234,11 @@ export function onlineSlots(getBusy, settings, { date, service, staffList, now =
       step,
       busy: getBusy(s.id, date),
       earliest: Math.ceil(earliest / step) * step,
-    });
+    };
+    const slots = settings.slot_mode === 'strak'
+      ? tightSlots({ ...opts, minGap: settings.slot_min_gap || settings._shortest || 30,
+        emptyDay: !!settings.slot_empty_day, afternoon: settings.slot_afternoon ? toMin(settings.slot_afternoon) : null })
+      : freeSlots(opts);
     for (const t of slots) {
       if (!byTime.has(t)) byTime.set(t, []);
       byTime.get(t).push(s.id);

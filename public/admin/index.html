@@ -256,6 +256,16 @@
             <label><span>Zelf annuleren of verzetten tot (uur vooraf)</span><input name="cancel_hours" type="number" min="0" max="336"></label>
           </div>
           <p class="meta-line" style="margin-top:-.4rem">Klanten zien hun afspraken op <em>Mijn afspraken</em> (link in de bevestigingsmail en op de boekingspagina). Tot zoveel uur van tevoren kunnen ze daar zelf verzetten of annuleren; daarna moeten ze bellen.</p>
+          <h2>Strakke agenda (geen gaten)</h2>
+          <div class="row3">
+            <label><span>Online tijden</span><select name="slot_mode">
+              <option value="strak">Strak (aansluitend)</option>
+              <option value="uit">Alle vrije tijden</option></select></label>
+            <label><span>Kleinste gat dat mag overblijven (min)</span><input name="slot_min_gap" type="number" min="0" max="240" step="5"></label>
+            <label><span>Begin van de middag</span><input name="slot_afternoon" type="time" step="900"></label>
+          </div>
+          <label class="radio"><input type="checkbox" name="slot_empty_day"> Lege dag: alleen het begin van de ochtend en van de middag tonen</label>
+          <p class="meta-line">Bij <em>strak</em> ziet de klant online alleen tijden die direct aansluiten op het begin of einde van de werkdag, een pauze of een andere afspraak, en die geen <em>dood gat</em> achterlaten (een rest kleiner dan het kleinste gat, bv. 15 min). Voorbeeld: werkdag 09:00–17:00, afspraak 10:30–12:00, knippen 45 min → de klant ziet 09:00, 09:45, 12:00 en 16:15. Is er op een dag geen aansluitende tijd meer, dan komen de tijden zonder dood gat erbij. Bij 0 telt de kortste behandeling als kleinste gat. In de agenda kun je zelf altijd elke tijd inplannen.</p>
           <h2>Agenda</h2>
           <label style="max-width:360px"><span>Kleur van afspraken</span><select name="agenda_color">
             <option value="service">Kleur van de behandeling (anders van de medewerker)</option>

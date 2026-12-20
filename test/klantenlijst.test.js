@@ -1,12 +1,13 @@
 // Klantenlijst: meer dan 50 klanten, in delen ophalen met een totaal
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, setSettings } from '../src/db.js';
 import { createApp } from '../src/app.js';
 
 let server, base, cookie = '', db;
 before(async () => {
   db = openDb(':memory:');
+  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
   const ins = db.prepare("INSERT INTO customers (first_name, last_name, email, phone) VALUES (?, ?, '', '')");
   for (let i = 0; i < 260; i++) ins.run(`Klant${String(i).padStart(3, '0')}`, i % 2 ? 'Even' : 'Oneven');
   const app = createApp(db, { password: 'geheim', secret: 's' });

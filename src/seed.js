@@ -48,6 +48,10 @@ export const DEFAULT_SETTINGS = {
   mailing_template: 'Hoi {voornaam},\n\nHet is alweer even geleden dat je bij ons was. Zin om je haar weer te laten doen? Je maakt makkelijk een afspraak via {boeken}.\n\nGroet,\n{salon}',
   cash_float_cents: 10000,  // standaard wisselgeld in de kassa: € 100
   slot_step_min: 15,
+  slot_mode: 'strak',       // online tijden: 'strak' (aansluitend, geen dode gaten) of 'uit' (alle vrije tijden)
+  slot_min_gap: 30,         // kleinste rest die nog mag overblijven (minuten); 0 = kortste behandeling
+  slot_empty_day: true,     // lege dag: alleen begin van de ochtend en van de middag tonen
+  slot_afternoon: '13:00',  // begin van de middag (als er geen pauze is)
   agenda_color: 'service', // kleur van afspraken in de agenda: 'service' (behandeling) of 'staff' (medewerker)
   cancel_hours: 48,        // klanten kunnen tot zoveel uur van tevoren zelf annuleren of verzetten
   confirm_email_enabled: true,

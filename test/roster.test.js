@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, setSettings } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { occursOn, dayFor, subtractRanges, dutchHolidays, cleanTimes } from '../src/roster.js';
 
@@ -59,6 +59,7 @@ const NOW = { date: '2026-12-21', minutes: 480 }; // maandag 08:00
 let server, base, cookie = '';
 before(async () => {
   const db = openDb(':memory:');
+  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
   const app = createApp(db, { password: 'geheim', secret: 's', now: () => NOW, stamp: () => '2026-12-21 08:00:00' });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;

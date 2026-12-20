@@ -2,7 +2,7 @@
 // instellingen (logo) en online betalen (aanbetaling, betaalverzoek) met een nagebootste Mollie.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, setSettings } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { mailParts } from '../src/notify.js';
 import { mollieFromEnv } from '../src/mollie.js';
@@ -23,6 +23,7 @@ const fakeMollie = {
 
 before(async () => {
   const db = openDb(':memory:');
+  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
   const app = createApp(db, { password: 'geheim', secret: 's', now: () => NOW, stamp: stampOf, mollie: fakeMollie });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;

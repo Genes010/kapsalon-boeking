@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, setSettings } from '../src/db.js';
 import { createApp } from '../src/app.js';
 
 // Vaste "nu": maandag 21 december 2026, 10:00
@@ -10,6 +10,7 @@ let server, base, cookie = '';
 
 before(async () => {
   const db = openDb(':memory:');
+  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
   const app = createApp(db, { password: 'geheim', secret: 's', now: () => NOW });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;

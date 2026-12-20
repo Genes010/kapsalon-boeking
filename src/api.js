@@ -62,6 +62,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   const isGroup = (id) => !!db.prepare('SELECT 1 FROM services WHERE parent_id = ? LIMIT 1').get(Number(id));
   /** Online boekbaar: actief, geen groep met variaties, en bij een variatie ook de groep actief. */
   const bookable = (svc) => !!svc && !!svc.active && !isGroup(svc.id) && (!svc.parent_id || !!service(svc.parent_id)?.active);
+  /** Instellingen voor online tijden, met de kortste losse behandeling (voor de "dood gat"-regel). */
+  const slotSettings = (st = getSettings(db)) => ({
+    ...st,
+    _shortest: db.prepare('SELECT MIN(duration_min) AS m FROM services WHERE active = 1 AND id NOT IN (SELECT parent_id FROM services WHERE parent_id IS NOT NULL)').get().m || 30,
+  });
   /** Behandelingen voor de boekingssite: groepen met hun actieve variaties, en gewone behandelingen. */
   const publicServices = () => {
     const out = [];
@@ -209,7 +214,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const date = q.get('date');
     if (!isValidDate(date)) throw bad('Ongeldige datum');
     const svc = svcFromQuery(q.get('service_id'));
-    const slots = onlineSlots(busyMoving(q.get('move')), getSettings(db), { date, service: svc, staffList: staffFor(q.get('staff_id')), now: now(), getWork: workGetter(date, date) });
+    const slots = onlineSlots(busyMoving(q.get('move')), slotSettings(), { date, service: svc, staffList: staffFor(q.get('staff_id')), now: now(), getWork: workGetter(date, date) });
     return { date, slots };
   });
 
@@ -226,7 +231,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const busy = busyMoving(q.get('move'));
     for (let i = 0; i < days; i++) {
       const d = addDays(from, i);
-      if (onlineSlots(busy, settings, { date: d, service: svc, staffList, now: n, getWork }).length) available.push(d);
+      if (onlineSlots(busy, slotSettings(settings), { date: d, service: svc, staffList, now: n, getWork }).length) available.push(d);
     }
     return { available };
   });
@@ -253,7 +258,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
     const result = tx(db, () => {
       // Opnieuw controleren binnen de transactie: is het slot nog vrij?
-      const slots = onlineSlots(getBusy, getSettings(db), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now(), getWork: workGetter(b.date, b.date) });
+      const slots = onlineSlots(getBusy, slotSettings(), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now(), getWork: workGetter(b.date, b.date) });
       const slot = slots.find((s) => s.time === b.time);
       if (!slot) throw new HttpError(409, 'Dit tijdstip is helaas net bezet. Kies een ander moment.');
 
@@ -342,7 +347,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!isValidDate(b.date) || !isTime(b.time)) throw bad('Kies een datum en tijd');
     const svc = service(a.service_id);
     const id = tx(db, () => {
-      const slots = onlineSlots((sid, d) => busyFor(db, sid, d, a.id), getSettings(db), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now(), getWork: workGetter(b.date, b.date) });
+      const slots = onlineSlots((sid, d) => busyFor(db, sid, d, a.id), slotSettings(), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now(), getWork: workGetter(b.date, b.date) });
       const slot = slots.find((s) => s.time === b.time);
       if (!slot) throw new HttpError(409, 'Dit tijdstip is helaas net bezet. Kies een ander moment.');
       // Liefst bij dezelfde medewerker, anders wie die dag het minst druk is
@@ -1835,6 +1840,20 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (!Number.isInteger(n) || n < 1 || n > 14) throw bad('Herinneringen kunnen 1 tot 14 dagen van tevoren');
       patch[k] = n;
     }
+    if ('slot_mode' in b) {
+      if (!['strak', 'uit'].includes(b.slot_mode)) throw bad('Kies strak of uit voor de online tijden');
+      patch.slot_mode = b.slot_mode;
+    }
+    if ('slot_empty_day' in b) patch.slot_empty_day = !!b.slot_empty_day;
+    if ('slot_afternoon' in b) {
+      if (!isTime(String(b.slot_afternoon))) throw bad('Begin van de middag: vul een tijd in (bv. 13:00)');
+      patch.slot_afternoon = String(b.slot_afternoon);
+    }
+    if ('slot_min_gap' in b) {
+      const n = Number(b.slot_min_gap || 0);
+      if (!Number.isInteger(n) || n < 0 || n > 240) throw bad('Kleinste gat: 0 tot 240 minuten');
+      patch.slot_min_gap = n;
+    }
     for (const k of ['slot_step_min', 'min_notice_min', 'max_days_ahead', 'cash_float_cents']) {
       if (!(k in b)) continue;
       const n = Number(b[k]);
@@ -2237,7 +2256,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const out = [];
     for (let d = start; d <= end && out.length < limitDays; d = addDays(d, 1)) {
       if (!days.has(weekdayOf(d))) continue;
-      const slots = onlineSlots(getBusy, settings, { date: d, service: svc, staffList, now: n, getWork })
+      const slots = onlineSlots(getBusy, slotSettings(settings), { date: d, service: svc, staffList, now: n, getWork })
         .filter((s) => parts.some(([a, b]) => s.minutes >= a && s.minutes < b))
         .filter((s) => !win || (s.minutes < win.end && s.minutes + svc.duration_min > win.start));
       if (slots.length) out.push({ date: d, times: slots.map((s) => s.time) });

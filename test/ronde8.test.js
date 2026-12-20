@@ -1,13 +1,14 @@
 // Mijn afspraken: klant ziet de eigen afspraken, verzet of annuleert zelf (tot 48 uur van tevoren), bevestiging per mail.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, setSettings } from '../src/db.js';
 import { createApi } from '../src/api.js';
 
 let NOW;
 function setup(opts = {}) {
   NOW = { date: '2026-12-21', minutes: 600 }; // maandag
   const db = openDb(':memory:');
+  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
   const api = createApi(db, { now: () => NOW, stamp: () => `${NOW.date} ${String(Math.floor(NOW.minutes / 60)).padStart(2, '0')}:00:00`, channels: { email: true }, ...opts });
   const ctx = { base: 'http://salon.test/' };
   const h = (m, p, b, admin) => api.handle(m, p.split('?')[0], new URLSearchParams(p.split('?')[1] || ''), b || {}, admin ? { ...ctx, admin: true, actor: 'Sanne' } : ctx);

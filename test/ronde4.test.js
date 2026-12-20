@@ -1,11 +1,12 @@
 // Facturen, eigen betaallink (bank-app), kleur per behandeling, pauzes in het rooster en de maandweergave.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, setSettings } from '../src/db.js';
 import { createApi } from '../src/api.js';
 
 function setup(opts = {}) {
   const db = openDb(':memory:');
+  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
   const api = createApi(db, { now: () => ({ date: '2026-12-21', minutes: 600 }), stamp: () => '2026-12-21 10:00:00', ...opts });
   const ctx = { admin: true, actor: 'Sanne', base: 'http://salon.test/' };
   const h = (m, p, b) => api.handle(m, p.split('?')[0], new URLSearchParams(p.split('?')[1] || ''), b || {}, ctx);
