@@ -81,6 +81,7 @@ function openInvoiceEditor({ customer = null, lines = [] }) {
       </div>
       <p class="meta-line" style="margin-top:-.4rem">${st.iban ? `Op de factuur staat: overmaken naar ${esc(st.iban)} o.v.v. het factuurnummer.` : 'Tip: vul bij Instellingen → Kassa je IBAN in, dan staat dat op de factuur.'}${S.boot.channels?.mollie || S.boot.channels?.demo ? ' De klant kan ook online betalen (iDEAL) via de link in de factuur.' : ''}</p>
       <label><span>Opmerking op de factuur (optioneel)</span><textarea name="note" rows="2"></textarea></label>
+      <label class="radio"><input type="checkbox" name="ask_save" ${localStorage.getItem('inv_ask_save') === '0' ? '' : 'checked'}> Na het maken vragen waar ik de pdf wil opslaan</label>
       <div id="inv-msg"></div>
       <div class="actions"><button type="button" class="btn ghost" onclick="closeModal()">Annuleren</button><button class="btn" id="inv-save">Factuur maken</button></div>
     </form>`, { wide: true });
@@ -165,15 +166,19 @@ function openInvoiceEditor({ customer = null, lines = [] }) {
         lines: data.lines.map(({ kind, ref_id, description, qty, unit_price_cents, discount_cents, vat_rate }) => ({ kind, ref_id, description, qty, unit_price_cents, discount_cents, vat_rate })),
       } });
       toast(`Factuur ${r.invoice.number} gemaakt`);
+      localStorage.setItem('inv_ask_save', f.ask_save.checked ? '1' : '0');
+      // Meteen het "Opslaan als"-venster (lukt alleen vlak na de klik; anders staat de knop klaar in het venster)
+      const saved = f.ask_save.checked ? await saveInvoicePdf(r, { fallback: false }).catch(() => 'needclick') : 'skip';
+      if (saved === 'saved') toast(`Factuur ${r.invoice.number} opgeslagen als pdf`);
       if (S.tab === 'kassa' && K.sub === 'facturen') loadInvoices();
       await loadBoot(); // voorraad
-      openInvoice(r.invoice.id);
+      openInvoice(r.invoice.id, { askSave: saved === 'needclick' || saved === 'cancelled' });
     } catch (err) { $('#inv-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
 }
 
 // ---------- Factuur bekijken en afhandelen ----------
-async function openInvoice(id) {
+async function openInvoice(id, { askSave = false } = {}) {
   let r;
   try { r = await api(`/api/admin/invoices/${id}`); } catch (e) { return toast(e.message); }
   const inv = r.invoice;
@@ -192,9 +197,11 @@ async function openInvoice(id) {
         ${inv.sent_at ? `<dt>Gemaild</dt><dd>${dmyTime(inv.sent_at)}</dd>` : ''}</dl>
       <table class="tbl plain">${inv.lines.map((l) => `<tr><td>${l.qty} × ${esc(l.description)}</td><td class="muted-txt">${l.vat_rate}%</td><td class="num">${euro(l.total_cents)}</td></tr>`).join('')}
         ${inv.vat.map((v) => `<tr class="muted"><td>btw ${v.rate}%</td><td></td><td class="num">${euro(v.vat_cents)}</td></tr>`).join('')}</table>
+      ${askSave ? `<div class="inv-saveask">💾 Waar wil je de factuur opslaan? <button class="btn small" id="inv-pdf2">Pdf opslaan…</button></div>` : ''}
       <div class="inv-acts">
+        <button class="btn ghost" id="inv-pdf">⬇ Pdf opslaan…</button>
         <a class="btn ghost" href="${invUrl(inv)}" target="_blank" rel="noopener">Bekijken</a>
-        <a class="btn ghost" href="${invUrl(inv, true)}" target="_blank" rel="noopener">Printen / pdf</a>
+        <a class="btn ghost" href="${invUrl(inv, true)}" target="_blank" rel="noopener">Printen</a>
         ${credit ? '' : '<button class="btn ghost" id="inv-mail">✉ Mailen</button>'}
         <button class="btn ghost" id="inv-copy">Link kopiëren</button>
       </div>
@@ -210,6 +217,16 @@ async function openInvoice(id) {
     </div>`);
   const msg = (t, cls = 'err') => { $('#inv-dmsg').innerHTML = `<div class="msg ${cls}">${esc(t)}</div>`; };
   const after = () => { if (S.tab === 'kassa' && K.sub === 'facturen') loadInvoices(); if (S.tab === 'klanten' && CU.id) showCustomer(CU.id); };
+  const savePdf = async () => {
+    try {
+      const res = await saveInvoicePdf(r);
+      if (res === 'saved') toast('Pdf opgeslagen');
+      if (res === 'downloaded') toast('Pdf staat in je map Downloads');
+      if (res !== 'cancelled') $('.inv-saveask')?.remove();
+    } catch (e) { toast(`Pdf opslaan lukte niet: ${e.message}`); }
+  };
+  $('#inv-pdf').onclick = savePdf;
+  $('#inv-pdf2')?.addEventListener('click', savePdf);
   $('#inv-copy').onclick = () => { navigator.clipboard?.writeText(invUrl(inv)); toast('Link naar de factuur gekopieerd'); };
   $('#inv-mail')?.addEventListener('click', async () => {
     const to = prompt('Factuur mailen naar:', inv.to_email || '');

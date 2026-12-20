@@ -50,6 +50,7 @@
     <div id="box"><div class="empty">Laden…</div></div>
   </main>
   <script src="common.js"></script>
+  <script src="factuur-pdf.js"></script>
   <script>
     const params = new URLSearchParams(location.search);
     const token = params.get('t') || '';
@@ -102,7 +103,9 @@
       $('#tools').innerHTML = `
         ${open && r.can_pay_online ? `<button class="btn" id="pay-online">Online betalen ${euro(inv.total_cents)}</button>` : ''}
         ${open && inv.pay_url ? `<a class="btn ${r.can_pay_online ? 'ghost' : ''}" href="${esc(inv.pay_url)}" target="_blank" rel="noopener">Betalen via de betaallink</a>` : ''}
-        <button class="btn ghost" onclick="print()">Printen / opslaan als pdf</button>`;
+        <button class="btn ghost" id="pdf-save">⬇ Pdf opslaan</button>
+        <button class="btn ghost" onclick="print()">Printen</button>`;
+      $('#pdf-save').onclick = () => saveInvoicePdf(r).catch((e) => alert(`Pdf opslaan lukte niet: ${e.message}`));
       $('#pay-online')?.addEventListener('click', async (e) => {
         e.target.disabled = true;
         try {

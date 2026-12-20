@@ -625,3 +625,6 @@ body.moving .cal-col .appt { opacity: .55; }
 [data-theme="dark"] .topbar .tabs button { color: #c3ccef; }
 [data-theme="dark"] .topbar .tabs button.on { background: rgba(238, 95, 134, .22); color: #fff; }
 [data-theme="dark"] .tag.blocked-tag, [data-theme="dark"] .blocked-banner { background: #4a1f2b; }
+
+.inv-saveask { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .6rem .8rem; border-radius: 10px; background: #fff3d6; color: #6b4a00; margin: .6rem 0; }
+:root[data-theme="dark"] .inv-saveask { background: #3f3416; color: #ffe39a; }
