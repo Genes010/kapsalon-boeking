@@ -124,7 +124,7 @@ async function renderWlMessages(box) {
 /** Formulier voor de voorkeuren; ook gebruikt op de boekingspagina (zelfde velden) */
 function renderWlForm(box) {
   const today = S.boot.today;
-  const svcs = S.boot.services.filter((s) => s.active);
+  const svcs = S.boot.services.filter((s) => s.active && !s.variant_count);
   box.innerHTML = `<form id="wl-form">
     <div class="cust-box" id="wl-cust"></div>
     <div class="row2">

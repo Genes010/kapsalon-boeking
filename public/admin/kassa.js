@@ -174,7 +174,7 @@ function renderCatalog() {
     </div>`;
   } else {
     const list = (K.cat === 'service' ? S.boot.services : S.boot.products)
-      .filter((x) => x.active)
+      .filter((x) => x.active && !x.variant_count)
       .filter((x) => !q || x.name.toLowerCase().includes(q) || (x.barcode && x.barcode === q) || (x.sku && x.sku.toLowerCase() === q) || x.category.toLowerCase().includes(q));
     const groups = {};
     for (const x of list) (groups[x.category] ||= []).push(x);

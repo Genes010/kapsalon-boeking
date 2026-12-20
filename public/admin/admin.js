@@ -424,7 +424,7 @@ async function saveWithOverlap(fn) {
 // ---------- Afspraak-venster ----------
 function openAppt(a) {
   const isNew = !a.id;
-  const services = S.boot.services.filter((s) => s.active || s.id === a.service_id);
+  const services = S.boot.services.filter((s) => ((s.active && !s.variant_count) || s.id === a.service_id));
   const staff = S.boot.staff.filter((s) => s.active || s.id === a.staff_id);
   const dur = a.end_min ? a.end_min - a.start_min : (services[0]?.duration_min || 30);
   const svcId = a.id || a.service_id ? a.service_id : null;
@@ -639,48 +639,96 @@ function apptStarted(a) {
 
 function groupedServiceOptions(services, selectedId) {
   const groups = {};
-  for (const s of services) (groups[s.category] ||= []).push(s);
+  // Een behandeling met variaties is zelf niet te kiezen: de variaties wel
+  for (const s of services) if (!s.variant_count || s.id === selectedId) (groups[s.category] ||= []).push(s);
   return Object.entries(groups).map(([cat, list]) => `<optgroup label="${esc(cat)}">${list.map((s) =>
     `<option value="${s.id}" ${s.id === selectedId ? 'selected' : ''}>${esc(s.name)} (${duration(s.duration_min)}, ${euro(s.price_cents)})</option>`).join('')}</optgroup>`).join('');
 }
 
 // ---------- Behandelingen ----------
+const variantsOf = (id) => S.boot.services.filter((x) => x.parent_id === id);
+const svcDurTxt = (s) => `${duration(s.duration_min)}${s.process_min ? ` <span class="meta-line" title="Aanbrengen ${s.apply_min} · inwerken ${s.process_min} · afronden ${s.duration_min - s.apply_min - s.process_min} min">incl. ${s.process_min} min inwerktijd</span>` : ''}`;
+const rangeTxt = (vals, fmt) => {
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  return lo === hi ? fmt(lo) : `${fmt(lo)} – ${fmt(hi)}`;
+};
+
 function renderServices() {
-  $('#svc-table').innerHTML = `<tr><th>Behandeling</th><th>Categorie</th><th>Duur</th><th>Prijs</th><th>Btw</th><th></th></tr>` +
-    S.boot.services.map((s) => `<tr data-id="${s.id}" class="${s.active ? '' : 'inactive'}">
-      <td>${esc(s.name)}</td><td>${esc(s.category)}</td><td>${duration(s.duration_min)}${s.process_min ? ` <span class="meta-line" title="Aanbrengen ${s.apply_min} · inwerken ${s.process_min} · afronden ${s.duration_min - s.apply_min - s.process_min} min">incl. ${s.process_min} min inwerktijd</span>` : ''}</td><td>${euro(s.price_cents)}</td><td>${s.vat_rate}%</td>
-      <td>${s.active ? '' : 'niet online'}</td></tr>`).join('');
+  const rows = [];
+  for (const s of S.boot.services.filter((x) => !x.parent_id)) {
+    const vars = variantsOf(s.id);
+    if (!vars.length) {
+      rows.push(`<tr data-id="${s.id}" class="${s.active ? '' : 'inactive'}">
+        <td>${esc(s.name)}</td><td>${esc(s.category)}</td><td>${svcDurTxt(s)}</td><td>${euro(s.price_cents)}</td><td>${s.vat_rate}%</td>
+        <td>${s.active ? '' : 'niet online'}</td></tr>`);
+      continue;
+    }
+    rows.push(`<tr data-id="${s.id}" class="svc-group ${s.active ? '' : 'inactive'}">
+      <td><strong>${esc(s.name)}</strong> <span class="meta-line">${vars.length} ${vars.length === 1 ? 'variatie' : 'variaties'}</span></td><td>${esc(s.category)}</td>
+      <td>${rangeTxt(vars.map((v) => v.duration_min), duration)}</td><td>${rangeTxt(vars.map((v) => v.price_cents), euro)}</td><td></td>
+      <td>${s.active ? '' : 'niet online'}</td></tr>`);
+    for (const v of vars) {
+      rows.push(`<tr data-id="${v.id}" class="svc-var ${v.active && s.active ? '' : 'inactive'}">
+        <td><span class="var-arrow">↳</span>${esc(v.variant_name || v.name)}</td><td></td><td>${svcDurTxt(v)}</td><td>${euro(v.price_cents)}</td><td>${v.vat_rate}%</td>
+        <td>${v.active ? '' : 'niet online'}</td></tr>`);
+    }
+  }
+  $('#svc-table').innerHTML = `<tr><th>Behandeling</th><th>Categorie</th><th>Duur</th><th>Prijs</th><th>Btw</th><th></th></tr>` + rows.join('');
   $$('#svc-table [data-id]').forEach((tr) => (tr.onclick = () => openService(S.boot.services.find((s) => s.id === Number(tr.dataset.id)))));
 }
 
+/**
+ * Behandeling, groep met variaties of variatie bewerken.
+ * Een variatie heeft parent_id; een groep heeft variaties (dan staan prijs en duur per variatie).
+ */
 function openService(s) {
-  openModal(s.id ? 'Behandeling bewerken' : 'Nieuwe behandeling', `
+  const parent = s.parent_id ? S.boot.services.find((x) => x.id === s.parent_id) : null;
+  const vars = s.id && !parent ? variantsOf(s.id) : [];
+  const group = vars.length > 0;
+  const title = parent ? (s.id ? 'Variatie bewerken' : 'Nieuwe variatie') : group ? 'Behandeling met variaties' : s.id ? 'Behandeling bewerken' : 'Nieuwe behandeling';
+  openModal(title, `
     <form id="svc-form">
-      <label><span>Naam</span><input name="name" value="${esc(s.name || '')}" required></label>
-      <label><span>Categorie</span><input name="category" value="${esc(s.category || '')}" list="cats"></label>
-      <datalist id="cats">${[...new Set(S.boot.services.map((x) => x.category))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <div class="row2">
-        <label><span>Duur (minuten)</span><input name="duration_min" type="number" min="5" step="5" value="${s.duration_min || 30}"></label>
-        <label><span>Prijs incl. btw (€)</span><input name="price" type="number" min="0" step="0.05" value="${((s.price_cents || 0) / 100).toFixed(2)}"></label>
-      </div>
-      <label class="check-inline"><input type="checkbox" name="has_process" ${s.process_min ? 'checked' : ''}> Met inwerktijd (bijvoorbeeld bij kleuren)</label>
-      <div class="gap-box hidden" id="svc-gap">
-        <p class="meta-line" style="margin:0 0 .5rem">Tijdens de inwerktijd is de medewerker vrij: daar kan een andere afspraak tussen, in de agenda en online.</p>
-        <div class="row3">
-          <label><span>Aanbrengtijd</span><input name="apply_min" type="number" min="5" step="5" value="${s.process_min ? s.apply_min : ''}"></label>
-          <label><span>Inwerktijd</span><input name="process_min" type="number" min="5" step="5" value="${s.process_min || ''}"></label>
-          <label><span>Afrondtijd</span><input name="finish_min" type="number" min="5" step="5" value="${s.process_min ? s.duration_min - s.apply_min - s.process_min : ''}"></label>
+      ${parent ? `<div class="meta-line" style="margin:0 0 .6rem">Variatie van <strong>${esc(parent.name)}</strong> · ${esc(parent.category)}</div>` : ''}
+      <label><span>${parent ? 'Naam variatie' : 'Naam'}</span><input name="name" value="${esc(parent ? s.variant_name || '' : s.name || '')}" required
+        ${parent ? 'placeholder="Bijvoorbeeld: kort haar, lang of dik haar"' : ''}></label>
+      ${parent ? '' : `<label><span>Categorie</span><input name="category" value="${esc(s.category || '')}" list="cats"></label>
+      <datalist id="cats">${[...new Set(S.boot.services.map((x) => x.category))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`}
+      <div id="svc-timing" class="${group ? 'hidden' : ''}">
+        <div class="row2">
+          <label><span>Duur (minuten)</span><input name="duration_min" type="number" min="5" step="5" value="${s.duration_min || 30}"></label>
+          <label><span>Prijs incl. btw (€)</span><input name="price" type="number" min="0" step="0.05" value="${((s.price_cents || 0) / 100).toFixed(2)}"></label>
         </div>
-        <div class="meta-line" id="svc-gap-sum"></div>
+        <label class="check-inline"><input type="checkbox" name="has_process" ${s.process_min ? 'checked' : ''}> Met inwerktijd (bijvoorbeeld bij kleuren)</label>
+        <div class="gap-box hidden" id="svc-gap">
+          <p class="meta-line" style="margin:0 0 .5rem">Tijdens de inwerktijd is de medewerker vrij: daar kan een andere afspraak tussen, in de agenda en online.</p>
+          <div class="row3">
+            <label><span>Aanbrengtijd</span><input name="apply_min" type="number" min="5" step="5" value="${s.process_min ? s.apply_min : ''}"></label>
+            <label><span>Inwerktijd</span><input name="process_min" type="number" min="5" step="5" value="${s.process_min || ''}"></label>
+            <label><span>Afrondtijd</span><input name="finish_min" type="number" min="5" step="5" value="${s.process_min ? s.duration_min - s.apply_min - s.process_min : ''}"></label>
+          </div>
+          <div class="meta-line" id="svc-gap-sum"></div>
+        </div>
+        <label><span>Btw-tarief</span><select name="vat_rate">${[9, 21, 0].map((r) => `<option value="${r}" ${r === (s.vat_rate ?? parent?.vat_rate ?? 9) ? 'selected' : ''}>${r}%</option>`).join('')}</select></label>
       </div>
-      <label><span>Btw-tarief</span><select name="vat_rate">${[9, 21, 0].map((r) => `<option value="${r}" ${r === (s.vat_rate ?? 9) ? 'selected' : ''}>${r}%</option>`).join('')}</select></label>
-      <label><span>Omschrijving</span><input name="description" value="${esc(s.description || '')}"></label>
+      ${parent ? '' : `<label><span>Omschrijving</span><input name="description" value="${esc(s.description || '')}"></label>`}
       <div class="row2">
         <label><span>Volgorde</span><input name="sort" type="number" value="${s.sort || 0}"></label>
         <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem"><input type="checkbox" name="active" style="width:auto" ${s.active !== 0 ? 'checked' : ''}> Online boekbaar</label>
       </div>
+      ${s.id && !parent ? `<div class="var-box">
+        <div class="var-head"><strong>Variaties</strong><button type="button" class="btn small ghost" id="var-add">+ Variatie toevoegen</button></div>
+        ${group
+          ? `<div class="var-list">${vars.map((v) => `<button type="button" class="var-row ${v.active ? '' : 'inactive'}" data-var="${v.id}">
+              <span class="grow">${esc(v.variant_name || v.name)}${v.active ? '' : ' <span class="meta-line">(niet online)</span>'}</span>
+              <span>${duration(v.duration_min)}${v.process_min ? ` <span class="meta-line">· ${v.process_min} min inwerken</span>` : ''}</span><strong>${euro(v.price_cents)}</strong></button>`).join('')}</div>
+             <p class="meta-line" style="margin:.4rem 0 0">Prijs, duur en inwerktijd staan per variatie. Bij het boeken kiest de klant eerst de behandeling en dan de variatie.</p>`
+          : '<p class="meta-line" style="margin:.2rem 0 0">Bijvoorbeeld kort haar, lang of dik haar: elk met een eigen prijs, duur en inwerktijd.</p>'}
+      </div>` : ''}
       <div id="svc-msg"></div>
-      <div class="actions"><span></span><button class="btn">Opslaan</button></div>
+      <div class="actions">
+        ${parent && s.id ? '<button type="button" class="btn ghost" id="var-del" style="color:var(--err);border-color:var(--err)">Variatie verwijderen</button>' : parent ? `<button type="button" class="btn ghost" id="var-back">Terug</button>` : '<span></span>'}
+        <button class="btn">Opslaan</button>
+      </div>
     </form>`);
   const sf = $('#svc-form');
   // Met inwerktijd: duur = aanbrengen + inwerken + afronden
@@ -703,18 +751,49 @@ function openService(s) {
   sf.has_process.onchange = () => syncGap('toggle');
   sf.apply_min.oninput = sf.process_min.oninput = sf.finish_min.oninput = () => syncGap();
   syncGap();
-  $('#svc-form').onsubmit = async (e) => {
+
+  const reopenParent = async () => {
+    await loadBoot();
+    renderServices();
+    const p = S.boot.services.find((x) => x.id === (parent?.id ?? s.id));
+    if (p) openService(p); else closeModal();
+  };
+  $$('#svc-form [data-var]').forEach((b) => (b.onclick = () => openService(S.boot.services.find((x) => x.id === Number(b.dataset.var)))));
+  if ($('#var-add')) {
+    $('#var-add').onclick = () => {
+      if (!group && !confirm(`${s.name} krijgt variaties. De huidige prijs en duur blijven bestaan als variatie "Standaard" (naam aan te passen). Bij het boeken kiest de klant daarna een variatie. Doorgaan?`)) return;
+      // Nieuwe variatie begint met de gegevens van de behandeling (of de laatste variatie)
+      const from = vars[vars.length - 1] || s;
+      openService({ parent_id: s.id, variant_name: '', duration_min: from.duration_min, price_cents: from.price_cents, vat_rate: from.vat_rate, apply_min: from.apply_min, process_min: from.process_min, active: 1, sort: vars.length });
+    };
+  }
+  if ($('#var-back')) $('#var-back').onclick = () => openService(parent);
+  if ($('#var-del')) {
+    $('#var-del').onclick = async () => {
+      if (!confirm(`Variatie "${s.variant_name}" verwijderen?`)) return;
+      try {
+        const r = await api(`/api/admin/services/${s.id}`, { method: 'DELETE' });
+        toast(r.deactivated ? 'Deze variatie is al gebruikt: hij staat nu uit (niet meer te kiezen)' : 'Variatie verwijderd');
+        reopenParent();
+      } catch (err) { $('#svc-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+    };
+  }
+
+  sf.onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
     const body = {
-      name: f.name.value, category: f.category.value, duration_min: Number(f.duration_min.value),
-      price_cents: Math.round(Number(f.price.value) * 100), description: f.description.value,
+      duration_min: Number(f.duration_min.value),
+      price_cents: Math.round(Number(f.price.value) * 100),
       sort: Number(f.sort.value), active: f.active.checked, vat_rate: Number(f.vat_rate.value),
       apply_min: f.has_process.checked ? Number(f.apply_min.value) : 0,
       process_min: f.has_process.checked ? Number(f.process_min.value) : 0,
     };
+    if (parent) Object.assign(body, { parent_id: parent.id, variant_name: f.name.value });
+    else Object.assign(body, { name: f.name.value, category: f.category.value, description: f.description.value });
     try {
       await api(s.id ? `/api/admin/services/${s.id}` : '/api/admin/services', { method: s.id ? 'PUT' : 'POST', body });
+      if (parent) { toast('Variatie opgeslagen'); return reopenParent(); }
       await loadBoot();
       closeModal();
       renderServices();

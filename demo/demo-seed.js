@@ -17,7 +17,7 @@ export function seedDemo(db) {
   const rand = (n) => { rnd = (rnd * 9301 + 49297) % 233280; return Math.floor((rnd / 233280) * n); };
   const settings = getSettings(db);
   const staff = db.prepare('SELECT * FROM staff').all();
-  const services = db.prepare('SELECT * FROM services').all();
+  const services = db.prepare('SELECT * FROM services s WHERE NOT EXISTS (SELECT 1 FROM services c WHERE c.parent_id = s.id) ORDER BY id').all();
   const products = db.prepare('SELECT * FROM products').all();
   const now = nowLocal();
   const insA = db.prepare(

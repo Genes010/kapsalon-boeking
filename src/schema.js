@@ -313,6 +313,10 @@ export function migrate(db) {
   addColumn(db, 'services', 'process_min', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'appointments', 'gap_start', 'INTEGER'); // minuten na de start
   addColumn(db, 'appointments', 'gap_min', 'INTEGER NOT NULL DEFAULT 0');
+  // Variaties: een behandeling met variaties is een groep; de variaties zelf zijn de boekbare behandelingen.
+  // name van een variatie = "<naam groep> · <variant_name>" (blijft bij hernoemen bijgewerkt).
+  addColumn(db, 'services', 'parent_id', 'INTEGER REFERENCES services(id)');
+  addColumn(db, 'services', 'variant_name', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'customers', 'rebook_weeks', 'INTEGER');
   seedIfEmpty(db);
   backfillCustomerHistory(db);
@@ -353,6 +357,12 @@ function seedIfEmpty(db) {
     // Voorbeeld inwerktijd bij de kleurbehandelingen: in de tussentijd kan een andere klant
     db.prepare("UPDATE services SET apply_min = 30, process_min = 45 WHERE name = 'Knippen + kleuren'").run();
     db.prepare("UPDATE services SET apply_min = 45, process_min = 45 WHERE name = 'Highlights'").run();
+    // Voorbeeld van een behandeling met variaties
+    const g = Number(db.prepare("INSERT INTO services (name, category, duration_min, price_cents, description, sort) VALUES ('Uitgroei kleuren', 'Dames', 120, 0, 'Uitgroei bijkleuren, wassen en stylen', 2)").run().lastInsertRowid);
+    const insV = db.prepare(`INSERT INTO services (name, category, duration_min, price_cents, description, sort, parent_id, variant_name, apply_min, process_min)
+      VALUES (?, 'Dames', ?, ?, '', ?, ?, ?, ?, ?)`);
+    [['Kort haar', 120, 7800, 30, 45], ['Lang of dik haar', 135, 8900, 35, 45], ['Zonder föhnen', 105, 7200, 30, 45]]
+      .forEach(([v, d, p, a, pr], i) => insV.run(`Uitgroei kleuren · ${v}`, d, p, i, g, v, a, pr));
   }
   if (db.prepare('SELECT COUNT(*) AS n FROM products').get().n === 0) {
     const ins = db.prepare(

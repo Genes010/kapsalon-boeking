@@ -163,3 +163,13 @@ label.check:has(input:checked) { border-color: var(--accent); background: var(--
 
 .wl-len { margin: -.2rem 0 .8rem; gap: .35rem; }
 .chip-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* Behandeling met variaties */
+.choice.group .chev { display: inline-block; margin-left: .35rem; color: var(--muted); transition: transform .15s; }
+.choice.group.open { border-color: var(--accent); border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0; }
+.choice.group.open .chev { transform: rotate(180deg); }
+.choice .price small { color: var(--muted); font-weight: 400; }
+.variants { border: 1px solid var(--accent); border-top: 0; border-radius: 0 0 10px 10px; padding: .6rem .7rem .2rem; margin-bottom: .5rem; background: var(--accent-soft); }
+.variants-lead { color: var(--muted); font-size: .88rem; margin: 0 0 .45rem .2rem; }
+.choice.variant { background: var(--card); padding: .65rem .9rem; }
+.choice.variant.selected { background: var(--card); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

@@ -101,6 +101,7 @@ function renderMe(me) {
   $$('.tag-last').forEach((t) => t.remove());
   for (const r of recent) {
     $(`[data-service="${r.svc.id}"]`)?.querySelector('.title')?.insertAdjacentHTML('beforeend', ` <span class="tag-last">${label(r)}</span>`);
+    if (r.svc.parent_id) $(`[data-group="${r.svc.parent_id}"] .title`)?.insertAdjacentHTML('beforeend', ` <span class="tag-last">${label(r)}</span>`);
   }
   $$('[data-again]').forEach((b) => (b.onclick = () => bookAgain(recent[Number(b.dataset.again)])));
   $('#forget').onclick = () => {
@@ -118,7 +119,7 @@ function renderMe(me) {
 function bookAgain(r) {
   const svc = r.svc;
   state.service = svc;
-  $$('[data-service]').forEach((x) => x.classList.toggle('selected', Number(x.dataset.service) === svc.id));
+  markService();
   const st = r.staff_id && state.info.staff.find((s) => s.id === r.staff_id);
   state.staffId = st ? st.id : null;
   $$('[data-staff]').forEach((x) => x.classList.toggle('selected', (x.dataset.staff ? Number(x.dataset.staff) : null) === state.staffId));
@@ -190,23 +191,60 @@ function bindNav() {
 }
 
 function renderServices() {
+  const all = state.info.services;
   const groups = {};
-  for (const s of state.info.services) (groups[s.category] ||= []).push(s);
+  for (const s of all) if (!s.parent_id) (groups[s.category] ||= []).push(s);
+  const range = (lo, hi, fmt) => (hi && hi !== lo ? `${fmt(lo)} – ${fmt(hi)}` : fmt(lo));
   $('#services').innerHTML = Object.entries(groups)
-    .map(([cat, list]) => `<div class="cat">${esc(cat)}</div>` + list.map((s) => `
-      <button class="choice" data-service="${s.id}">
-        <div><div class="title">${esc(s.name)}</div>
-        <div class="sub">${duration(s.duration_min)}${s.description ? ` · ${esc(s.description)}` : ''}</div></div>
-        <div class="price">${euro(s.price_cents)}</div>
-      </button>`).join(''))
+    .map(([cat, list]) => `<div class="cat">${esc(cat)}</div>` + list.map((s) => s.is_group
+      ? `<button class="choice group" data-group="${s.id}" aria-expanded="false">
+          <div><div class="title">${esc(s.name)}</div>
+          <div class="sub">${range(s.duration_min, s.duration_max, duration)}${s.description ? ` · ${esc(s.description)}` : ''}</div></div>
+          <div class="price">${s.price_max && s.price_max !== s.price_cents ? `<small>vanaf</small> ` : ''}${euro(s.price_cents)} <span class="chev">▾</span></div>
+        </button>
+        <div class="variants hidden" data-variants="${s.id}">
+          <div class="variants-lead">Kies wat bij je past:</div>
+          ${all.filter((v) => v.parent_id === s.id).map((v) => `<button class="choice variant" data-service="${v.id}">
+            <div><div class="title">${esc(v.variant_name)}</div><div class="sub">${duration(v.duration_min)}</div></div>
+            <div class="price">${euro(v.price_cents)}</div></button>`).join('')}
+        </div>`
+      : `<button class="choice" data-service="${s.id}">
+          <div><div class="title">${esc(s.name)}</div>
+          <div class="sub">${duration(s.duration_min)}${s.description ? ` · ${esc(s.description)}` : ''}</div></div>
+          <div class="price">${euro(s.price_cents)}</div>
+        </button>`).join(''))
     .join('');
+  $$('[data-group]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      openGroup(open ? Number(b.dataset.group) : null);
+    })
+  );
   $$('[data-service]').forEach((b) =>
     b.addEventListener('click', () => {
-      state.service = state.info.services.find((s) => s.id === Number(b.dataset.service));
-      $$('[data-service]').forEach((x) => x.classList.toggle('selected', x === b));
+      state.service = all.find((s) => s.id === Number(b.dataset.service));
+      markService();
       show(2);
     })
   );
+}
+
+/** Groep met variaties open- of dichtklappen (één tegelijk). */
+function openGroup(id) {
+  $$('[data-group]').forEach((g) => {
+    const on = Number(g.dataset.group) === id;
+    g.setAttribute('aria-expanded', on ? 'true' : 'false');
+    g.classList.toggle('open', on);
+    $(`[data-variants="${g.dataset.group}"]`).classList.toggle('hidden', !on);
+  });
+}
+
+/** Gekozen behandeling (of variatie) markeren. */
+function markService() {
+  const id = state.service?.id;
+  $$('[data-service]').forEach((x) => x.classList.toggle('selected', Number(x.dataset.service) === id));
+  $$('[data-group]').forEach((g) => g.classList.toggle('selected', Number(g.dataset.group) === state.service?.parent_id));
+  if (state.service?.parent_id) openGroup(state.service.parent_id);
 }
 
 function renderStaff() {

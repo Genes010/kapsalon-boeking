@@ -43,6 +43,29 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   // ---------- Hulpfuncties ----------
   const activeStaff = () => db.prepare('SELECT * FROM staff WHERE active = 1 ORDER BY sort, id').all();
   const activeServices = () => db.prepare('SELECT * FROM services WHERE active = 1 ORDER BY sort, id').all();
+  const variantsOf = (id) => db.prepare('SELECT * FROM services WHERE parent_id = ? ORDER BY sort, id').all(Number(id));
+  const isGroup = (id) => !!db.prepare('SELECT 1 FROM services WHERE parent_id = ? LIMIT 1').get(Number(id));
+  /** Online boekbaar: actief, geen groep met variaties, en bij een variatie ook de groep actief. */
+  const bookable = (svc) => !!svc && !!svc.active && !isGroup(svc.id) && (!svc.parent_id || !!service(svc.parent_id)?.active);
+  /** Behandelingen voor de boekingssite: groepen met hun actieve variaties, en gewone behandelingen. */
+  const publicServices = () => {
+    const out = [];
+    for (const s of activeServices()) {
+      if (s.parent_id) continue;
+      const pick = ({ id, name, category, duration_min, price_cents, description }) => ({ id, name, category, duration_min, price_cents, description });
+      const vars = variantsOf(s.id);
+      if (!vars.length) { out.push(pick(s)); continue; }
+      const act = vars.filter((v) => v.active);
+      if (!act.length) continue;
+      out.push({
+        ...pick(s), is_group: true,
+        duration_min: Math.min(...act.map((v) => v.duration_min)), duration_max: Math.max(...act.map((v) => v.duration_min)),
+        price_cents: Math.min(...act.map((v) => v.price_cents)), price_max: Math.max(...act.map((v) => v.price_cents)),
+      });
+      for (const v of act) out.push({ ...pick(v), category: s.category, parent_id: s.id, variant_name: v.variant_name || v.name });
+    }
+    return out;
+  };
   const service = (id) => db.prepare('SELECT * FROM services WHERE id = ?').get(Number(id));
   const product = (id) => db.prepare('SELECT * FROM products WHERE id = ?').get(Number(id));
   const staffMember = (id) => db.prepare('SELECT * FROM staff WHERE id = ?').get(Number(id));
@@ -127,9 +150,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return {
       salon_name: s.salon_name, address: s.address, phone: s.phone,
       opening_hours: s.opening_hours, max_days_ahead: s.max_days_ahead, today: now().date, waitlist_enabled: !!s.waitlist_enabled,
-      services: activeServices().map(({ id, name, category, duration_min, price_cents, description }) => ({
-        id, name, category, duration_min, price_cents, description,
-      })),
+      services: publicServices(),
       staff: (() => {
         const today = now().date;
         const get = workGetter(today, addDays(today, 27));
@@ -144,7 +165,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   const svcFromQuery = (id) => {
     const svc = service(id);
-    if (!svc || !svc.active) throw bad('Onbekende behandeling');
+    if (svc && isGroup(svc.id)) throw bad('Kies een variant van deze behandeling');
+    if (!bookable(svc)) throw bad('Onbekende behandeling');
     return svc;
   };
 
@@ -254,7 +276,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const booked = rows.filter((x) => x.status === 'booked');
     const pick = (x) => {
       const svc = service(x.service_id);
-      if (!svc?.active) return null;
+      if (!bookable(svc)) return null;
       const st = staffMember(x.staff_id);
       return { service_id: svc.id, service_name: svc.name, staff_id: st?.active ? st.id : null, staff_name: st?.name || '', date: x.date };
     };
@@ -315,7 +337,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     channels: { email: !!channels.email, whatsapp: !!channels.whatsapp },
     today: now().date,
     staff: db.prepare('SELECT * FROM staff ORDER BY sort, id').all(),
-    services: db.prepare('SELECT * FROM services ORDER BY sort, id').all(),
+    services: db.prepare('SELECT s.*, (SELECT COUNT(*) FROM services c WHERE c.parent_id = s.id) AS variant_count FROM services s ORDER BY s.sort, s.id').all(),
     products: db.prepare('SELECT * FROM products ORDER BY sort, id').all(),
   }));
 
@@ -353,6 +375,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const svcId = 'service_id' in b ? b.service_id : existing?.service_id;
     const svc = svcId ? service(svcId) : null;
     if (svcId && !svc) throw bad('Onbekende behandeling');
+    if (svc && svc.id !== existing?.service_id && isGroup(svc.id)) throw bad(`Kies een variant van ${svc.name}`);
     const date = b.date ?? existing?.date;
     if (!isValidDate(date)) throw bad('Ongeldige datum');
     const startStr = b.start ?? existing?.start;
@@ -836,8 +859,18 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return n;
   };
 
-  function readService(b = {}) {
-    const name = str(b.name, 120);
+  function readService(b = {}, existing = null) {
+    // Variatie: naam = "<groep> · <variatie>", categorie van de groep
+    const parentId = existing ? existing.parent_id : int(b.parent_id);
+    let parent = null, variant_name = '';
+    if (parentId) {
+      parent = service(parentId);
+      if (!parent || parent.parent_id) throw bad('Onbekende behandeling voor deze variatie');
+      variant_name = str(b.variant_name ?? b.name, 160);
+      if (!variant_name) throw bad('Naam van de variatie is verplicht');
+      b = { ...b, name: `${parent.name} · ${variant_name}`.slice(0, 200), category: parent.category };
+    }
+    const name = str(b.name, 200);
     if (!name) throw bad('Naam is verplicht');
     const duration_min = Number(b.duration_min);
     if (!Number.isInteger(duration_min) || duration_min < 5 || duration_min > 600) throw bad('Duur moet tussen 5 en 600 minuten zijn');
@@ -852,7 +885,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (apply_min + process_min > duration_min - 5) throw bad('Aanbrengtijd plus inwerktijd moet korter zijn dan de duur (er moet ook afrondtijd overblijven)');
     }
     return {
-      apply_min, process_min,
+      apply_min, process_min, parent_id: parent ? parent.id : null, variant_name,
       name, category: str(b.category, 60) || 'Overig', duration_min, price_cents,
       description: str(b.description, 500), active: b.active === false ? 0 : 1, sort: Number(b.sort) || 0,
       vat_rate: vatRate(b.vat_rate, 9),
@@ -860,16 +893,44 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   }
   admin('POST', 'services', ({ b }) => {
     const v = readService(b);
-    const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min).lastInsertRowid;
+    if (v.parent_id && !variantsOf(v.parent_id).length) {
+      // Eerste variatie: wat de behandeling nu is, blijft bestaan als variatie "Standaard"
+      const p = service(v.parent_id);
+      db.prepare(`INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min, parent_id, variant_name)
+        VALUES (?, ?, ?, ?, '', 1, 0, ?, ?, ?, ?, 'Standaard')`).run(`${p.name} · Standaard`, p.category, p.duration_min, p.price_cents, p.vat_rate, p.apply_min, p.process_min, p.id);
+    }
+    if (v.parent_id && b.sort === undefined) v.sort = variantsOf(v.parent_id).length;
+    const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min, parent_id, variant_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.parent_id, v.variant_name).lastInsertRowid;
     return created(service(id));
   });
   admin('PUT', 'services/(\\d+)', ({ b, m }) => {
-    const v = readService(b);
-    const r = db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ?, apply_min = ?, process_min = ? WHERE id = ?')
-      .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, Number(m[1]));
-    if (!r.changes) throw notFound('Behandeling');
+    const ex = service(m[1]);
+    if (!ex) throw notFound('Behandeling');
+    const v = readService(b, ex);
+    tx(db, () => {
+      db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ?, apply_min = ?, process_min = ?, variant_name = ? WHERE id = ?')
+        .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.variant_name, ex.id);
+      // Groep hernoemd of andere categorie: variaties meenemen
+      for (const c of variantsOf(ex.id)) {
+        db.prepare('UPDATE services SET name = ?, category = ? WHERE id = ?').run(`${v.name} · ${c.variant_name}`.slice(0, 200), v.category, c.id);
+      }
+    });
     return service(m[1]);
+  });
+
+  /** Variatie verwijderen; is hij al gebruikt, dan alleen uitzetten (de geschiedenis blijft kloppen). */
+  admin('DELETE', 'services/(\\d+)', ({ m }) => {
+    const s = service(m[1]);
+    if (!s) throw notFound('Behandeling');
+    if (!s.parent_id) throw bad('Alleen variaties kunnen verwijderd worden; zet een behandeling anders uit (niet online boekbaar)');
+    const used = db.prepare('SELECT 1 FROM appointments WHERE service_id = ? UNION SELECT 1 FROM waitlist WHERE service_id = ? UNION SELECT 1 FROM sale_lines WHERE kind = \'service\' AND ref_id = ? LIMIT 1').get(s.id, s.id, s.id);
+    if (used) {
+      db.prepare('UPDATE services SET active = 0 WHERE id = ?').run(s.id);
+      return { ok: true, deactivated: true };
+    }
+    db.prepare('DELETE FROM services WHERE id = ?').run(s.id);
+    return { ok: true, deleted: true };
   });
 
   // Medewerkers
@@ -1415,7 +1476,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const settings = getSettings(db);
     const n = now();
     const svc = service(w.service_id);
-    if (!svc || !svc.active) return [];
+    if (!bookable(svc)) return [];
     const start = [w.date_from, from, n.date].filter(Boolean).sort().pop();
     const end = [w.date_to, to, addDays(n.date, settings.max_days_ahead)].filter(Boolean).sort()[0];
     if (start > end) return [];
@@ -1503,7 +1564,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const n = now();
     const s = getSettings(db);
     const svc = service(b.service_id);
-    if (!svc || !svc.active) throw bad('Kies een behandeling');
+    if (!bookable(svc)) throw bad(svc && isGroup(svc.id) ? 'Kies een variant van de behandeling' : 'Kies een behandeling');
     const staffId = int(b.staff_id);
     if (staffId && !staffMember(staffId)?.active) throw bad('Onbekende medewerker');
     const from = b.date_from || n.date;
