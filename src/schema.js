@@ -361,6 +361,20 @@ CREATE TABLE IF NOT EXISTS online_payments (
   paid_at        TEXT,
   used_sale_id   INTEGER                          -- verrekend op deze bon
 );
+-- Eigen mailserver van de salon (één rij). Het wachtwoord staat versleuteld; zie src/own-mail.js
+CREATE TABLE IF NOT EXISTS own_mail (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled    INTEGER NOT NULL DEFAULT 0,      -- aan na een geslaagde test
+  host       TEXT NOT NULL DEFAULT '',
+  port       INTEGER NOT NULL DEFAULT 465,
+  security   TEXT NOT NULL DEFAULT 'ssl',     -- ssl | starttls | none
+  user       TEXT NOT NULL DEFAULT '',
+  from_addr  TEXT NOT NULL DEFAULT '',
+  pass_enc   TEXT NOT NULL DEFAULT '',
+  status     TEXT NOT NULL DEFAULT '',        -- '' | ok | fout
+  error      TEXT NOT NULL DEFAULT '',
+  checked_at TEXT NOT NULL DEFAULT ''
+);
 -- Klantenstop: eenmalige link waarmee een nieuwe klant toch online kan boeken
 CREATE TABLE IF NOT EXISTS vip_links (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,

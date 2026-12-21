@@ -2,6 +2,7 @@
 // e-mail via SMTP en WhatsApp via de WhatsApp Business Cloud API van Meta.
 // Alleen op de server; zonder instellingen blijft alles 'handmatig' (de salon verstuurt zelf).
 import nodemailer from 'nodemailer';
+import { ownMailConfig, transportFor, setOwnMailStatus, friendlyError } from './own-mail.js';
 import { localStamp } from './checkout.js';
 import { getSettings } from './schema.js';
 
@@ -76,19 +77,39 @@ export function mailParts(body, settings) {
  * Verstuur alles wat klaarstaat. Mislukt het, dan nog een paar keer opnieuw; daarna 'failed' (zichtbaar in de agenda).
  * @returns {Promise<number>} aantal verstuurd
  */
-export async function sendPending(db, { env = process.env, fetchFn = fetch, transport = null, log = console } = {}) {
+export async function sendPending(db, { env = process.env, fetchFn = fetch, transport = null, sealer = null, ownTransport = null, log = console } = {}) {
   const ch = channelsFromEnv(env);
+  const own = sealer ? ownMailConfig(db, sealer) : null;
+  let ownBroken = false;
   const rows = db.prepare("SELECT * FROM messages WHERE status = 'pending' AND attempts < 5 ORDER BY id LIMIT 20").all();
   let sent = 0;
   for (const m of rows) {
     try {
-      if (!ch[m.channel]) throw new Error('Kanaal niet ingesteld');
+      if (!ch[m.channel] && !(m.channel === 'email' && own)) throw new Error('Kanaal niet ingesteld');
       if (m.channel === 'email') {
         const st = getSettings(db);
-        await (transport || (transport = mailer(env))).sendMail({
-          from: fromFor(env.MAIL_FROM, st.salon_name), replyTo: st.salon_email || undefined,
-          to: m.to_addr, subject: m.subject, ...mailParts(m.body, st),
-        });
+        const content = { to: m.to_addr, subject: m.subject, ...mailParts(m.body, st) };
+        let viaOwn = false;
+        if (own && !ownBroken) {
+          // Eigen mailserver van de salon; lukt dat niet, dan via het platform (de salon ziet een melding)
+          try {
+            await (ownTransport || (ownTransport = transportFor(own))).sendMail({
+              from: fromFor(own.from_addr, st.salon_name),
+              replyTo: st.salon_email && st.salon_email !== own.from_addr ? st.salon_email : undefined, ...content,
+            });
+            viaOwn = true;
+          } catch (e) {
+            ownBroken = true;
+            setOwnMailStatus(db, 'fout', friendlyError(e));
+            log.error(`Eigen mailserver werkt niet (${own.host}): ${e.message}`);
+            if (!ch.email) throw e;
+          }
+        }
+        if (!viaOwn) {
+          await (transport || (transport = mailer(env))).sendMail({
+            from: fromFor(env.MAIL_FROM, st.salon_name), replyTo: st.salon_email || undefined, ...content,
+          });
+        }
       } else {
         await sendWhatsApp(env, m.to_addr, m.body, fetchFn);
       }
@@ -99,6 +120,11 @@ export async function sendPending(db, { env = process.env, fetchFn = fetch, tran
       db.prepare('UPDATE messages SET attempts = ?, error = ?, status = ? WHERE id = ?').run(attempts, String(e.message).slice(0, 300), attempts >= 5 || !ch[m.channel] ? 'failed' : 'pending', m.id);
       log.error(`Bericht ${m.id} (${m.channel}) niet verstuurd: ${e.message}`);
     }
+  }
+  // Weer gelukt na een fout: melding weg
+  if (own && !ownBroken && sent) {
+    const r = db.prepare('SELECT status FROM own_mail WHERE id = 1').get();
+    if (r && r.status !== 'ok') setOwnMailStatus(db, 'ok');
   }
   return sent;
 }

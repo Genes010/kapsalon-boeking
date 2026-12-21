@@ -2084,3 +2084,50 @@ Je hebt al een paar salons aangemeld. Probeer het over een uur opnieuw.	You've a
 Er zijn vandaag al veel salons aangemeld. Probeer het morgen opnieuw of neem contact met ons op.	Many salons have already signed up today. Try again tomorrow or get in touch.
 De salon is aangemaakt, maar het account niet. Neem contact met ons op.	The salon was created, but the account wasn't. Please get in touch.
 Meer	More
+Mailen vanaf je eigen e-mailadres	Send email from your own address
+Mailprovider	Email provider
+Afzenderadres	Sender address
+Gebruikersnaam	Username
+Mailserver (SMTP)	Mail server (SMTP)
+Poort	Port
+Beveiliging	Security
+SSL (poort 465)	SSL (port 465)
+STARTTLS (poort 587)	STARTTLS (port 587)
+Andere provider	Other provider
+meestal je e-mailadres	usually your email address
+•••••••• (bewaard)	•••••••• (saved)
+wachtwoord van de mailbox	mailbox password
+smtp.jouwprovider.nl	smtp.yourprovider.com
+info@jouwsalon.nl	info@yoursalon.com
+Opslaan en testmail sturen	Save and send test email
+Uitzetten	Turn off
+Verbinden met de mailserver…	Connecting to the mail server…
+het afzenderadres	the sender address
+De testmail gaat naar {0}. Pas als die aankomt, gaan mails aan klanten via je eigen mailserver. Je wachtwoord wordt versleuteld bewaard.	The test email goes to {0}. Only once it arrives will emails to clients go through your own mail server. Your password is stored encrypted.
+Bij Gmail werkt je gewone wachtwoord niet: maak in je Google-account een app-wachtwoord aan (Beveiliging → Verificatie in twee stappen → App-wachtwoorden) en vul dat hier in.	With Gmail your normal password won't work: create an app password in your Google account (Security → 2-Step Verification → App passwords) and enter it here.
+Nu gaan mails via de standaard mailserver: met de naam van je salon als afzender, en antwoorden komen binnen op het e-mailadres van de salon (tabblad "Salon"). Wil je dat klanten mail krijgen van je eigen adres (bv. info@jouwsalon.nl)? Vul dan hieronder de gegevens van je mailbox in.	Emails now go through the standard mail server: with your salon's name as sender, and replies arrive at the salon's email address ("Salon" tab). Want clients to get email from your own address (e.g. info@yoursalon.com)? Enter your mailbox details below.
+✓ Mails aan klanten gaan van {0}, via je eigen mailserver ({1}).	✓ Emails to clients are sent from {0}, through your own mail server ({1}).
+⚠️ Je eigen mailserver werkt niet: {0}	⚠️ Your own mail server isn't working: {0}
+Mails gaan tijdelijk via de standaard mailserver. Controleer de gegevens hieronder en test opnieuw.	Emails are temporarily sent through the standard mail server. Check the details below and test again.
+Controleer de gegevens hieronder en test opnieuw.	Check the details below and test again.
+In de demo kun je geen eigen mailserver instellen.	You can't set up your own mail server in the demo.
+Alleen de eigenaar kan dit instellen.	Only the owner can set this up.
+Testmail verstuurd naar {0}	Test email sent to {0}
+Eigen mailserver uitzetten? Mails gaan dan weer via de standaard mailserver.	Turn off your own mail server? Emails will go through the standard mail server again.
+Eigen mailserver uitgezet	Own mail server turned off
+Je eigen mailserver werkt niet.	Your own mail server isn't working.
+{0} Mails gaan tijdelijk via de standaard mailserver.	{0} Emails are temporarily sent through the standard mail server.
+Instellingen controleren	Check settings
+Inloggen bij de mailserver lukt niet: controleer gebruikersnaam en wachtwoord (bij Gmail: een app-wachtwoord).	Can't log in to the mail server: check username and password (for Gmail: an app password).
+Deze mailserver bestaat niet: controleer het adres van de server.	This mail server doesn't exist: check the server address.
+Geen verbinding met de mailserver: controleer server, poort en beveiliging.	No connection to the mail server: check server, port and security.
+Verkeerde beveiliging voor deze poort: kies bij poort 465 "SSL" en bij 587 "STARTTLS".	Wrong security for this port: choose "SSL" for port 465 and "STARTTLS" for 587.
+De mailserver weigert dit afzenderadres: {0}	The mail server refuses this sender address: {0}
+Vul het adres van de mailserver in, bv. smtp.strato.de	Enter the mail server address, e.g. smtp.strato.de
+Ongeldige poort	Invalid port
+Vul de gebruikersnaam in (meestal het e-mailadres)	Enter the username (usually the email address)
+Vul een geldig afzenderadres in	Enter a valid sender address
+Vul het wachtwoord van de mailbox in	Enter the mailbox password
+Sla eerst de gegevens van de mailserver op	Save the mail server details first
+Vul het wachtwoord opnieuw in en sla op	Enter the password again and save
+Geen adres om de testmail naartoe te sturen	No address to send the test email to

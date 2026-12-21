@@ -22,6 +22,7 @@ async function start() {
   if (saved.staffFilter !== undefined) S.staffFilter = saved.staffFilter;
   bindApp();
   applyRole();
+  showOwnMailWarning();
   renderStaffFilter();
   renderActor();
   syncToolbar();
