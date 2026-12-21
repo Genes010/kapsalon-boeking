@@ -1031,3 +1031,9 @@ body.admin { min-height: 100vh; min-height: 100dvh; }
 :root[data-theme="dark"] .look-prev [data-tab="klanten"], :root.ubar-dark .look-prev [data-tab="klanten"] { --t: #f29a4e; }
 :root[data-theme="dark"] .look-prev span, :root.ubar-dark .look-prev span { color: color-mix(in srgb, var(--t) 45%, #fff); background: color-mix(in srgb, var(--t) 22%, transparent); }
 :root[data-theme="dark"] .look-prev span.on, :root.ubar-dark .look-prev span.on { background: var(--t); color: #1b1a2b; }
+/* Eigen mailserver (eigenmail.js) */
+.own-mail .om-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
+.own-mail .om-grid .row2 { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 1rem; }
+@media (max-width: 700px) { .own-mail .om-grid { grid-template-columns: 1fr; } }
+#ownmail-bar { background: #fde8e4; color: #6b1d10; border-color: #f2b8ab; }
+[data-theme="dark"] #ownmail-bar { background: #3b1a14; color: #ffd2c7; border-color: #7a3527; }

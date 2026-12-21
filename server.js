@@ -6,6 +6,7 @@ import { openPlatform } from './src/platform.js';
 import { platformRoutes, salonRoutes } from './src/platform-routes.js';
 import { startBackups } from './src/backup.js';
 import { createHub } from './src/hub.js';
+import { makeSealer, ownMailRoutes } from './src/own-mail.js';
 
 // .env inlezen als die er is (zonder extra pakket)
 if (fs.existsSync('.env')) {
@@ -24,6 +25,8 @@ if (!secret) {
 }
 
 const channels = channelsFromEnv();
+// Sleutel voor de wachtwoorden van eigen mailservers (los te zetten met MAIL_SECRET_KEY)
+const sealer = makeSealer(process.env.MAIL_SECRET_KEY || secret);
 const dataDir = path.dirname(process.env.DB_PATH || './data/salon.db');
 const platform = openPlatform({
   dir: dataDir,
@@ -36,7 +39,7 @@ const platform = openPlatform({
       password: row.slug === 'salon' ? password : null,
     });
     salon.setMollieKey(row.mollie_key || (row.slug === 'salon' ? process.env.MOLLIE_API_KEY || '' : ''));
-    salon.stop = startNotifier(db, { before: () => salon.api.queueReminders() });
+    salon.stop = startNotifier(db, { before: () => salon.api.queueReminders(), sealer });
     return salon;
   },
 });
@@ -53,7 +56,7 @@ const app = buildApp({
   resolve: (host) => platform.resolve(host),
   secret,
   extra: (a, helpers) => { hub.routes(a, helpers); platformRoutes(a, { ...helpers, platform, backups, env: process.env }); },
-  salonExtra: (a, helpers) => { hub.salonRoutes(a, helpers); salonRoutes(a, { ...helpers, platform, backups }); },
+  salonExtra: (a, helpers) => { hub.salonRoutes(a, helpers); salonRoutes(a, { ...helpers, platform, backups }); ownMailRoutes(a, { ...helpers, sealer }); },
 });
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, () => {

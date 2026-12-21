@@ -124,6 +124,7 @@ Kopieer `.env.example` naar `.env` en vul in:
 | `TZ_SALON` | Tijdzone van de salon, standaard `Europe/Amsterdam` |
 | `PUBLIC_URL` | Adres van de site voor links in berichten, bv. `https://afspraak.jouwsalon.nl` (anders het adres waarmee de agenda geopend is) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Berichten (wachtlijst, herinneringen, no-show, mailing) automatisch per e-mail versturen (zie hieronder) |
+| `MAIL_SECRET_KEY` | Sleutel waarmee wachtwoorden van eigen mailservers van salons versleuteld worden (standaard: `SESSION_SECRET`) |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_LANG` | Berichten (wachtlijst, herinneringen, uitloop) automatisch via WhatsApp versturen (zie hieronder) |
 | `MOLLIE_API_KEY` | Online betalen via Mollie voor de eerste salon (andere salons: sleutel bij *Instellingen → Online betalen*) |
 | `PLATFORM_PASSWORD` | Wachtwoord voor het platformbeheer op `/platform/` (meerdere salons, zie hieronder) |
@@ -151,6 +152,12 @@ Antwoordt een klant op een e-mail, dan gaat het antwoord naar het *E-mailadres v
 Zonder instellingen werkt de wachtlijst ook: berichten staan dan klaar om met één klik zelf te versturen.
 
 **E-mail**: gebruik de SMTP-gegevens van je mailprovider of van een verzenddienst (bijvoorbeeld Brevo, Mailgun of het mailadres van je eigen domein). Vul `SMTP_HOST` (bv. `smtp-relay.brevo.com`), `SMTP_PORT` (meestal 587), `SMTP_USER`, `SMTP_PASS` en `MAIL_FROM` (bv. `Anouk Sahner <afspraken@jouwsalon.nl>`) in.
+
+**Mailen vanaf het eigen adres van de salon**: standaard gaan alle mails via de mailserver van het platform (`SMTP_...`), met de naam van de salon als afzender en het e-mailadres van de salon als antwoordadres. Wil een salon dat klanten mail krijgen van bijvoorbeeld `info@salonbella.nl`, dan vult de eigenaar bij *Instellingen → Berichten → Mailen vanaf je eigen e-mailadres* de gegevens van de eigen mailbox in. Voor Strato, TransIP en Gmail staan server en poort al klaar (bij Gmail een *app-wachtwoord* gebruiken). Na *Opslaan en testmail sturen* maakt de server verbinding, logt in en stuurt een testmail; pas als dat lukt, gaan mails aan klanten via de eigen mailserver.
+
+- Het wachtwoord wordt versleuteld opgeslagen (AES-256-GCM) met `MAIL_SECRET_KEY`, of met `SESSION_SECRET` als die niet is ingesteld. Verander je die sleutel, dan moet de salon het wachtwoord opnieuw invullen.
+- Werkt de eigen mailserver later niet meer (wachtwoord gewijzigd, server onbereikbaar), dan gaat de mail toch weg via de mailserver van het platform, en ziet de salon boven de agenda een melding met de reden en een knop naar de instellingen. Lukt het later weer, dan verdwijnt de melding vanzelf.
+- *Uitzetten* wist het opgeslagen wachtwoord; de mails gaan dan weer via het platform.
 
 **WhatsApp**: automatisch versturen kan alleen via de **WhatsApp Business Platform (Cloud API)** van Meta, niet via de gewone WhatsApp-app. Je hebt een Meta Business-account nodig met een telefoonnummer dat nog niet in de WhatsApp-app gebruikt wordt, en Meta rekent per gesprek (enkele centen). Een bericht dat de salon begint moet een door Meta goedgekeurd **sjabloon** zijn: maak in WhatsApp Manager een sjabloon (categorie *Utility*, taal Nederlands) met als tekst alleen `{{1}}`, of een eigen tekst met `{{1}}` erin; het hele bericht (wachtlijst, herinnering, uitloop) komt op die plek. Vul daarna `WHATSAPP_TOKEN` (een permanente toegangstoken), `WHATSAPP_PHONE_ID` (de *Phone number ID*), `WHATSAPP_TEMPLATE` (naam van het sjabloon) en eventueel `WHATSAPP_LANG` (standaard `nl`) in. Dit is nog niet met een echt account getest; probeer het eerst met je eigen nummer op de wachtlijst.
 
@@ -270,6 +277,10 @@ Op een telefoon staat het menu van de agenda **onderin**: *Agenda, Kassa, Klante
 
 **Afspraken verplaatsen op een aanraakscherm**: vegen over een afspraak scrolt gewoon door de agenda en verplaatst niets. Om te slepen houd je de afspraak even vast (± een halve seconde) tot hij oplicht en "loskomt"; daarna sleep je hem naar de nieuwe tijd of medewerker. Bij loslaten volgt nog de vraag *Afspraak naar deze tijd verplaatsen?*. Kort tikken opent de afspraak. Met de muis sleep je direct, zoals altijd.
 
+## Logo en huisstijl van het platform
+
+Het logo van HaarHub (het hh-monogram) staat in `brand/`: `logo-mark.svg` (het teken), `logo.svg` en `logo-licht.svg` (teken met naam, voor lichte en donkere achtergrond), `logo-mail.png` (voor e-mails), de favicons, app-iconen en `site.webmanifest`. De server biedt ze op elk adres aan onder `/brand/`. Het hoofdadres (inloggen, aanmelden) en platformbeheer gebruiken de HaarHub-kleuren uit `brand/brand.css` (donker blauwgrijs `#33354D`, lila `#B5B9EC`, violet `#5D60A8`, licht `#F3F4F9`); de pagina's van de salons houden hun eigen kleuren en logo.
+
 ## Online zetten (Render, Frankfurt)
 
 De repo bevat `render.yaml`: daarin staat hoe Render de site bouwt (met het `Dockerfile`), in welke regio (Frankfurt) en met welke blijvende schijf (`/app/data`, voor alle databases).
@@ -340,7 +351,7 @@ Eén server kan meerdere salons bedienen, elk met een eigen database (klanten, a
 
 In `/platform/` zie je per salon het aantal klanten, komende afspraken, accounts en de laatste back-up. Je kunt er een salon blokkeren (site en agenda niet bereikbaar), een nieuwe link voor de eigenaar maken, de Mollie-sleutel invullen en back-ups maken of downloaden.
 
-Per salon apart: Mollie-sleutel (de eigenaar vult hem zelf in bij *Instellingen → Online betalen*), naam en antwoordadres in e-mails. Gedeeld: de e-mailserver (`SMTP_...`, `MAIL_FROM`) en WhatsApp (`WHATSAPP_...`). Lokaal proberen kan met `http://<korte naam>.localhost:3000`.
+Per salon apart: Mollie-sleutel (de eigenaar vult hem zelf in bij *Instellingen → Online betalen*), naam en antwoordadres in e-mails. Gedeeld: de e-mailserver (`SMTP_...`, `MAIL_FROM`; een salon kan ook een eigen mailserver instellen, zie *Berichten instellen*) en WhatsApp (`WHATSAPP_...`). Lokaal proberen kan met `http://<korte naam>.localhost:3000`.
 
 Zolang er maar één salon is, werkt elk adres zoals voorheen.
 

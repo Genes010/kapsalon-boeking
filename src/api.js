@@ -802,6 +802,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     accounts: db.prepare('SELECT COUNT(*) AS n FROM users WHERE active = 1').get().n,
     price_changes: pendingPrices(),
     settings: getSettings(db),
+    own_mail: (() => { try { const r = db.prepare('SELECT enabled, status, error FROM own_mail WHERE id = 1').get(); return r ? { enabled: !!r.enabled, status: r.status, error: r.error } : null; } catch { return null; } })(),
     channels: { email: !!channels.email, whatsapp: !!channels.whatsapp, mollie: !!channels.mollie, mollie_test: !!channels.mollie_test, demo },
     today: now().date,
     staff: db.prepare('SELECT * FROM staff ORDER BY sort, id').all(),

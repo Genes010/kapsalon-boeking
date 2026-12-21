@@ -15,6 +15,7 @@ function showSettingsTab(tab = SET.tab) {
   if (tab === 'privacy') renderPrivacy();
   if (tab === 'agenda') renderEmbedCodes();
   if (tab === 'klantenstop') renderIntakeStop();
+  if (tab === 'berichten') renderOwnMail();
   if (tab === 'beheer') renderBackups();
   if (tab === 'betalen') renderMollieKey();
   if (tab === 'export') initExport();

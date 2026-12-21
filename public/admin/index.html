@@ -87,6 +87,7 @@
         <button class="btn small ghost" id="wl-btn" title="Klanten die wachten op een plek">Wachtlijst</button>
         <button class="btn small" id="new-appt">+ Afspraak</button>
       </div>
+      <div class="move-bar hidden" id="ownmail-bar"></div>
       <div class="move-bar hidden" id="move-bar"></div>
       <div class="move-bar plan-bar hidden" id="plan-bar"></div>
       <div class="calendar" id="calendar"></div>
@@ -345,6 +346,8 @@
             <div class="set-pane" data-pane="berichten">
           <h2>Berichten aan klanten</h2>
           <p class="meta-line" id="msg-channels" style="margin-top:0"></p>
+          <h3>Mailen vanaf je eigen e-mailadres</h3>
+          <div id="own-mail" class="own-mail"></div>
           <details class="tpl-help"><summary>Welke woorden tussen { } kan ik gebruiken?</summary>
             <p class="meta-line">{voornaam} {achternaam} {naam} · {datum} {tijd} {behandeling} {medewerker} · {salon} {telefoon} · {link} (afspraak bekijken, verzetten of annuleren) · {mijn_afspraken} (alle afspraken van de klant) · {boeken} (de boekingspagina).
             Bij uitloop ook {minuten} en {nieuwe_tijd}; bij het afsprakenoverzicht {afspraken} (de lijst) en {aantal}.</p></details>
@@ -519,6 +522,7 @@
   <script src="scanner.js"></script>
   <script src="planner.js"></script>
   <script src="klantenstop.js"></script>
+  <script src="eigenmail.js"></script>
   <script src="producten.js"></script>
   <script src="rooster.js"></script>
   <script src="klant.js"></script>
