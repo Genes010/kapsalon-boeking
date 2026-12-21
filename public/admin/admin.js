@@ -542,7 +542,10 @@ async function saveWithOverlap(fn) {
 
 // ---------- Afspraak-venster ----------
 function openAppt(a) {
+  // Bestaande afspraak met klant: eerst het overzicht (afspraakvenster.js); het formulier komt bij "Bewerken"
+  if (a.id && a.customer_id && !a._edit) return openApptView(a);
   const isNew = !a.id;
+  const slim = !!a._edit; // bewerken vanuit het overzicht: alleen het formulier
   const services = S.boot.services.filter((s) => ((s.active && !s.variant_count) || s.id === a.service_id));
   const staff = S.boot.staff.filter((s) => s.active || s.id === a.staff_id);
   const dur = a.end_min ? a.end_min - a.start_min : (services[0]?.duration_min || 30);
@@ -551,6 +554,7 @@ function openAppt(a) {
 
   openModal(isNew ? (a.from_waitlist ? 'Afspraak van de wachtlijst' : 'Nieuwe afspraak') : 'Afspraak', `
     <form id="appt-form" autocomplete="off">
+      ${slim ? '<button type="button" class="linkish" id="appt-back" style="margin-bottom:.8rem">← Terug naar het overzicht</button>' : ''}
       <div class="cust-box" id="cust-box"></div>
       <label><span>Behandeling</span>
         <select name="service_id">
@@ -579,10 +583,10 @@ function openAppt(a) {
       ${isNew && S.boot.channels?.email && S.boot.settings.confirm_email_enabled !== false ? '<label class="radio"><input type="checkbox" name="send_confirm" checked> Bevestiging mailen (met de link naar Mijn afspraken), als de klant een e-mailadres heeft</label>' : ''}
       <div id="appt-msg"></div>
       <div class="actions">
-        ${isNew || a.sale_id ? '<span></span>' : '<button type="button" class="btn ghost" id="appt-cancel" style="color:var(--err);border-color:var(--err)">Afspraak annuleren</button>'}
+        ${slim ? '<button type="button" class="btn ghost" id="appt-back2">Terug</button>' : isNew || a.sale_id ? '<span></span>' : '<button type="button" class="btn ghost" id="appt-cancel" style="color:var(--err);border-color:var(--err)">Afspraak annuleren</button>'}
         <button class="btn">Opslaan</button>
       </div>
-      ${!isNew && !a.sale_id ? `<button type="button" class="btn ${a.status === 'no_show' ? 'ghost' : ''}" id="appt-checkout" style="width:100%;margin-top:.75rem">${a.status === 'no_show' ? 'No-show afrekenen (bv. kosten)' : 'Afrekenen'}</button>` : ''}
+      ${slim ? '' : `${!isNew && !a.sale_id ? `<button type="button" class="btn ${a.status === 'no_show' ? 'ghost' : ''}" id="appt-checkout" style="width:100%;margin-top:.75rem">${a.status === 'no_show' ? 'No-show afrekenen (bv. kosten)' : 'Afrekenen'}</button>` : ''}
       ${!isNew && a.customer_id ? `<div class="appt-extra">
         ${a.missed ? missedLine(a)
           : a.status === 'no_show' ? `<div class="msg err" style="flex:1;margin:0">No-show: de klant is niet gekomen. ${a.email ? '<button type="button" class="linkish" id="appt-ns-mail">Mail sturen</button> · ' : ''}<button type="button" class="linkish" id="appt-ns-undo">Ongedaan maken</button></div>`
@@ -600,8 +604,11 @@ function openAppt(a) {
       ${!isNew && a.deposit_status === 'paid' ? `<div class="msg ok" style="margin:.4rem 0">✓ Aanbetaling van ${euro(a.deposit_cents)} online betaald${a.sale_id ? ' en verrekend' : '. Verreken die bij het afrekenen met de knop "Online betaald".'}${!a.sale_id && S.boot.channels?.mollie && isOwner() ? ` <button type="button" class="linkish" id="appt-refund">${a.status === 'cancelled' ? 'Terugstorten' : 'Terugstorten…'}</button>` : ''}</div>` : ''}
       ${!isNew && a.deposit_status === 'refunded' ? `<div class="msg info" style="margin:.4rem 0">Aanbetaling van ${euro(a.deposit_cents)} teruggestort via Mollie.</div>` : ''}
       ${!isNew && a.deposit_status === 'open' && a.status === 'booked' ? `<div class="msg info" style="margin:.4rem 0">Aanbetaling van ${euro(a.deposit_cents)} nog niet betaald. Zonder betaling vervalt de afspraak om ${(a.deposit_due || '').slice(11, 16)}.</div>` : ''}
-      ${!isNew && a.deposit_status === 'expired' ? '<div class="msg err" style="margin:.4rem 0">Vervallen: de aanbetaling is niet op tijd betaald.</div>' : ''}
+      ${!isNew && a.deposit_status === 'expired' ? '<div class="msg err" style="margin:.4rem 0">Vervallen: de aanbetaling is niet op tijd betaald.</div>' : ''}`}
     </form>`);
+  const backToView = () => { const { _edit, ...orig } = a; openApptView(orig); };
+  $('#appt-back')?.addEventListener('click', backToView);
+  $('#appt-back2')?.addEventListener('click', backToView);
 
   const f = $('#appt-form');
   let customer = cust;
@@ -1227,10 +1234,11 @@ async function saveSettings(e) {
 }
 
 // ---------- Hulpjes ----------
-function openModal(title, html, { wide = false, onClose = null } = {}) {
+function openModal(title, html, { wide = false, xwide = false, onClose = null } = {}) {
   const prev = S.modalOnClose; S.modalOnClose = null; if (prev) prev();
   $('#modal-title').textContent = title;
   $('#modal-title').closest('.modal').classList.toggle('wide', wide);
+  $('#modal-title').closest('.modal').classList.toggle('xwide', xwide);
   $('#modal-body').innerHTML = html;
   S.modalGuard = S.modalDirty = null; // een nieuw venster heeft (nog) geen "niet opgeslagen"-bewaking
   $('#overlay').classList.remove('hidden');

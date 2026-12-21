@@ -458,7 +458,7 @@ function recipeMixHtml(r) {
   return `<div class="recipe-mix">🎨 ${chips} ${st}</div>`;
 }
 
-function openRecipe(c, r) {
+function openRecipe(c, r, { after = null } = {}) {
   const edit = !!r.id;
   const staff = S.boot.staff.filter((s) => s.active || s.id === r.staff_id);
   const last = c.recipes[0];
@@ -541,14 +541,14 @@ function openRecipe(c, r) {
       await api(edit ? `/api/admin/recipes/${r.id}` : `/api/admin/customers/${c.id}/recipes`, { method: edit ? 'PUT' : 'POST', body });
       closeModal();
       toast('Kleurrecept opgeslagen');
-      showCustomer(c.id, 'recepten');
+      if (after) after(); else showCustomer(c.id, 'recepten');
     } catch (err) { $('#rc-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
   if (edit) $('#rc-del').onclick = async () => {
     if (!confirm('Dit kleurrecept verwijderen?')) return;
     await api(`/api/admin/recipes/${r.id}`, { method: 'DELETE' });
     closeModal();
-    showCustomer(c.id, 'recepten');
+    if (after) after(); else showCustomer(c.id, 'recepten');
   };
 }
 
