@@ -1065,3 +1065,9 @@ body.rg-dragging, body.rg-dragging * { cursor: grabbing !important; user-select:
 .toast.toast-act { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; justify-content: center; pointer-events: auto; }
 .toast.toast-act button { background: none; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); color: inherit; border-radius: 999px; padding: .2rem .7rem; font: inherit; font-weight: 600; cursor: pointer; }
 .toast.toast-act button:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
+/* Prijzen wijzigen */
+.pc-tools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .6rem; }
+.pc-tools input[type=search] { flex: 1; min-width: 9rem; width: auto; }
+.pc-scroll { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.pc-scroll .pc-tbl { margin: 0; }
+.pc-scroll .pc-sec th { position: sticky; top: 0; background: var(--card); z-index: 1; }

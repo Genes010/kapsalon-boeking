@@ -60,7 +60,7 @@ function renderProducts() {
       return `<tr data-id="${p.id}" class="${p.active ? '' : 'inactive'}">
         <td><code>${esc(p.sku || '')}</code></td><td>${esc(p.name)}${p.consumable ? ` <span class="tag verf" title="Code in het kleurrecept">🎨 ${esc(p.code)}</span>` : p.active ? '' : ' <span class="tag">niet in kassa</span>'}</td><td>${esc(p.size || '')}</td><td>${esc(p.category)}</td>
         <td style="text-align:right">${p.purchase_price_cents !== null && p.purchase_price_cents !== undefined ? euro(p.purchase_price_cents) : '<span class="muted-txt">–</span>'}</td>
-        <td style="text-align:right">${p.consumable ? '<span class="muted-txt">verbruik</span>' : euro(p.price_cents)}</td>
+        <td style="text-align:right">${p.consumable ? '<span class="muted-txt">verbruik</span>' : priceCell(p, 'product')}</td>
         <td style="text-align:right" class="${m !== null && m < 30 && !p.consumable ? 'neg' : ''}">${m === null || p.consumable ? '<span class="muted-txt">–</span>' : `${Math.round(m)}%`}</td>
         <td>${p.vat_rate}%</td>
         <td style="text-align:right" class="${prodLow(p) ? 'neg' : ''}"><strong>${p.consumable ? verfStockTxt(p) : p.stock}</strong></td></tr>`;

@@ -1598,7 +1598,6 @@ Uitleg voor de klant	Explanation for the client
 De afspraak staat vast zodra de klant betaald heeft. Wie niet binnen de tijd betaalt, verliest de afspraak (de plek komt weer vrij). In de kassa wordt de aanbetaling vanzelf verrekend.	The appointment is confirmed once the client has paid. Anyone who doesn't pay in time loses the appointment (the spot becomes free again). At the till, the deposit is deducted automatically.
 Betaalverzoek per e-mail	Payment request by email
 Verstuur je vanuit de klantpagina of de kassa. Je kunt {voornaam} {naam} {bedrag} {omschrijving} {link} {salon} gebruiken; {link} is de betaallink (iDEAL, Bancontact, creditcard…).	Sent from the client page or the till. You can use {voornaam} {naam} {bedrag} {omschrijving} {link} {salon}; {link} is the payment link (iDEAL, Bancontact, credit card…).
-Pas prijzen aan met een percentage of per behandeling, meteen of vanaf een datum. Zo zet je de prijzen voor het nieuwe jaar alvast klaar: tot die datum gelden de huidige prijzen, daarna gaan de nieuwe vanzelf in.	Change prices by a percentage or per treatment, right away or from a date. This way you prepare the prices for the new year in advance: until that date the current prices apply, after that the new ones take effect automatically.
 + Nieuwe prijswijziging…	+ New price change…
 Prijzen nu en straks	Prices now and later
 Eerder doorgevoerd	Previously applied
@@ -2172,3 +2171,17 @@ Alleen deze dag (eenmalig)	Only this day (once)
 Ongedaan gemaakt	Undone
 Gekopieerd naar {0}	Copied to {0}
 Kan dit niet terugdraaien	This cannot be undone
+Pas prijzen van behandelingen en producten aan: per stuk invullen, met een prijslijst (Excel of CSV) of alles met een percentage, meteen of vanaf een datum. Zo zet je de prijzen voor het nieuwe jaar alvast klaar: tot die datum gelden de huidige prijzen, daarna gaan de nieuwe vanzelf in.	Change prices of treatments and products: fill them in one by one, upload a price list (Excel or CSV) or change everything by a percentage, right away or from a date. This way you prepare the prices for the new year in advance: until that date the current prices apply, after that the new ones take effect automatically.
+Prijzen invullen	Enter prices
+📄 Prijslijst uploaden	📄 Upload price list
+Huidige prijzen downloaden	Download current prices
+De nieuwe prijzen gaan meteen in.	The new prices take effect right away.
+Vanaf {0} gelden de nieuwe prijzen; ze worden die dag vanzelf doorgevoerd in de lijsten en de kassa. Tot dan blijven de huidige prijzen.	From {0} the new prices apply; that day they are carried through to the lists and the till automatically. Until then the current prices stay.
+behandeling	treatment
+product	product
+Nog geen producten.	No products yet.
+Laat leeg wat gelijk blijft. Een prijslijst (Excel of CSV) met naam of artikelnummer en prijs vult de nieuwe prijzen in; kijk ze na en sla op.	Leave empty what stays the same. A price list (Excel or CSV) with name or item number and price fills in the new prices; check them and save.
+{0} nieuwe prijzen ingevuld uit {1}	{0} new prices filled in from {1}
+{0} nieuwe prijs ingevuld uit {1}	{0} new price filled in from {1}
+Niet gevonden ({0}): {1}	Not found ({0}): {1}
+Geen kolommen gevonden met een naam (of artikelnummer) en een prijs.	No columns found with a name (or item number) and a price.
