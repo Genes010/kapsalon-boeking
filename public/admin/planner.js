@@ -6,7 +6,7 @@
 // - Klik op een gemarkeerde tijd (of een andere plek) om de afspraak te maken.
 // Gebruikt helpers uit common.js, admin.js en kassa.js.
 
-const PLAN_WEEKS = [6, 8, 10];
+const PLAN_WEEKS = [2, 4, 6, 8, 10];
 const PLAN_INFO = new Map(); // klant-id → plan-info (vaste termijn, voorkeursdag)
 
 function planInfo(customerId) {

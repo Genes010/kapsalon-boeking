@@ -255,7 +255,7 @@ In *Kassa → Afrekenen* staat naast het zoekveld de knop **📷 Scan product**.
 
 ### Volgende afspraak plannen bij het afrekenen
 
-Rekent een klant af, dan staan op de bon en in het venster *Betaald* (met *Bon printen*) de knoppen **+6 weken**, **+8 weken**, **+10 weken** en **Zelf kiezen**. Vooraan, met een ★, staat haar eigen termijn: de *vaste tussenperiode* van de klant als die is ingevuld, anders de tijd tussen haar laatste twee bezoeken. Eén tik:
+Rekent een klant af, dan staan op de bon en in het venster *Betaald* (met *Bon printen*) de knoppen **+2**, **+4**, **+6**, **+8** en **+10 weken** en **Zelf kiezen**. Vooraan, met een ★, staat haar eigen termijn: de *vaste tussenperiode* van de klant als die is ingevuld, anders de tijd tussen haar laatste twee bezoeken. Eén tik:
 
 - de agenda springt naar die week, bij dezelfde medewerker; het rooster (ook diensten om de week) telt mee;
 - de behandeling(en) van vandaag staan klaar, met de duur en inwerktijd die ze vandaag hadden; stond er geen afspraak uit de agenda op de bon, maar wel een klant met een behandeling, dan staat die behandeling klaar met haar gewone duur;
