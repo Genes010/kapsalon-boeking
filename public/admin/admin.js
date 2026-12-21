@@ -39,7 +39,11 @@ let bound = false;
 function bindApp() {
   if (bound) return;
   bound = true;
-  $$('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  $$('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => { switchTab(b.dataset.tab); setMoreOpen(false); }));
+  // Telefoon: menu onderin, met "Meer" voor de overige schermen
+  $('#more-btn').addEventListener('click', (e) => { e.stopPropagation(); setMoreOpen(!document.body.classList.contains('more-open')); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#tabs-more')) setMoreOpen(false); });
+  $('#tabs-more a').addEventListener('click', () => setMoreOpen(false));
   $('#today').onclick = () => { S.date = S.boot.today; syncToolbar(); loadCalendar(); };
   $('#prev').onclick = () => step(-1);
   $('#next').onclick = () => step(1);
@@ -76,6 +80,11 @@ function bindApp() {
 }
 
 const saveView = () => localStorage.setItem('agenda-view', JSON.stringify({ mode: S.mode, staffFilter: S.staffFilter }));
+
+function setMoreOpen(open) {
+  document.body.classList.toggle('more-open', open);
+  $('#more-btn')?.setAttribute('aria-expanded', String(open));
+}
 
 function switchTab(tab) {
   S.tab = tab;

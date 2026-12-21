@@ -264,6 +264,10 @@ Bij elke push naar `main` wordt de demo opnieuw gepubliceerd (`.github/workflows
 
 Eenmalig instellen: zet in GitHub bij **Settings → Pages** de **Source** op **GitHub Actions**. Met een gratis GitHub-account kan dat alleen als de repo openbaar is.
 
+### Op de telefoon
+
+Op een telefoon staat het menu van de agenda **onderin**: *Agenda, Kassa, Klanten, Producten* en *☰ Meer* (Behandelingen, Rooster, Medewerkers, Rapportage, Instellingen en de boekingspagina). Brede tabellen (klanten, producten, behandelingen) schuif je binnen hun eigen vak opzij; de pagina zelf blijft schermbreed.
+
 ## Online zetten (Railway)
 
 De repo bevat een `Dockerfile` en `railway.json`, dus Railway weet zelf hoe de app gebouwd en gestart moet worden.

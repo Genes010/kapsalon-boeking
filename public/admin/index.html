@@ -47,12 +47,17 @@
         <button data-tab="agenda" class="on">Agenda</button>
         <button data-tab="kassa">Kassa</button>
         <button data-tab="klanten">Klanten</button>
-        <button data-tab="behandelingen">Behandelingen</button>
+        <button data-tab="behandelingen" class="no-mob">Behandelingen</button>
         <button data-tab="producten">Producten</button>
-        <button data-tab="rooster">Rooster</button>
-        <button data-tab="medewerkers">Medewerkers</button>
-        <button data-tab="rapportage">Rapportage</button>
-        <button data-tab="instellingen">Instellingen</button>
+        <div class="tabs-more" id="tabs-more">
+          <button data-tab="behandelingen" class="more-only">Behandelingen</button>
+          <button data-tab="rooster">Rooster</button>
+          <button data-tab="medewerkers">Medewerkers</button>
+          <button data-tab="rapportage">Rapportage</button>
+          <button data-tab="instellingen">Instellingen</button>
+          <a href="../" target="_blank" class="more-only">Boekingspagina ↗</a>
+        </div>
+        <button type="button" class="more-btn" id="more-btn" aria-expanded="false">Meer</button>
       </div>
       <div class="right">
         <a href="../" target="_blank">Boekingspagina ↗</a>

@@ -789,3 +789,43 @@ body.planning .appt { opacity: .75; }
 #settings-form [data-pane="klantenstop"] label.radio { display: flex; align-items: flex-start; gap: .45rem; flex-wrap: nowrap; }
 #settings-form [data-pane="klantenstop"] label.radio input { margin-top: .25rem; flex: none; }
 a.btn { text-decoration: none; }
+
+/* Menu: op de computer één rij bovenin; "Meer" en dubbele knoppen alleen op de telefoon */
+.topbar .tabs-more { display: contents; }
+.topbar .more-only, .topbar .more-btn { display: none; }
+
+/* Telefoon: vaste menubalk onderin met Agenda, Kassa, Klanten, Producten en Meer */
+@media (max-width: 700px) {
+  body.admin { padding-bottom: calc(64px + env(safe-area-inset-bottom)); overflow-x: clip; }
+  .topbar #brand { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
+  .topbar .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0;
+    overflow: visible; background: var(--bar); border-top: 1px solid rgba(255,255,255,.08); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 14px rgba(0,0,0,.15); }
+  .topbar .tabs > button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: .35rem .1rem; font-size: .72rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .tabs > button::before { font-size: 1.25rem; line-height: 1; }
+  .topbar .tabs > [data-tab="agenda"]::before { content: "📅"; }
+  .topbar .tabs > [data-tab="kassa"]::before { content: "🧾"; }
+  .topbar .tabs > [data-tab="klanten"]::before { content: "👥"; }
+  .topbar .tabs > [data-tab="producten"]::before { content: "🧴"; }
+  .topbar .tabs > .more-btn::before { content: "☰"; }
+  .topbar .tabs > .no-mob { display: none; }
+  .topbar .more-btn { background: none; border: 0; color: #cfc4bd; border-radius: 8px; cursor: pointer; font: inherit; }
+  .topbar .tabs > .more-btn { display: flex; }
+  .topbar .tabs:has(.tabs-more .on) .more-btn, body.more-open .topbar .more-btn { background: rgba(255,255,255,.12); color: #fff; }
+  .topbar .tabs-more { display: none; position: fixed; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 41; min-width: 220px;
+    flex-direction: column; background: var(--bar); border-radius: 12px; padding: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+  body.more-open .topbar .tabs-more { display: flex; }
+  .topbar .tabs-more > button, .topbar .tabs-more > a { display: block; text-align: left; padding: .7rem .9rem; font-size: 1rem; border-radius: 8px; text-decoration: none; }
+  .topbar .tabs-more > .hidden { display: none; }
+  .topbar .tabs-more > a { color: #e8ddd6; }
+  .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .seg { max-width: 100%; flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  /* Brede tabellen schuiven binnen hun eigen vak; de pagina zelf blijft schermbreed */
+  :has(> table.tbl), :has(> table.rcpt-tbl) { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  .view, .card, .modal { min-width: 0; max-width: 100%; }
+}
+@media (max-width: 700px) {
+  .hours-row { grid-template-columns: 4.5rem 4.8rem minmax(0, 1fr) minmax(0, 1fr); gap: .3rem; font-size: .9rem; }
+  .hours-row input[type=time] { min-width: 0; width: 100%; padding: .35rem .2rem; }
+}
