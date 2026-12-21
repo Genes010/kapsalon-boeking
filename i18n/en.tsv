@@ -1743,3 +1743,206 @@ e-mail en whatsapp	email and WhatsApp
 ochtend, middag	morning, afternoon
 middag, avond	afternoon, evening
 ochtend, avond	morning, evening
+# Ronde accounts, back-ups, AVG, inbouwcode, terugstorten, bon mailen
+Eigenaar	Owner
+eigenaar	owner
+medewerker	staff member
+Als dit e-mailadres bij een account hoort, staat er zo een mail met een link in je inbox. De link werkt 2 uur.	If this email address belongs to an account, you'll shortly receive an email with a link. The link works for 2 hours.
+Deze salon verstuurt geen e-mail. Vraag de eigenaar om bij Instellingen → Accounts een nieuwe link voor je te maken.	This salon doesn't send email. Ask the owner to create a new link for you under Settings → Accounts.
+Welkom bij {0}	Welcome to {0}
+Nieuw wachtwoord kiezen	Choose a new password
+{0}, kies een wachtwoord voor {1}. Daarna log je voortaan in met dit e-mailadres.	{0}, choose a password for {1}. From then on you log in with this email address.
+De twee wachtwoorden zijn niet gelijk	The two passwords don't match
+Tip: geef iedereen een eigen inlog bij Instellingen → Accounts	Tip: give everyone their own login under Settings → Accounts
+Mijn account	My account
+Wachtwoord wijzigen	Change password
+Huidig wachtwoord	Current password
+Nieuw wachtwoord (minstens 8 tekens)	New password (at least 8 characters)
+Wachtwoord opslaan	Save password
+Wachtwoord gewijzigd. Op andere apparaten moet je opnieuw inloggen.	Password changed. On other devices you'll need to log in again.
+In de demo kun je accounts aanmaken om te zien hoe het werkt. Inloggen met een eigen account werkt alleen op de echte server.	In the demo you can create accounts to see how it works. Logging in with your own account only works on the real server.
+Je logt nu nog in met het gedeelde salonwachtwoord. Maak eerst een account voor jezelf (je wordt automatisch eigenaar). Zodra er een account is, werkt het gedeelde wachtwoord niet meer en logt iedereen in met een eigen e-mailadres.	You're still logging in with the shared salon password. First create an account for yourself (you automatically become the owner). As soon as there is an account, the shared password stops working and everyone logs in with their own email address.
+E-mailadres	Email address
+In de agenda	In the calendar
+Nog geen accounts.	No accounts yet.
+Stuur deze link zelf door (bijvoorbeeld via WhatsApp). Hij werkt 7 dagen en is maar één keer te gebruiken:	Send this link yourself (for example via WhatsApp). It works for 7 days and can only be used once:
+Link om een wachtwoord te kiezen	Link to choose a password
+Kopiëren	Copy
+Gekopieerd	Copied
+Is dit jouw account? Kies dan nu je wachtwoord; het gedeelde salonwachtwoord werkt vanaf nu niet meer.	Is this your account? Then choose your password now; the shared salon password no longer works from now on.
+Nu mijn wachtwoord kiezen	Choose my password now
+Link gekopieerd	Link copied
+Account bewerken	Edit account
+Nieuw account	New account
+Is in de agenda	Is in the calendar
+Account actief (uitzetten = meteen uitgelogd)	Account active (switching off = logged out immediately)
+Account aanmaken	Create account
+Account opgeslagen	Account saved
+Het account van {0} verwijderen? {1} kan dan niet meer inloggen. (Afspraken en geschiedenis blijven staan.)	Delete {0}'s account? {1} will no longer be able to log in. (Appointments and history are kept.)
+In de demo staan alle gegevens alleen in deze browser. Op de echte server wordt hier elke nacht een versleutelde back-up gemaakt, die je kunt downloaden en terugzetten.	In the demo all data is stored only in this browser. On the real server an encrypted backup is made here every night, which you can download and restore.
+⚠ Nog geen back-up gemaakt	⚠ No backup made yet
+⚠ De laatste kopie naar externe opslag is mislukt	⚠ The last copy to external storage failed
+⚠ Geen externe opslag ingesteld: de back-ups staan alleen op dezelfde server. Vraag je beheerder om externe opslag (BACKUP_S3_…) in te stellen.	⚠ No external storage set up: the backups are only on the same server. Ask your administrator to set up external storage (BACKUP_S3_…).
+⚠ Niet versleuteld (BACKUP_KEY ontbreekt)	⚠ Not encrypted (BACKUP_KEY is missing)
+Nog geen back-ups.	No backups yet.
+Back-up gemaakt	Backup made
+Kies eerst een bestand	Choose a file first
+Downloaden lukt niet	Download failed
+Back-up terugzetten	Restore backup
+Typ de naam van de salon om te bevestigen:	Type the name of the salon to confirm:
+Terugzetten lukt niet	Restore failed
+De back-up is teruggezet. De pagina wordt opnieuw geladen.	The backup has been restored. The page will reload.
+Nog niet gekoppeld.	Not connected yet.
+Mollie loskoppelen? Er kan dan niet meer online betaald worden.	Disconnect Mollie? Online payments will no longer be possible.
+Er zijn nu geen klanten die hieronder vallen.	No clients fall under this right now.
+Nog niets in het logboek.	Nothing in the log yet.
+Geldt voor alle variaties.	Applies to all variants.
+Kies minstens één medewerker	Choose at least one staff member
+Wie doet deze behandeling?	Who does this treatment?
+Online kan de klant alleen deze medewerkers kiezen, en de vrije tijden houden er rekening mee.	Online, the client can only choose these staff members, and the available times take this into account.
+Online kan de klant alleen deze medewerkers kiezen, en de vrije tijden houden er rekening mee. Geldt voor alle variaties.	Online, the client can only choose these staff members, and the available times take this into account. Applies to all variants.
+Hoeveel terugstorten naar {0}? (maximaal {1})	How much to refund to {0}? (maximum {1})
+Vul een bedrag in tussen € 0,01 en {0}	Enter an amount between € 0.01 and {0}
+{0} terugstorten via Mollie? Dit kan niet ongedaan worden gemaakt.	Refund {0} via Mollie? This cannot be undone.
+Terugstorten	Refund
+Terugstorten…	Refund…
+Aanbetaling teruggestort	Deposit refunded
+{0} teruggestort	{0} refunded
+Aanbetaling van {0} teruggestort via Mollie.	Deposit of {0} refunded via Mollie.
+Onderaan komt automatisch een afmeldlink (wettelijk verplicht bij mailings). Wie zich afmeldt, krijgt geen mailings meer; berichten over eigen afspraken wel.	An unsubscribe link is added automatically at the bottom (required by law for mailings). Anyone who unsubscribes gets no more mailings, but still gets messages about their own appointments.
+Wachtwoord vergeten?	Forgot password?
+Wachtwoord vergeten	Forgot password
+Vul je e-mailadres in. Je krijgt een mail met een link om een nieuw wachtwoord te kiezen.	Enter your email address. You'll receive an email with a link to choose a new password.
+Link sturen	Send link
+Terug naar inloggen	Back to login
+Wachtwoord kiezen	Choose password
+Nog een keer	Once more
+Opslaan en inloggen	Save and log in
+Naar inloggen	To login
+Je account: wachtwoord wijzigen of uitloggen	Your account: change password or log out
+Privacy	Privacy
+Accounts	Accounts
+Beheer	Management
+E-mailadres van de salon	Salon email address
+Antwoordt een klant op een e-mail van de site, dan komt het antwoord hier.	If a client replies to an email from the site, the reply arrives here.
+Op je eigen website	On your own website
+Plak een van deze codes op je eigen website (bij WordPress, Wix of Squarespace in een blok	Paste one of these codes on your own website (in WordPress, Wix or Squarespace in a block
+Eigen HTML	Custom HTML
+). Klanten boeken dan zonder je site te verlaten; het kader groeit mee met de inhoud. Online betalen opent in het hele venster.	). Clients then book without leaving your site; the frame grows with the content. Online payment opens in the full window.
+Bon na het afrekenen vanzelf mailen naar de klant (als die een e-mailadres heeft en e-mail versturen is ingesteld)	Automatically email the receipt to the client after checkout (if they have an email address and sending email is set up)
+Privacy (AVG)	Privacy (GDPR)
+Link naar je privacyverklaring	Link to your privacy statement
+Staat onderaan de boekingspagina en bij het boekingsformulier. Nog geen privacyverklaring?	Shown at the bottom of the booking page and with the booking form. No privacy statement yet?
+Hier staat een voorbeeld	Here is an example
+dat je kunt aanpassen.	that you can adapt.
+Bewaartermijn	Retention period
+Klanten automatisch wissen als ze zo lang niet geweest zijn	Automatically erase clients who haven't visited for this long
+Niet automatisch wissen	Don't erase automatically
+1 jaar	1 year
+2 jaar	2 years
+3 jaar	3 years
+5 jaar	5 years
+7 jaar	7 years
+Gewist worden naam, contactgegevens, notities, kleurrecepten en de geschiedenis. Afspraken en bonnen blijven (zonder naam) voor de boekhouding. Klanten op de zwarte lijst of met een geplande afspraak worden niet gewist. Dit gebeurt elke nacht.	Name, contact details, notes, colour recipes and history are erased. Appointments and receipts are kept (without a name) for the accounts. Clients on the blacklist or with a planned appointment are not erased. This happens every night.
+Nu zou{0} {1} klant{2} gewist worden (o.a. {3}).	Right now {1} client(s) would be erased (including {3}).
+Logboek	Log
+Wie wanneer inlogde, klantgegevens bekeek, wijzigde, exporteerde of verwijderde, mailings verstuurde en instellingen veranderde. Wordt 2 jaar bewaard.	Who logged in when, viewed, changed, exported or deleted client data, sent mailings and changed settings. Kept for 2 years.
+Naam, actie of klant	Name, action or client
+Wie	Who
+Wat	What
+Meer laden	Load more
+Gegevens van één klant	Data of one client
+Vraagt een klant welke gegevens je hebt (inzageverzoek), open dan de klant en kies	If a client asks what data you have (subject access request), open the client and choose
+Gegevens exporteren	Export data
+. Wil een klant gewist worden:	. If a client wants to be erased:
+Gegevens bewerken → Klant verwijderen	Edit details → Delete client
+Iedereen logt in met een eigen e-mailadres en wachtwoord. Een	Everyone logs in with their own email address and password. An
+mag alles; een	can do everything; a
+werkt met de agenda, kassa, klanten, producten en het rooster, maar ziet geen rapportage en instellingen en kan geen medewerkers, behandelingen of prijzen wijzigen.	works with the calendar, till, clients, products and schedule, but doesn't see reports and settings and can't change staff, treatments or prices.
++ Account	+ Account
+Nu een back-up maken	Make a backup now
+Alle gegevens downloaden	Download all data
+Back-up terugzetten vanaf een bestand	Restore backup from a file
+Een eerder gedownload bestand (.db) of een back-up van de server (.db.gz of .db.gz.enc). Alles wat er nu in staat, wordt vervangen. De huidige stand wordt eerst zelf nog als back-up bewaard.	A previously downloaded file (.db) or a backup from the server (.db.gz or .db.gz.enc). Everything currently in it will be replaced. The current state is saved as a backup first.
+Boekingspagina in je site	Booking page in your site
+Op de plek waar je de code zet	Where you place the code
+Knop rechtsonder	Button at bottom right
+Op elke pagina; opent het boeken in een venster	On every page; opens booking in a window
+Klanten zien, verzetten of annuleren hun afspraken	Clients see, reschedule or cancel their appointments
+Gewone link	Plain link
+Bijvoorbeeld onder een knop of in je Instagram-bio	For example under a button or in your Instagram bio
+Meer opties (licht of donker, Engels, kleur van de knop):	More options (light or dark, English, button colour):
+. Zie de README.	. See the README.
+Bon mailen	Email receipt
+Bon mailen naar {0}…	Emailing receipt to {0}…
+✓ Bon gemaild naar {0}	✓ Receipt emailed to {0}
+Mailen lukte niet	Emailing failed
+📦 Gegevens exporteren	📦 Export data
+inzageverzoek (AVG)	subject access request (GDPR)
+Bestand gedownload. Stuur het de klant op een veilige manier (niet als open bijlage in een gedeelde mailbox).	File downloaded. Send it to the client securely (not as an open attachment in a shared mailbox).
+Naar welk e-mailadres?	To which email address?
+Bon gemaild naar {0}	Receipt emailed to {0}
+✓ Gemaild naar {0}	✓ Emailed to {0}
+Afmelden voor mailings	Unsubscribe from mailings
+Toch weer aanmelden	Subscribe again
+Je bent weer aangemeld	You're subscribed again
+Hoi {0}, je krijgt weer af en toe een mailing van {1}.	Hi {0}, you'll get an occasional mailing from {1} again.
+Hoi {0}, wil je geen mailings (nieuws en aanbiedingen) meer van {1}?	Hi {0}, don't want any more mailings (news and offers) from {1}?
+Je bent afgemeld	You're unsubscribed
+Hoi {0}, je krijgt geen mailings meer van {1}. Berichten over je eigen afspraken (bevestiging, herinnering) krijg je wel gewoon.	Hi {0}, you'll no longer get mailings from {1}. You'll still get messages about your own appointments (confirmation, reminder).
+We gebruiken je gegevens alleen voor je afspraak en berichten daarover.	We only use your details for your appointment and messages about it.
+Privacyverklaring	Privacy statement
+Lees onze privacyverklaring	Read our privacy statement
+Deze afmeldlink klopt niet (meer). Neem contact op met de salon.	This unsubscribe link is not (or no longer) valid. Please contact the salon.
+Vul een geldig e-mailadres van de salon in	Enter a valid salon email address
+De link naar de privacyverklaring moet met https:// beginnen	The link to the privacy statement must start with https://
+E-mail versturen is niet ingesteld. Gebruik Mailen om de bon vanuit je eigen mailprogramma te sturen.	Sending email is not set up. Use Email to send the receipt from your own mail program.
+Geen (geldig) e-mailadres voor deze bon	No (valid) email address for this receipt
+Ongeldige bon	Invalid receipt
+Kies een wachtwoord van minstens 8 tekens	Choose a password of at least 8 characters
+Dat wachtwoord is te lang	That password is too long
+Accounts werken alleen op de echte server	Accounts only work on the real server
+Vul een naam in	Enter a name
+Kies eigenaar of medewerker	Choose owner or staff member
+Er is al een account met dit e-mailadres	There is already an account with this email address
+E-mailadres of wachtwoord klopt niet	Email address or password is incorrect
+Deze link is verlopen of al gebruikt. Vraag de eigenaar van de salon om een nieuwe.	This link has expired or has already been used. Ask the salon owner for a new one.
+Account	Account
+Er moet minstens één eigenaar overblijven	At least one owner must remain
+Je bent ingelogd met het oude salonwachtwoord. Maak eerst een account aan bij Instellingen → Accounts.	You're logged in with the old salon password. First create an account under Settings → Accounts.
+Dit kan alleen de eigenaar van de salon	Only the salon owner can do this
+Er is geen betaalde aanbetaling	There is no paid deposit
+Deze aanbetaling is via je eigen betaallink betaald: stort hem zelf terug via je bank	This deposit was paid via your own payment link: refund it yourself via your bank
+Deze aanbetaling is al verrekend op een bon. Doe een retour in de kassa.	This deposit has already been settled on a receipt. Do a return at the till.
+Deze aanbetaling is al teruggestort	This deposit has already been refunded
+Je kunt maximaal {0} terugstorten	You can refund at most {0}
+Terugstorten lukt niet: {0}	Refund failed: {0}
+{0} is op dit moment niet bereikbaar.	{0} is currently unavailable.
+Op dit adres staat (nog) geen salon.	There is no salon at this address (yet).
+Te vaak geprobeerd. Wacht een kwartier en probeer het opnieuw.	Too many attempts. Wait fifteen minutes and try again.
+Te vaak geprobeerd. Wacht een kwartier.	Too many attempts. Wait fifteen minutes.
+Vul je e-mailadres en wachtwoord in	Enter your email address and password
+Onjuist wachtwoord	Incorrect password
+Kies een bestand	Choose a file
+Dit lijkt geen Mollie API-sleutel (begint met test_ of live_)	This doesn't look like a Mollie API key (starts with test_ or live_)
+Dit lijkt geen Mollie API-sleutel	This doesn't look like a Mollie API key
+Salon niet gevonden	Salon not found
+Ingelogd	Logged in
+Mislukte inlogpoging	Failed login attempt
+Klant bekeken	Client viewed
+Klant gewijzigd	Client changed
+Klantgegevens geëxporteerd (inzageverzoek)	Client data exported (subject access request)
+Klanten geïmporteerd	Clients imported
+Mailing verstuurd	Mailing sent
+Instellingen gewijzigd	Settings changed
+niets veranderd	nothing changed
+Account aangemaakt	Account created
+Account gewijzigd	Account changed
+Nieuwe link voor account	New link for account
+Account verwijderd	Account deleted
+Klanten geanonimiseerd (bewaartermijn)	Clients anonymised (retention period)
+Alle gegevens gedownload	All data downloaded
+Back-up teruggezet	Backup restored
+salonwachtwoord	salon password
+systeem	system
+Zoeken	Search
