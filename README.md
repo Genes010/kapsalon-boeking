@@ -268,6 +268,8 @@ Eenmalig instellen: zet in GitHub bij **Settings → Pages** de **Source** op **
 
 Op een telefoon staat het menu van de agenda **onderin**: *Agenda, Kassa, Klanten, Producten* en *☰ Meer* (Behandelingen, Rooster, Medewerkers, Rapportage, Instellingen en de boekingspagina). Brede tabellen (klanten, producten, behandelingen) schuif je binnen hun eigen vak opzij; de pagina zelf blijft schermbreed.
 
+**Afspraken verplaatsen op een aanraakscherm**: vegen over een afspraak scrolt gewoon door de agenda en verplaatst niets. Om te slepen houd je de afspraak even vast (± een halve seconde) tot hij oplicht en "loskomt"; daarna sleep je hem naar de nieuwe tijd of medewerker. Bij loslaten volgt nog de vraag *Afspraak naar deze tijd verplaatsen?*. Kort tikken opent de afspraak. Met de muis sleep je direct, zoals altijd.
+
 ## Online zetten (Railway)
 
 De repo bevat een `Dockerfile` en `railway.json`, dus Railway weet zelf hoe de app gebouwd en gestart moet worden.

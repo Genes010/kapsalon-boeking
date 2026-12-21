@@ -422,6 +422,8 @@ function bindCalendar(cols, lo) {
   });
 }
 
+const HOLD_MS = 450; // zo lang vasthouden voordat je een afspraak op een aanraakscherm kunt slepen
+
 function startDrag(e, el, cols, lo, stepMin) {
   if (e.button !== 0 || S.moving || S.planning) return;
   const a = S.appts.find((x) => x.id === Number(el.dataset.id));
@@ -430,13 +432,31 @@ function startDrag(e, el, cols, lo, stepMin) {
   const colEls = $$('#calendar .cal-col');
   const origCol = el.parentElement;
   let dragging = false, targetCol = origCol, newStart = a.start_min;
+  // Aanraakscherm: vegen is scrollen. Slepen kan pas na even vasthouden (dan "komt de afspraak los"),
+  // en bij loslaten volgt nog een vraag. Met de muis sleep je direct, zoals altijd.
+  const touch = e.pointerType !== 'mouse';
+  let armed = !touch, timer = 0;
   // Luisteren op het hele venster: een afspraak naar een andere kolom verplaatsen haalt de
   // pointer capture van het element weg, en dan stopte het slepen na één dag.
-  e.preventDefault();
+  if (!touch) e.preventDefault();
+  const blockScroll = (te) => { if (armed && te.cancelable) te.preventDefault(); };
+  if (touch) {
+    timer = setTimeout(() => { armed = true; el.classList.add('drag-armed'); navigator.vibrate?.(15); }, HOLD_MS);
+    el.addEventListener('touchmove', blockScroll, { passive: false });
+  }
+  const cleanup = () => {
+    clearTimeout(timer);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    el.removeEventListener('touchmove', blockScroll);
+    el.classList.remove('drag-armed');
+  };
 
   const move = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
     const dy = ev.clientY - startY, dx = ev.clientX - startX;
+    if (!armed) { if (Math.hypot(dx, dy) > 8) cleanup(); return; } // de vinger scrolt: niets verplaatsen
     if (!dragging && Math.hypot(dx, dy) < 5) return;
     if (!dragging) {
       dragging = true;
@@ -460,15 +480,20 @@ function startDrag(e, el, cols, lo, stepMin) {
 
   const up = async (ev) => {
     if (ev.pointerId !== e.pointerId) return;
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', up);
-    window.removeEventListener('pointercancel', up);
+    cleanup();
+    if (ev.type === 'pointercancel') return dragging ? loadCalendar() : undefined; // bv. de browser ging scrollen
     if (!dragging) return openAppt(a);
     const c = cols[Number(targetCol.dataset.col)];
     const patch = { date: c.date, start: toHHMM(newStart), staff_id: c.staff ? c.staff.id : a.staff_id };
     if (patch.date === a.date && newStart === a.start_min && patch.staff_id === a.staff_id) {
       el.style.top = `${origTop}px`;
       return loadCalendar();
+    }
+    if (touch) {
+      const dur = a.end_min - a.start_min;
+      const other = c.staff && c.staff.id !== a.staff_id;
+      const q = `Afspraak naar deze tijd verplaatsen?\n\n${a.customer_name || 'Blokkade'}${a.service_name ? ` · ${a.service_name}` : ''}\nVan: ${longDate(a.date)} ${a.start}\nNaar: ${longDate(patch.date)} ${patch.start}–${toHHMM(newStart + dur)}${other ? `\nBij: ${c.staff.name} (was ${a.staff_name})` : ''}`;
+      if (!confirm(q)) return loadCalendar();
     }
     try {
       await saveWithOverlap((allow) => api(`/api/admin/appointments/${a.id}`, { method: 'PUT', body: { ...patch, allow_overlap: allow } }));
