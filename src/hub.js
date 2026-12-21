@@ -8,6 +8,7 @@ import express from 'express';
 import path from 'node:path';
 import { createLimiter } from './auth.js';
 import { getSettings } from './db.js';
+import { SLUG_RE } from './platform.js';
 
 const TTL_S = 120; // zo lang is een overstapbewijs geldig
 
@@ -16,6 +17,9 @@ export function createHub({ secret, platform, env = {} }) {
   const sign = (s) => crypto.createHmac('sha256', key).update(s).digest('base64url');
   const used = new Map(); // eenmalig: nonce → verloopt
   const limiter = createLimiter({ max: 10 });
+  const signupLimiter = createLimiter({ max: 3, windowMs: 60 * 60_000 }); // per IP: 3 aanmeldingen per uur
+  const signupOn = /^(aan|on|1|true|ja)$/i.test(String(env.HUB_SIGNUP || ''));
+  const maxPerDay = Number(env.HUB_SIGNUP_MAX_PER_DAY) || 20; // rem op het hele platform
   const root = platform.rootDomain;
 
   /** Hoort dit adres bij de centrale site? (het hoofdadres, www., of lokaal "localhost" bij meerdere salons) */
@@ -64,6 +68,29 @@ export function createHub({ secret, platform, env = {} }) {
     return out;
   }
 
+  /** Korte naam (subdomein) voorstellen uit de salonnaam */
+  function suggestSlug(name) {
+    const base = String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\b(kapsalon|kapper|hairstudio|salon|de|het|van)\b/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '')
+      || String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'salon';
+    for (let i = 0; i < 50; i++) {
+      const s = i ? `${base}-${i + 1}` : base;
+      if (slugProblem(s) === '') return s;
+    }
+    return '';
+  }
+  /** '' als de korte naam vrij is, anders de reden */
+  function slugProblem(slug) {
+    if (!SLUG_RE.test(slug) || slug.length < 2) return 'Alleen kleine letters, cijfers en streepjes (2–40 tekens)';
+    try { platform.validate({ slug, name: 'x' }); } catch (e) { return e.message; }
+    if (platform.row(slug)) return 'Deze naam is al in gebruik';
+    return '';
+  }
+  const signupsToday = () => {
+    const day = new Date().toISOString().slice(0, 10);
+    return platform.list().filter((r) => String(r.created_at || '').startsWith(day) && /zelf aangemeld/i.test(r.notes || '')).length;
+  };
+
   /** Routes op het hoofdadres; vóór het kiezen van de salon aanroepen */
   function routes(app, { ROOT }) {
     const onHub = (req, res, next) => (isHubHost(req.get('host')) ? next() : next('route'));
@@ -74,7 +101,52 @@ export function createHub({ secret, platform, env = {} }) {
 
     app.get('/api/hub/info', onHub, (_req, res) => res.json({
       name: env.HUB_NAME || 'Kapperagenda', contact: env.HUB_CONTACT_EMAIL || '', platform: !!env.PLATFORM_PASSWORD,
+      signup: signupOn, terms: env.HUB_TERMS_URL || '', privacy: env.HUB_PRIVACY_URL || '', root: root || '',
     }));
+
+    // Zelf een salon aanmelden (alleen als HUB_SIGNUP aan staat)
+    app.get('/api/hub/slug', onHub, (req, res) => {
+      if (!signupOn) return res.status(404).json({ error: 'Aanmelden staat uit' });
+      const s = String(req.query.s || '').trim().toLowerCase();
+      if (req.query.name !== undefined) return res.json({ slug: suggestSlug(req.query.name) });
+      const problem = slugProblem(s);
+      res.json({ ok: !problem, error: problem });
+    });
+    app.post('/api/hub/signup', onHub, (req, res) => {
+      if (!signupOn) return res.status(404).json({ error: 'Aanmelden staat uit' });
+      const b = req.body || {};
+      const k = `${req.ip}|signup`;
+      if (signupLimiter.blocked(k)) return res.status(429).json({ error: 'Je hebt al een paar salons aangemeld. Probeer het over een uur opnieuw.' });
+      if (b.website) return res.status(400).json({ error: 'Er ging iets mis' }); // verborgen veld: alleen robots vullen dit in
+      const name = String(b.name || '').trim().slice(0, 80);
+      const owner = String(b.owner_name || '').trim().slice(0, 80);
+      const email = String(b.email || '').trim().toLowerCase();
+      const slug = String(b.slug || '').trim().toLowerCase();
+      const password = String(b.password || '');
+      const err = (msg) => res.status(400).json({ error: msg });
+      if (!name) return err('Vul de naam van je salon in');
+      if (!owner) return err('Vul je naam in');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('Vul een geldig e-mailadres in');
+      if (password.length < 8) return err('Kies een wachtwoord van minstens 8 tekens');
+      if (!b.agree) return err('Ga akkoord met de voorwaarden om verder te gaan');
+      const problem = slugProblem(slug);
+      if (problem) return err(problem);
+      if (signupsToday() >= maxPerDay) return res.status(429).json({ error: 'Er zijn vandaag al veel salons aangemeld. Probeer het morgen opnieuw of neem contact met ons op.' });
+      signupLimiter.fail(k);
+      let s;
+      try { s = platform.create({ slug, name, owner_name: owner }); } catch (e) { return err(e.message); }
+      const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      platform.update(slug, { notes: `Zelf aangemeld op ${stamp} door ${owner} <${email}> (voorwaarden geaccepteerd)` });
+      const base = salonBase(platform.row(slug), req);
+      const staffId = s.db.prepare('SELECT id FROM staff WHERE active = 1 ORDER BY sort, id').get()?.id ?? null;
+      const mk = s.api.handle('POST', 'admin/users', new URLSearchParams(), { name: owner, email, role: 'eigenaar', staff_id: staffId }, { admin: true, base });
+      const tok = mk.status < 300 && new URL(mk.body.link).searchParams.get('invite');
+      const set = tok && s.api.handle('POST', `auth/invite/${tok}`, new URLSearchParams(), { password }, {});
+      if (!set || set.status !== 200) return res.status(500).json({ error: 'De salon is aangemaakt, maar het account niet. Neem contact met ons op.' });
+      s.api.audit({ actor: email.slice(0, 80), action: 'Salon aangemeld (centrale site)', detail: req.ip });
+      const t = token(slug, set.body.user.id, set.body.pw_version);
+      res.status(201).json({ slug, name, user: owner, url: `${base}admin/sso?t=${encodeURIComponent(t)}`, admin_url: `${base}admin/`, site_url: base });
+    });
 
     app.post('/api/hub/login', onHub, (req, res) => {
       const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
@@ -127,5 +199,5 @@ export function createHub({ secret, platform, env = {} }) {
     });
   }
 
-  return { isHubHost, routes, salonRoutes, redeem, token };
+  return { isHubHost, routes, salonRoutes, redeem, token, suggestSlug };
 }

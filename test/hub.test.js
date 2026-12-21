@@ -94,3 +94,61 @@ test('centrale inlog: juiste salon, kiezen bij twee salons, eenmalig overstapbew
     assert.deepEqual((await c.call('POST', '/api/hub/forgot', { email: 'niemand@example.com' })).body, { ok: true });
   } finally { server.close(); }
 });
+
+test('zelf een salon aanmelden op de centrale site', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-'));
+  const platform = openPlatform({ dir, domain: 'kapper.app',
+    makeSalon: ({ row, db }) => makeSalon({ slug: row.slug, db, now: () => NOW, stamp: () => '2026-12-21 10:00:00' }) });
+  const start = async (env) => {
+    const hub = createHub({ secret: 's', platform, env });
+    const app = buildApp({ resolve: (h) => platform.resolve(h), secret: 's', extra: (a, h) => hub.routes(a, h), salonExtra: (a, h) => hub.salonRoutes(a, h) });
+    return new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  };
+  const form = { name: 'Kapsalon Zonneschijn', slug: 'zonneschijn', owner_name: 'Sanne de Vries', email: 'Sanne@Example.com', password: 'zon-wachtwoord', agree: true };
+  // Uit: geen aanmelden
+  let server = await start({});
+  try {
+    const c = client(server.address().port, 'kapper.app');
+    assert.equal((await c.call('GET', '/api/hub/info')).body.signup, false);
+    assert.equal((await c.call('POST', '/api/hub/signup', form)).status, 404);
+  } finally { server.close(); }
+
+  server = await start({ HUB_SIGNUP: 'aan', HUB_SIGNUP_MAX_PER_DAY: '2' });
+  try {
+    const port = server.address().port;
+    const c = client(port, 'kapper.app');
+    assert.equal((await c.call('GET', '/api/hub/info')).body.signup, true);
+    // Korte naam voorstellen en controleren
+    assert.equal((await c.call('GET', '/api/hub/slug?name=' + encodeURIComponent('Kapsalon Zonneschijn'))).body.slug, 'zonneschijn');
+    assert.equal((await c.call('GET', '/api/hub/slug?s=salon')).body.ok, false); // bestaat al
+    assert.equal((await c.call('GET', '/api/hub/slug?s=www')).body.ok, false); // gereserveerd
+    assert.equal((await c.call('GET', '/api/hub/slug?s=Niet%20Goed')).body.ok, false);
+    assert.equal((await c.call('GET', '/api/hub/slug?s=zonneschijn')).body.ok, true);
+    // Verplichte velden
+    assert.equal((await c.call('POST', '/api/hub/signup', { ...form, agree: false })).status, 400);
+    assert.equal((await c.call('POST', '/api/hub/signup', { ...form, password: 'kort' })).status, 400);
+    assert.equal((await c.call('POST', '/api/hub/signup', { ...form, slug: 'salon' })).status, 400);
+    assert.equal((await c.call('POST', '/api/hub/signup', { ...form, website: 'spam' })).status, 400);
+    assert.equal(platform.row('zonneschijn'), undefined);
+    // Aanmelden: salon bestaat, eigenaar kan meteen door naar de eigen agenda
+    const r = await c.call('POST', '/api/hub/signup', form);
+    assert.equal(r.status, 201);
+    assert.match(platform.row('zonneschijn').notes, /Zelf aangemeld/);
+    const u = new URL(r.body.url);
+    assert.equal(u.host, 'zonneschijn.kapper.app');
+    const z = client(port, 'zonneschijn.kapper.app');
+    assert.equal((await z.call('GET', `${u.pathname}${u.search}`)).headers.location, '/admin/');
+    const me = (await z.call('GET', '/api/admin/me')).body.user;
+    assert.equal(me.name, 'Sanne de Vries');
+    assert.equal(me.role, 'eigenaar');
+    assert.equal(platform.row('zonneschijn').name, 'Kapsalon Zonneschijn');
+    // Daarna gewoon inloggen op de centrale site
+    const l = await c.call('POST', '/api/hub/login', { email: 'sanne@example.com', password: 'zon-wachtwoord' });
+    assert.deepEqual(l.body.salons.map((s) => s.slug), ['zonneschijn']);
+    // Nog een keer dezelfde naam kan niet
+    assert.equal((await c.call('POST', '/api/hub/signup', form)).status, 400);
+    // Rem per dag op het hele platform
+    assert.equal((await c.call('POST', '/api/hub/signup', { ...form, slug: 'tweede', name: 'Tweede' })).status, 201);
+    assert.equal((await c.call('POST', '/api/hub/signup', { ...form, slug: 'derde', name: 'Derde' })).status, 429);
+  } finally { server.close(); }
+});

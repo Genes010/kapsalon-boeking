@@ -13,6 +13,15 @@
     .hub-salon { display: flex; justify-content: space-between; align-items: center; gap: .8rem; text-align: left; width: 100%; text-decoration: none; }
     .hub-salon small { display: block; opacity: .75; font-weight: 400; }
     .hub-foot { text-align: center; font-size: .85rem; opacity: .8; margin-top: 1.5rem; }
+    .hub-slug { display: flex; align-items: center; gap: .3rem; }
+    .hub-slug input { flex: 1; min-width: 0; }
+    .hub-slug .suffix { opacity: .7; white-space: nowrap; font-size: .9rem; }
+    .hub-hint { font-size: .82rem; margin-top: .25rem; min-height: 1.1em; }
+    .hub-hint.ok { color: var(--ok, #2e7d32); } .hub-hint.err { color: var(--danger, #c62828); }
+    .hub-agree { display: flex !important; gap: .5rem; align-items: flex-start; font-size: .9rem; }
+    .hub-agree input { width: auto; margin-top: .2rem; }
+    .hub-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+    .hub-cta { text-align: center; margin-top: 1rem; }
     .hub .linkish { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; font: inherit; }
   </style>
 </head>
@@ -62,6 +71,26 @@
         </form>
       </section>
 
+      <section class="card hidden" id="signup-card">
+        <h2>Salon aanmelden</h2>
+        <p class="lead">Begin direct met je eigen online agenda, kassa en klantenbestand. Je bent meteen ingelogd als eigenaar.</p>
+        <form id="signup" novalidate autocomplete="on">
+          <label><span>Naam van je salon</span><input name="name" maxlength="80" required placeholder="Kapsalon Zonneschijn"></label>
+          <label><span>Webadres</span>
+            <div class="hub-slug"><input name="slug" maxlength="40" required autocapitalize="off" spellcheck="false" placeholder="zonneschijn"><span class="suffix" id="su-suffix"></span></div>
+            <div class="hub-hint" id="su-slug-hint">Hier boeken je klanten online. Kleine letters, cijfers en streepjes.</div>
+          </label>
+          <label><span>Je naam</span><input name="owner_name" maxlength="80" autocomplete="name" required></label>
+          <label><span>E-mailadres</span><input name="email" type="email" autocomplete="username" required></label>
+          <label><span>Wachtwoord</span><input name="password" type="password" autocomplete="new-password" minlength="8" required><div class="hub-hint">Minstens 8 tekens.</div></label>
+          <label class="hub-trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+          <label class="hub-agree"><input type="checkbox" name="agree"> <span id="su-agree">Ik ga akkoord met de voorwaarden en de verwerkersovereenkomst.</span></label>
+          <div id="smsg"></div>
+          <div class="actions"><button type="button" class="btn ghost" id="signup-back">Terug</button><button class="btn" id="su-go">Salon aanmaken</button></div>
+        </form>
+      </section>
+
+      <div class="hub-cta hidden" id="cta"><button type="button" class="btn ghost" id="signup-btn">Nieuw hier? Meld je salon aan</button></div>
       <div class="hub-foot" id="foot"></div>
     </div>
   </main>
@@ -75,24 +104,77 @@
       const list = [{ slug: s.slug, name: s.name, user: s.user, admin_url: s.admin_url }, ...recent().filter((x) => x.slug !== s.slug)].slice(0, 5);
       try { localStorage.setItem(RECENT, JSON.stringify(list)); } catch { /* privé-modus */ }
     };
-    const card = (id) => ['recent-card', 'login-card', 'pick-card', 'forgot-card'].forEach((c) => $('#' + c).classList.toggle('hidden', c !== id));
+    const card = (id) => {
+      ['recent-card', 'login-card', 'pick-card', 'forgot-card', 'signup-card'].forEach((c) => $('#' + c).classList.toggle('hidden', c !== id));
+      $('#cta').classList.toggle('hidden', !INFO.signup || id === 'signup-card' || id === 'pick-card');
+    };
+    let INFO = {};
     const go = (s) => { remember(s); location.href = s.url; };
     const salonBtn = (s, i, attr) => `<a class="btn ghost hub-salon" ${attr}="${i}" href="${esc(s.url || s.admin_url)}"><span>${esc(s.name)}<small>${esc(s.user || '')}</small></span><span>→</span></a>`;
 
     (async () => {
-      const info = await api('/api/hub/info').catch(() => ({ name: 'Kapperagenda' }));
+      const info = INFO = await api('/api/hub/info').catch(() => ({ name: 'Kapperagenda' }));
       document.title = `Inloggen – ${info.name}`;
       $('#hub-name').textContent = info.name;
       $('#foot').innerHTML = [
-        info.contact ? `Nog geen account voor je salon? <a href="mailto:${esc(info.contact)}">Neem contact op</a>` : '',
+        info.contact ? `${info.signup ? 'Vragen?' : 'Nog geen account voor je salon?'} <a href="mailto:${esc(info.contact)}">Neem contact op</a>` : '',
         info.platform ? '<a href="/platform/">Platformbeheer</a>' : '',
       ].filter(Boolean).join(' · ');
+      $('#su-suffix').textContent = info.root ? `.${info.root}` : '';
+      const links = [info.terms && `<a href="${esc(info.terms)}" target="_blank" rel="noopener">${esc(tr('de voorwaarden'))}</a>`,
+        info.privacy && `<a href="${esc(info.privacy)}" target="_blank" rel="noopener">${esc(tr('de verwerkersovereenkomst'))}</a>`].filter(Boolean);
+      if (links.length) $('#su-agree').innerHTML = `${esc(tr('Ik ga akkoord met'))} ${links.join(` ${esc(tr('en'))} `)}.`;
       const r = recent();
-      if (r.length) {
+      if (info.signup && /aanmelden|signup/.test(location.hash)) openSignup();
+      else if (r.length) {
         $('#recent').innerHTML = r.map((s, i) => salonBtn(s, i, 'data-r')).join('');
         card('recent-card');
-      }
+      } else card('login-card');
     })();
+
+    // Zelf een salon aanmelden
+    let slugTouched = false, slugTimer = 0, nameTimer = 0;
+    function openSignup() { $('#smsg').innerHTML = ''; card('signup-card'); $('#signup').name.focus(); }
+    const slugHint = (cls, text) => { const h = $('#su-slug-hint'); h.className = `hub-hint ${cls}`; h.textContent = text; };
+    async function checkSlug() {
+      const v = $('#signup').slug.value.trim().toLowerCase();
+      if (!v) return slugHint('', tr('Hier boeken je klanten online. Kleine letters, cijfers en streepjes.'));
+      const r = await api(`/api/hub/slug?s=${encodeURIComponent(v)}`).catch(() => null);
+      if (!r || $('#signup').slug.value.trim().toLowerCase() !== v) return;
+      slugHint(r.ok ? 'ok' : 'err', r.ok ? `✓ ${tr('Beschikbaar')}` : r.error);
+    }
+    $('#signup-btn').onclick = openSignup;
+    $('#signup').agree.onchange = () => { $('#smsg').innerHTML = ''; };
+    $('#signup-back').onclick = () => card(recent().length ? 'recent-card' : 'login-card');
+    $('#signup').name.oninput = (e) => {
+      if (slugTouched) return;
+      clearTimeout(nameTimer);
+      nameTimer = setTimeout(async () => {
+        const r = await api(`/api/hub/slug?name=${encodeURIComponent(e.target.value)}`).catch(() => null);
+        if (r && !slugTouched) { $('#signup').slug.value = r.slug; checkSlug(); }
+      }, 300);
+    };
+    $('#signup').slug.oninput = (e) => {
+      slugTouched = !!e.target.value;
+      e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
+      clearTimeout(slugTimer); slugTimer = setTimeout(checkSlug, 300);
+    };
+    $('#signup').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      $('#smsg').innerHTML = '';
+      $('#su-go').disabled = true;
+      try {
+        const body = { name: f.name.value, slug: f.slug.value, owner_name: f.owner_name.value, email: f.email.value,
+          password: f.password.value, agree: f.agree.checked, website: f.website.value };
+        const r = await api('/api/hub/signup', { method: 'POST', body });
+        $('#smsg').innerHTML = `<div class="msg ok">${esc(tr('Je salon is aangemaakt. Je gaat nu naar je agenda…'))}</div>`;
+        setTimeout(() => go(r), 600);
+      } catch (err) {
+        $('#smsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+        $('#su-go').disabled = false;
+      }
+    };
 
     $('#other').onclick = () => { card('login-card'); $('#login').email.focus(); };
     $('#login').onsubmit = async (e) => {

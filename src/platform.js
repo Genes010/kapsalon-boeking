@@ -136,7 +136,7 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
   }
 
   return {
-    db: pdb, dir, list, row, get, resolve, create, update, setMollieKey, reopen, rootDomain,
+    db: pdb, dir, list, row, get, resolve, create, update, validate, setMollieKey, reopen, rootDomain,
     openAll: () => list().map((r) => get(r.slug)),
   };
 }

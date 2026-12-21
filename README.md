@@ -314,16 +314,38 @@ Zolang er maar één salon is, werkt elk adres zoals voorheen.
 
 ### Centrale inlogsite
 
-Met `PLATFORM_DOMAIN` (bv. `kapperagenda.nl`) is het hoofdadres zelf de **centrale inlogsite**: iedereen logt daar elke dag in met e-mailadres en wachtwoord en komt meteen in de agenda van de eigen salon (op het adres van die salon). Heeft iemand accounts bij meer salons, dan kiest ze eerst de salon. Op dit apparaat onthoudt de pagina de laatst gebruikte salons (*Verder waar je was*); inloggen blijft per salon 14 dagen geldig. *Wachtwoord vergeten* werkt ook vanaf hier.
+Met `PLATFORM_DOMAIN` (bv. `kapperagenda.nl`) is het hoofdadres zelf de **centrale inlogsite**: iedereen logt daar elke dag in met e-mailadres en wachtwoord en komt meteen in de agenda van de eigen salon (op het adres van die salon). Wie accounts bij meer salons heeft, kiest eerst de salon. Op dit apparaat onthoudt de pagina de laatst gebruikte salons (*Verder waar je was*); inloggen blijft per salon 14 dagen geldig. *Wachtwoord vergeten* werkt ook vanaf hier.
 
 - Hoe het werkt: het hoofdadres controleert het wachtwoord in de database van elke salon waar het e-mailadres een account heeft, en stuurt de browser met een eenmalig bewijs (2 minuten geldig) naar `<salon>/admin/sso`; de salon zet dan zelf de inlogcookie. Geblokkeerde salons doen niet mee.
 - Optioneel: `HUB_NAME` (naam bovenaan, standaard *Kapperagenda*) en `HUB_CONTACT_EMAIL` (link *Nog geen account voor je salon?*).
 - Ook `www.` voor het hoofdadres werkt. Lokaal proberen: met meer dan één salon is `http://localhost:3000` de centrale inlogsite.
 - Inloggen op het adres van de salon zelf (`/admin`) blijft gewoon werken.
 
+#### Salons melden zich zelf aan
+
+Zet `HUB_SIGNUP=aan`, dan staat op de centrale inlogsite de knop *Nieuw hier? Meld je salon aan* (of ga direct naar `/#aanmelden`). De salon vult in: naam van de salon, webadres (voorgesteld uit de naam, met direct ✓ *Beschikbaar* of de reden waarom niet), eigen naam, e-mailadres en wachtwoord, en vinkt de voorwaarden aan. Daarna is de salon meteen aangemaakt (met de standaardbehandelingen en de eigenaar als medewerker) en gaat de eigenaar ingelogd naar de eigen agenda.
+
+- In `/platform/` staat bij zo'n salon de notitie *Zelf aangemeld op … door …*; je kunt hem daar blokkeren.
+- Rem op misbruik: hoogstens 3 aanmeldingen per uur per internetadres, hoogstens `HUB_SIGNUP_MAX_PER_DAY` (standaard 20) per dag op het hele platform, en een verborgen veld dat alleen robots invullen.
+- `HUB_TERMS_URL` en `HUB_PRIVACY_URL`: links naar je algemene voorwaarden en verwerkersovereenkomst in het vinkje.
+- Het e-mailadres wordt (nog) niet eerst bevestigd met een mail, en er is nog geen proefperiode of abonnementsfacturatie: zie *Nog niet gebouwd*.
+
+#### Domein en hosting
+
+Het domein (bv. `kapperagenda.nl`) kan bij elke domeinprovider staan, ook bij een goedkope zoals Mijndomein of TransIP. Wat je daar instelt (DNS):
+
+| Record | Naam | Wijst naar |
+|---|---|---|
+| CNAME (of ALIAS/A) | `@` en `www` | de server (bv. het adres dat Railway geeft) |
+| CNAME | `*` | dezelfde server (alle salons: `bella.kapperagenda.nl`, …) |
+
+De server zelf moet Node.js draaien en blijvend opslag hebben voor de databases (bv. Railway met een volume, of een VPS). Gewone webhosting (PHP, alleen bestanden) is daarvoor níet geschikt. De host moet ook https-certificaten voor de subdomeinen regelen (een wildcard-certificaat of per subdomein automatisch).
+
 ## Nog niet gebouwd
 
 - Sms (berichten gaan via e-mail of WhatsApp)
+- Abonnementen en facturatie aan salons (proefperiode, maandbedrag, automatisch blokkeren bij niet betalen)
+- E-mailadres bevestigen bij zelf aanmelden
 - Pinautomaat koppelen (nu registreer je alleen dat er gepind is)
 - Rechtstreekse koppeling met een boekhoudpakket (nu via de Excel/CSV-export)
 - Andere betaaldiensten dan Mollie. Een rechtstreekse bankkoppeling (bv. de *Rabo Betaalverzoek API* of *Rabo Smart Pay API*) vraagt een aanmelding en contract bij de bank; tot die tijd gebruik je de *eigen betaallink* uit je bank-app
