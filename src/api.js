@@ -1838,6 +1838,52 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     });
   });
 
+  /**
+   * Werktijden naar een andere dag en/of medewerker slepen. copy: kopiëren in plaats van verplaatsen.
+   * scope bij een herhalende regel:
+   *  'one'    alleen deze dag (wordt een losse dag op de nieuwe plek)
+   *  'future' deze en volgende (de reeks gaat vanaf de nieuwe dag verder; bij kopiëren: een nieuwe reeks erbij)
+   */
+  admin('POST', 'shifts/(\\d+)/move', ({ b, m }) => {
+    const s = shiftById(m[1]);
+    if (!s) throw notFound('Roosterregel');
+    const date = b.date || s.start_date;
+    if (!isValidDate(date) || !occursOn(s, date)) throw bad('Deze roosterregel valt niet op die dag');
+    const toDate = b.to_date;
+    if (!isValidDate(toDate)) throw bad('Ongeldige datum');
+    const st = staffMember(b.to_staff ?? s.staff_id);
+    if (!st) throw bad('Onbekende medewerker');
+    const copy = !!b.copy;
+    if (!copy && toDate === date && st.id === s.staff_id) return presentShift(s);
+    const recurring = s.repeat !== 'none';
+    const scope = recurring && b.scope === 'future' ? 'future' : 'one';
+    const dayNum = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5;
+    const shiftDays = dayNum(toDate) - dayNum(date);
+    return tx(db, () => {
+      if (scope === 'one') {
+        if (!copy) {
+          if (recurring) skipDate(s, date);
+          else {
+            db.prepare('UPDATE shifts SET staff_id = ?, start_date = ? WHERE id = ?').run(st.id, toDate, s.id);
+            return presentShift(shiftById(s.id));
+          }
+        }
+        return presentShift(shiftById(insertShift(st.id, toDate, { times: s.times, repeat: 'none', end_date: null })));
+      }
+      // De reeks vanaf deze dag, verschoven naar de nieuwe dag
+      let end = s.end_date ? addDays(s.end_date, shiftDays) : null;
+      if (end && end < toDate) end = toDate;
+      const skips = skipList(s).filter((d) => d > date).map((d) => addDays(d, shiftDays));
+      if (!copy) {
+        if (date <= s.start_date) db.prepare('DELETE FROM shifts WHERE id = ?').run(s.id);
+        else db.prepare('UPDATE shifts SET end_date = ? WHERE id = ?').run(addDays(date, -1), s.id);
+      }
+      const id = insertShift(st.id, toDate, { times: s.times, repeat: s.repeat, end_date: end });
+      if (skips.length) db.prepare('UPDATE shifts SET skip_dates = ? WHERE id = ?').run(skips.join(','), id);
+      return presentShift(shiftById(id));
+    });
+  });
+
   admin('DELETE', 'shifts/(\\d+)', ({ q, m }) => {
     const s = shiftById(m[1]);
     if (!s) throw notFound('Roosterregel');

@@ -1521,7 +1521,7 @@ Komend	Upcoming
 Verleden	Past
 Feestdagen toevoegen	Add public holidays
 + Afwezigheid toevoegen	+ Add absence
-Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Pauzes (☕) zie je hier ook; die zet je in de agenda via	Click a day to add working hours, or a time to change it. Breaks (☕) are shown here too; you put them in the calendar via
+Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Sleep een tijd naar een andere dag of medewerker om hem te verplaatsen of te kopiëren (op een telefoon: eerst even vasthouden). Pauzes (☕) zie je hier ook; die zet je in de agenda via	Click a day to add working hours, or a time to change it. Drag a time to another day or staff member to move or copy it (on a phone: press and hold first). Breaks (☕) are shown here too; you put them in the calendar via
 Behandelingen → Pauzes	Treatments → Breaks
 + Medewerker	+ Staff member
 Inzichten	Insights
@@ -1710,7 +1710,7 @@ Demo	Demo
 Demo opnieuw beginnen	Restart demo
 Alle demo-afspraken en wijzigingen wissen?	Delete all demo appointments and changes?
 Slepen om de volgorde te veranderen	Drag to change the order
-. ↻ = herhaalt. De online agenda volgt dit rooster, min afwezigheden en pauzes.	. ↻ = repeats. The online calendar follows this schedule, minus absences and breaks.
+. ↻ = elke week, ↻2 = om de week, ↻4 = elke 4 weken. De online agenda volgt dit rooster, min afwezigheden en pauzes.	. ↻ = every week, ↻2 = every other week, ↻4 = every 4 weeks. The online calendar follows this schedule, minus absences and breaks.
 De aanbetaling wordt verrekend bij je bezoek. Annuleer je op tijd, dan krijg je hem terug.	The deposit will be deducted at your visit. If you cancel in time, you'll get it back.
 Omzet = kassabonnen en facturen (op factuurdatum), na korting en creditbonnen/-facturen. Verkochte cadeaubonnen tellen pas mee als ze besteed worden (dan zitten ze in de bon). Fooi is geen omzet en staat apart. De btw is per bon berekend, zoals op de bon zelf. Laat je aangifte altijd even nakijken door je boekhouder.	Revenue = receipts and invoices (on invoice date), after discounts and credit receipts/invoices. Gift cards sold only count once they are spent (then they are on the receipt). Tips are not revenue and are shown separately. VAT is calculated per receipt, as on the receipt itself. Always have your tax return checked by your accountant.
 Dames	Women
@@ -2136,3 +2136,22 @@ Vul het wachtwoord van de mailbox in	Enter the mailbox password
 Sla eerst de gegevens van de mailserver op	Save the mail server details first
 Vul het wachtwoord opnieuw in en sla op	Enter the password again and save
 Geen adres om de testmail naartoe te sturen	No address to send the test email to
+Herhaalt elke week	Repeats every week
+Herhaalt om de week	Repeats every other week
+Herhaalt elke 4 weken	Repeats every 4 weeks
+Wijzigen, of slepen naar een andere dag	Edit, or drag to another day
+Werktijden verplaatsen of kopiëren	Move or copy working hours
+Wat wil je doen?	What do you want to do?
+Verplaatsen	Move
+Werktijden gekopieerd	Working hours copied
+Werktijden verplaatst	Working hours moved
+Van: {0}	From: {0}
+Naar:	To:
+Aantal weken	Number of weeks
+Dit rooster herhaalt ({0}). Geldt voor	This schedule repeats ({0}). Applies to
+Dezelfde tijden komen ook op de nieuwe dag.	The same times are added to the new day as well.
+De tijden gaan naar de nieuwe dag.	The times move to the new day.
+Er komt een tweede reeks bij, met hetzelfde ritme, vanaf de nieuwe dag.	A second series is added, with the same rhythm, starting on the new day.
+De reeks gaat vanaf de nieuwe dag verder, met hetzelfde ritme. Eerdere weken blijven zoals ze zijn.	The series continues from the new day, with the same rhythm. Earlier weeks stay as they are.
+Dezelfde tijden komen eenmalig op de nieuwe dag; de reeks blijft zoals hij is.	The same times are added once on the new day; the series stays as it is.
+De reeks slaat deze dag over; op de nieuwe dag komen dezelfde tijden, eenmalig.	The series skips this day; the same times are added once on the new day.

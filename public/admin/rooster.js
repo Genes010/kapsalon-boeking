@@ -1,6 +1,6 @@
 // Rooster per medewerker en afwezigheden (vrije dagen, vakantie, feestdagen).
 // Gebruikt helpers uit common.js en admin.js (S, api, openModal, closeModal, toast, ...).
-const R = { sub: 'rooster', date: null, data: null, past: false, absences: [] };
+const R = { sub: 'rooster', date: null, data: null, past: false, absences: [], weeks: 1, explicit: false, justDragged: false };
 
 const REPEAT_OPTS = { none: 'Niet herhalen', weekly: 'Wekelijks', biweekly: 'Tweewekelijks', every4weeks: 'Elke 4 weken' };
 const MON_SHORT = MONTHS_SHORT;
@@ -21,8 +21,15 @@ function bindRooster() {
   if (roosterBound) return;
   roosterBound = true;
   $$('#rooster-seg [data-rsub]').forEach((b) => (b.onclick = () => showRoosterSub(b.dataset.rsub)));
-  $('#r-prev').onclick = () => { R.date = addDaysISO(R.date, -7); loadRoster(); };
-  $('#r-next').onclick = () => { R.date = addDaysISO(R.date, 7); loadRoster(); };
+  $('#r-prev').onclick = () => { R.date = addDaysISO(R.date, -7 * R.weeks); loadRoster(); };
+  $('#r-next').onclick = () => { R.date = addDaysISO(R.date, 7 * R.weeks); loadRoster(); };
+  $$('#r-span [data-weeks]').forEach((b) => (b.onclick = () => {
+    R.weeks = Number(b.dataset.weeks);
+    R.explicit = true;
+    try { localStorage.setItem('roster-weeks', String(R.weeks)); } catch {}
+    loadRoster();
+  }));
+  try { const w = Number(localStorage.getItem('roster-weeks')); if (w === 1 || w === 2) { R.weeks = w; R.explicit = true; } } catch {}
   $('#r-today').onclick = () => { R.date = mondayOf(S.boot.today); loadRoster(); };
   $('#r-date').onchange = (e) => { if (e.target.value) { R.date = mondayOf(e.target.value); loadRoster(); } };
   $$('#abs-when [data-when]').forEach((b) => (b.onclick = () => {
@@ -58,21 +65,26 @@ function refreshAfterRoster() {
 }
 
 // ---------- Weekrooster ----------
+const REP_ICON = { weekly: ['↻', 'Herhaalt elke week'], biweekly: ['↻2', 'Herhaalt om de week'], every4weeks: ['↻4', 'Herhaalt elke 4 weken'] };
+const alternates = (w) => w.shifts.some((x) => x.repeat === 'biweekly' || x.repeat === 'every4weeks');
+const allShifts = () => (R.data || []).flatMap((w) => w.shifts);
+
 async function loadRoster() {
   try {
-    R.data = await api(`/api/admin/roster?from=${R.date}&days=7`);
+    const get = (i) => api(`/api/admin/roster?from=${addDaysISO(R.date, 7 * i)}&days=7`);
+    const weeks = [await get(0)];
+    // Om de week of om de 4 weken: dan zie je standaard twee weken onder elkaar
+    if (!R.explicit && R.weeks === 1 && alternates(weeks[0])) R.weeks = 2;
+    if (R.weeks === 2) weeks.push(await get(1));
+    R.data = weeks;
     renderRoster();
   } catch (e) { toast(e.message); }
 }
 
-function renderRoster() {
-  const { dates, staff } = R.data;
+function weekHtml(w) {
+  const { dates, staff } = w;
   const today = S.boot.today;
-  $('#r-date').value = R.date;
-  $('#r-week').innerHTML = `Week ${isoWeek(dates[0])} <span>${shortDate(dates[0])} – ${shortDate(dates[6], true)}</span>`;
   const list = staff.filter((s) => s.active || Object.values(s.days).some((d) => d.shifts.length));
-  const shiftById = (id) => R.data.shifts.find((x) => x.id === id);
-
   let html = '<div class="rg-head rg-name">Medewerker</div>';
   for (const d of dates) {
     const dt = parseDate(d);
@@ -90,35 +102,168 @@ function renderRoster() {
         if (!g) groups.push((g = { shift_id: b.shift_id, repeat: b.repeat, blocks: [] }));
         g.blocks.push(b);
       }
-      const chips = groups.map((g) => `<button class="shift-chip" data-shift="${g.shift_id}" data-date="${d}" data-staff="${s.id}" title="Wijzigen">
-          ${g.blocks.map((b) => `<span>${b.start} - ${b.end}</span>`).join('')}${g.repeat !== 'none' ? '<i class="rep" title="Herhaalt">↻</i>' : ''}</button>`).join('');
+      const chips = groups.map((g) => {
+        const [ico, tip] = REP_ICON[g.repeat] || [];
+        return `<button class="shift-chip" data-shift="${g.shift_id}" data-date="${d}" data-staff="${s.id}" title="Wijzigen, of slepen naar een andere dag">
+          ${g.blocks.map((b) => `<span>${b.start} - ${b.end}</span>`).join('')}${ico ? `<i class="rep" title="${tip}">${ico}</i>` : ''}</button>`;
+      }).join('');
       const abs = day.absences.map((a) => `<button class="abs-chip ${a.staff_id === null ? 'company' : ''}" data-abs="${a.id}" title="${esc(a.description)}">
           ${esc(a.description)}${a.all_day ? '' : ` <small>${a.start}–${a.end}</small>`}</button>`).join('');
-      const brks = (R.data.breaks || []).filter((b) => b.staff_id === s.id && b.date === d).map((b) => `<button class="brk-chip" data-brk="${b.id}" data-date="${d}" title="Pauze wijzigen">
+      const brks = (w.breaks || []).filter((b) => b.staff_id === s.id && b.date === d).map((b) => `<button class="brk-chip" data-brk="${b.id}" data-date="${d}" title="Pauze wijzigen">
           ☕ ${b.start}–${b.end}${b.label && b.label !== 'Pauze' ? ` <small>${esc(b.label)}</small>` : ''}${b.repeat !== 'none' ? '<i class="rep" title="Herhaalt">↻</i>' : ''}</button>`).join('');
       html += `<div class="rg-cell ${d === today ? 'today' : ''} ${groups.length ? '' : 'empty'}" data-date="${d}" data-staff="${s.id}">
         ${chips}${brks}${abs}<span class="rg-adds"><button class="rg-add" data-date="${d}" data-staff="${s.id}" title="Tijden toevoegen">+</button></span></div>`;
     }
   }
   if (!list.length) html += '<div class="rg-empty">Nog geen medewerkers. Voeg ze toe onder Medewerkers.</div>';
-  const grid = $('#roster-grid');
-  grid.innerHTML = html;
+  return `<h2 class="r-week">Week ${isoWeek(dates[0])} <span>${shortDate(dates[0])} – ${shortDate(dates[6], true)}</span></h2>
+    <div class="card roster-card"><div class="roster-grid">${html}</div></div>`;
+}
 
-  $$('.shift-chip', grid).forEach((el) => (el.onclick = (e) => {
+function renderRoster() {
+  $('#r-date').value = R.date;
+  $$('#r-span [data-weeks]').forEach((b) => b.classList.toggle('on', Number(b.dataset.weeks) === R.weeks));
+  const box = $('#roster-weeks');
+  box.innerHTML = R.data.map(weekHtml).join('');
+  const shiftById = (id) => allShifts().find((x) => x.id === id);
+  const breaks = R.data.flatMap((w) => w.breaks || []);
+
+  $$('.shift-chip', box).forEach((el) => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      if (R.justDragged) return;
+      const sh = shiftById(Number(el.dataset.shift));
+      if (sh) openShift({ staff_id: Number(el.dataset.staff), date: el.dataset.date, shift: sh });
+    };
+    el.addEventListener('pointerdown', (e) => startShiftDrag(e, el));
+  });
+  $$('.abs-chip', box).forEach((el) => (el.onclick = (e) => { e.stopPropagation(); openAbsenceById(Number(el.dataset.abs)); }));
+  $$('.brk-chip', box).forEach((el) => (el.onclick = (e) => {
     e.stopPropagation();
-    const sh = shiftById(Number(el.dataset.shift));
-    if (sh) openShift({ staff_id: Number(el.dataset.staff), date: el.dataset.date, shift: sh });
+    openBreak(breaks.find((b) => b.id === Number(el.dataset.brk) && b.date === el.dataset.date));
   }));
-  $$('.abs-chip', grid).forEach((el) => (el.onclick = (e) => { e.stopPropagation(); openAbsenceById(Number(el.dataset.abs)); }));
-  $$('.brk-chip', grid).forEach((el) => (el.onclick = (e) => {
-    e.stopPropagation();
-    openBreak(R.data.breaks.find((b) => b.id === Number(el.dataset.brk) && b.date === el.dataset.date));
-  }));
-  $$('.rg-cell, .rg-add:not([data-brk-add])', grid).forEach((el) => (el.onclick = (e) => {
+  $$('.rg-cell, .rg-add:not([data-brk-add])', box).forEach((el) => (el.onclick = (e) => {
     if (e.target.closest('.shift-chip, .abs-chip, .brk-chip, [data-brk-add]')) return;
     e.stopPropagation();
+    if (R.justDragged) return;
     openShift({ staff_id: Number(el.dataset.staff), date: el.dataset.date });
   }));
+}
+
+// ---------- Werktijden slepen (verplaatsen of kopiëren) ----------
+// Muis: direct slepen (met Alt of Ctrl ingedrukt staat "kopiëren" alvast aan).
+// Aanraakscherm: eerst even vasthouden, net als in de agenda; vegen blijft scrollen.
+function startShiftDrag(e, el) {
+  if (e.button !== 0) return;
+  const touch = e.pointerType !== 'mouse';
+  let armed = !touch, timer = 0, dragging = false, ghost = null, over = null;
+  const sx = e.clientX, sy = e.clientY;
+  if (!touch) e.preventDefault();
+  const blockScroll = (te) => { if (armed && te.cancelable) te.preventDefault(); };
+  if (touch) {
+    timer = setTimeout(() => { armed = true; el.classList.add('drag-armed'); navigator.vibrate?.(15); }, HOLD_MS);
+    el.addEventListener('touchmove', blockScroll, { passive: false });
+  }
+  const setOver = (c) => { if (over === c) return; over?.classList.remove('drop-over'); over = c; over?.classList.add('drop-over'); };
+  const cleanup = () => {
+    clearTimeout(timer);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    el.removeEventListener('touchmove', blockScroll);
+    ghost?.remove();
+    setOver(null);
+    el.classList.remove('drag-armed', 'drag-src');
+    document.body.classList.remove('rg-dragging');
+  };
+  const move = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    const dx = ev.clientX - sx, dy = ev.clientY - sy;
+    if (!armed) { if (Math.hypot(dx, dy) > 8) cleanup(); return; }
+    if (!dragging && Math.hypot(dx, dy) < 5) return;
+    if (!dragging) {
+      dragging = true;
+      ghost = el.cloneNode(true);
+      ghost.classList.add('shift-ghost');
+      ghost.style.width = `${el.offsetWidth}px`;
+      document.body.appendChild(ghost);
+      el.classList.add('drag-src');
+      document.body.classList.add('rg-dragging');
+    }
+    ghost.style.left = `${ev.clientX - 16}px`;
+    ghost.style.top = `${ev.clientY - 14}px`;
+    if (ev.clientY < 70) window.scrollBy(0, -14);
+    else if (ev.clientY > innerHeight - 70) window.scrollBy(0, 14);
+    const cell = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#roster-weeks .rg-cell');
+    setOver(cell && !(cell.dataset.date === el.dataset.date && cell.dataset.staff === el.dataset.staff) ? cell : null);
+  };
+  const up = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    const target = over;
+    cleanup();
+    if (!dragging) return;
+    R.justDragged = true;
+    setTimeout(() => { R.justDragged = false; }, 0);
+    if (ev.type === 'pointercancel' || !target) return;
+    askShiftMove(el, target, ev.altKey || ev.ctrlKey || ev.metaKey);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+function askShiftMove(el, cell, copyFirst) {
+  const sh = allShifts().find((x) => x.id === Number(el.dataset.shift));
+  if (!sh) return;
+  const from = { date: el.dataset.date, staff: Number(el.dataset.staff) };
+  const to = { date: cell.dataset.date, staff: Number(cell.dataset.staff) };
+  const who = (id) => S.boot.staff.find((s) => s.id === id)?.name || '';
+  const recurring = sh.repeat !== 'none';
+  openModal('Werktijden verplaatsen of kopiëren', `
+    <form id="mv-form" class="shift-form">
+      <p style="margin-top:0"><strong>${esc(sh.times.map((t) => `${t.start}–${t.end}`).join(', '))}</strong></p>
+      <p class="muted-txt">Van: ${esc(longDate(from.date))} · ${esc(who(from.staff))}</p>
+      <p class="muted-txt" style="margin-bottom:1rem">Naar: <strong>${esc(longDate(to.date))} · ${esc(who(to.staff))}</strong></p>
+      <label><span>Wat wil je doen?</span></label>
+      <div class="seg-radio" style="margin-bottom:.8rem">
+        <label><input type="radio" name="act" value="move" ${copyFirst ? '' : 'checked'}><span>Verplaatsen</span></label>
+        <label><input type="radio" name="act" value="copy" ${copyFirst ? 'checked' : ''}><span>Kopiëren</span></label>
+      </div>
+      ${recurring ? `<label><span>Dit rooster herhaalt (${esc(REPEAT_OPTS[sh.repeat].toLowerCase())}). Geldt voor</span></label>
+      <div class="seg-radio">
+        <label><input type="radio" name="scope" value="one" checked><span>Alleen deze dag</span></label>
+        <label><input type="radio" name="scope" value="future"><span>Deze en volgende</span></label>
+      </div>` : ''}
+      <p class="hint" id="mv-hint"></p>
+      <div id="mv-msg"></div>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="mv-cancel">Annuleren</button>
+        <button class="btn" id="mv-ok">Verplaatsen</button>
+      </div>
+    </form>`);
+  const f = $('#mv-form');
+  const sync = () => {
+    const copy = f.act.value === 'copy', future = f.scope?.value === 'future';
+    $('#mv-ok').textContent = copy ? 'Kopiëren' : 'Verplaatsen';
+    $('#mv-hint').textContent = !recurring
+      ? (copy ? 'Dezelfde tijden komen ook op de nieuwe dag.' : 'De tijden gaan naar de nieuwe dag.')
+      : future
+        ? (copy ? 'Er komt een tweede reeks bij, met hetzelfde ritme, vanaf de nieuwe dag.' : 'De reeks gaat vanaf de nieuwe dag verder, met hetzelfde ritme. Eerdere weken blijven zoals ze zijn.')
+        : (copy ? 'Dezelfde tijden komen eenmalig op de nieuwe dag; de reeks blijft zoals hij is.' : 'De reeks slaat deze dag over; op de nieuwe dag komen dezelfde tijden, eenmalig.');
+  };
+  f.addEventListener('change', sync);
+  sync();
+  $('#mv-cancel').onclick = () => closeModal();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const copy = f.act.value === 'copy';
+    try {
+      await api(`/api/admin/shifts/${sh.id}/move`, { method: 'POST', body: { date: from.date, to_date: to.date, to_staff: to.staff, copy, scope: f.scope?.value || 'one' } });
+      closeModal();
+      toast(copy ? 'Werktijden gekopieerd' : 'Werktijden verplaatst');
+      refreshAfterRoster();
+    } catch (err) { $('#mv-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  };
 }
 
 // ---------- Rooster bewerken ----------
@@ -199,6 +344,8 @@ function openShift({ staff_id, date, shift }) {
       await api(edit ? `/api/admin/shifts/${shift.id}` : '/api/admin/shifts', { method: edit ? 'PUT' : 'POST', body });
       closeModal();
       toast('Rooster opgeslagen');
+      // Om de week of om de 4 weken: laat meteen twee weken zien
+      if ((body.repeat === 'biweekly' || body.repeat === 'every4weeks') && R.weeks === 1) R.weeks = 2;
       refreshAfterRoster();
     } catch (err) { $('#shift-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };

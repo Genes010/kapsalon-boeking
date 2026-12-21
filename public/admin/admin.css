@@ -1037,3 +1037,14 @@ body.admin { min-height: 100vh; min-height: 100dvh; }
 @media (max-width: 700px) { .own-mail .om-grid { grid-template-columns: 1fr; } }
 #ownmail-bar { background: #fde8e4; color: #6b1d10; border-color: #f2b8ab; }
 [data-theme="dark"] #ownmail-bar { background: #3b1a14; color: #ffd2c7; border-color: #7a3527; }
+
+/* Rooster: twee weken en werktijden slepen */
+#roster-weeks .r-week:not(:first-child) { margin-top: 1.4rem; }
+.r-weeknav #r-span { margin-left: .4rem; }
+.shift-chip { touch-action: pan-x pan-y; }
+@media (pointer: fine) { .shift-chip { cursor: grab; } }
+.shift-chip.drag-armed { box-shadow: 0 0 0 2px var(--accent); }
+.shift-chip.drag-src { opacity: .4; }
+.shift-ghost { position: fixed; z-index: 1000; pointer-events: none; opacity: .92; transform: rotate(-1.5deg); box-shadow: 0 8px 22px rgba(0, 0, 0, .18); }
+.rg-cell.drop-over { outline: 2px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft, #efedfb); }
+body.rg-dragging, body.rg-dragging * { cursor: grabbing !important; user-select: none; }

@@ -218,6 +218,7 @@
             <input type="date" id="r-date" class="datepick" title="Kies een week">
             <button class="iconbtn" id="r-next" aria-label="Volgende week">›</button>
             <button class="btn small ghost" id="r-today">Vandaag</button>
+            <div class="seg" id="r-span" aria-label="Aantal weken"><button data-weeks="1" class="on">1 week</button><button data-weeks="2">2 weken</button></div>
           </span>
           <span id="r-absnav" class="hidden">
             <div class="seg" id="abs-when"><button data-when="" class="on">Komend</button><button data-when="1">Verleden</button></div>
@@ -226,9 +227,8 @@
           </span>
         </div>
         <div id="r-rooster">
-          <h2 class="r-week" id="r-week"></h2>
-          <div class="card roster-card"><div id="roster-grid" class="roster-grid"></div></div>
-          <p class="hint">Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Pauzes (☕) zie je hier ook; die zet je in de agenda via <em>Behandelingen → Pauzes</em>. ↻ = herhaalt. De online agenda volgt dit rooster, min afwezigheden en pauzes.</p>
+          <div id="roster-weeks"></div>
+          <p class="hint">Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Sleep een tijd naar een andere dag of medewerker om hem te verplaatsen of te kopiëren (op een telefoon: eerst even vasthouden). Pauzes (☕) zie je hier ook; die zet je in de agenda via <em>Behandelingen → Pauzes</em>. ↻ = elke week, ↻2 = om de week, ↻4 = elke 4 weken. De online agenda volgt dit rooster, min afwezigheden en pauzes.</p>
         </div>
         <div id="r-afwezig" class="hidden">
           <div class="card"><table class="tbl" id="abs-table"></table></div>

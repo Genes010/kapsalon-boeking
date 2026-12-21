@@ -176,3 +176,47 @@ test('medewerker verwijderen: zonder historie echt weg, met afspraken eerst verz
   assert.equal(r.active, 0);
   assert.equal(r.planned_min, 0);
 });
+
+test('werktijden slepen: verplaatsen en kopiëren, losse dag of hele reeks', async () => {
+  const t = (c) => c.shifts.map((s) => `${s.start}-${s.end}`).join();
+  const nw = await call('POST', 'admin/staff', { name: 'Roos' });
+  assert.equal(nw.status, 201, JSON.stringify(nw.body));
+  const R = nw.body.id;
+  // Tweewekelijks op maandag 1 maart 2027 voor de nieuwe medewerker
+  const r = await call('POST', 'admin/shifts', { staff_id: R, date: '2027-03-01', times: [{ start: '08:00', end: '12:00' }], repeat: 'biweekly' });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const id = r.body.id;
+  const mv = (body) => call('POST', `admin/shifts/${id}/move`, body);
+
+  // Eén dag kopiëren naar dinsdag: de reeks blijft
+  assert.equal((await mv({ date: '2027-03-15', to_date: '2027-03-16', copy: true, scope: 'one' })).status, 200);
+  assert.equal(t(await cell(R, '2027-03-16')), '08:00-12:00');
+  assert.equal(t(await cell(R, '2027-03-15')), '08:00-12:00');
+  assert.equal(t(await cell(R, '2027-03-30')), ''); // kopie herhaalt niet
+
+  // Eén dag verplaatsen naar woensdag bij medewerker 1
+  assert.equal((await mv({ date: '2027-03-29', to_date: '2027-03-31', to_staff: 1, scope: 'one' })).status, 200);
+  assert.equal(t(await cell(R, '2027-03-29')), '');
+  assert.ok(t(await cell(1, '2027-03-31')).includes('08:00-12:00'));
+  assert.equal(t(await cell(R, '2027-04-12')), '08:00-12:00'); // reeks loopt door
+
+  // Vanaf 26 april de hele reeks naar donderdag
+  const fut = await mv({ date: '2027-04-26', to_date: '2027-04-29', scope: 'future' });
+  assert.equal(fut.status, 200, JSON.stringify(fut.body));
+  assert.equal(fut.body.repeat, 'biweekly');
+  assert.equal(t(await cell(R, '2027-04-12')), '08:00-12:00'); // eerder blijft maandag
+  assert.equal(t(await cell(R, '2027-04-26')), '');
+  assert.equal(t(await cell(R, '2027-04-29')), '08:00-12:00');
+  assert.equal(t(await cell(R, '2027-05-13')), '08:00-12:00');
+  assert.equal(t(await cell(R, '2027-05-06')), ''); // om de week
+
+  // Een losse dag verplaatsen: wordt gewoon verplaatst
+  const once = await call('POST', 'admin/shifts', { staff_id: R, date: '2027-06-01', times: [{ start: '13:00', end: '17:00' }], repeat: 'none' });
+  assert.equal((await call('POST', `admin/shifts/${once.body.id}/move`, { to_date: '2027-06-02' })).body.start_date, '2027-06-02');
+  assert.equal(t(await cell(R, '2027-06-01')), '');
+
+  // Fouten
+  assert.equal((await mv({ date: '2027-03-02', to_date: '2027-03-03' })).status, 400); // valt niet op die dag
+  assert.equal((await mv({ date: '2027-03-01', to_date: 'morgen' })).status, 400);
+  assert.equal((await mv({ date: '2027-03-01', to_date: '2027-03-03', to_staff: 999 })).status, 400);
+});
