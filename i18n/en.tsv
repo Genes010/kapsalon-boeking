@@ -2087,7 +2087,7 @@ Meer	More
 Uiterlijk	Appearance
 Kleur van de menubalk	Colour of the menu bar
 Standaardkleur	Default colour
-Kies een kleur met de kleurkiezer of klik op een voorbeeld. Bij een donkere kleur wordt de tekst vanzelf wit. De kleur geldt voor de balk met tabbladen van iedereen in de salon, in de lichte modus; klik op Opslaan om hem te bewaren.	Pick a colour with the colour picker or click an example. With a dark colour the text turns white automatically. The colour applies to the bar with tabs for everyone in the salon, in light mode; click Save to keep it.
+Kies een kleur met de kleurkiezer of klik op een voorbeeld. Bij een donkere kleur wordt de tekst vanzelf wit. De kleur geldt voor de balk met tabbladen van iedereen in de salon. In de donkere modus krijgt de balk dezelfde kleur; een lichte kleur wordt daar een donkere tint ervan, zodat het scherm rustig blijft. Klik op Opslaan om hem te bewaren.	Pick a colour with the colour picker or click an example. With a dark colour the text turns white automatically. The colour applies to the bar with tabs for everyone in the salon. In dark mode the bar gets the same colour; a light colour becomes a dark shade of it there, so the screen stays calm. Click Save to keep it.
 Kies een geldige kleur voor de menubalk	Choose a valid colour for the menu bar
 Mailen vanaf je eigen e-mailadres	Send email from your own address
 Mailprovider	Email provider
