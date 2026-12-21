@@ -270,6 +270,32 @@ Op een telefoon staat het menu van de agenda **onderin**: *Agenda, Kassa, Klante
 
 **Afspraken verplaatsen op een aanraakscherm**: vegen over een afspraak scrolt gewoon door de agenda en verplaatst niets. Om te slepen houd je de afspraak even vast (± een halve seconde) tot hij oplicht en "loskomt"; daarna sleep je hem naar de nieuwe tijd of medewerker. Bij loslaten volgt nog de vraag *Afspraak naar deze tijd verplaatsen?*. Kort tikken opent de afspraak. Met de muis sleep je direct, zoals altijd.
 
+## Online zetten (Render, Frankfurt)
+
+De repo bevat `render.yaml`: daarin staat hoe Render de site bouwt (met het `Dockerfile`), in welke regio (Frankfurt) en met welke blijvende schijf (`/app/data`, voor alle databases).
+
+1. Maak een account op [render.com](https://render.com) (inloggen met GitHub) en voeg een betaalmethode toe. Een betaald abonnement is nodig: de gratis versie heeft geen blijvende schijf en verliest alle gegevens bij een herstart.
+2. Kies **New → Blueprint** en kies de repo `kapsalon-boeking`. Render leest `render.yaml` en vraagt om:
+   - `BACKUP_KEY`: een lange wachtwoordzin voor de versleutelde back-ups. **Bewaar hem ook in je wachtwoordkluis**: zonder deze zin is een back-up niet terug te zetten.
+   - `PLATFORM_PASSWORD`: wachtwoord voor `/platform/` (salons aanmaken en beheren).
+   - `PLATFORM_DOMAIN`: het hoofddomein, bv. `kapperagenda.nl`.
+   - `HUB_SIGNUP`: `aan` als salons zich zelf mogen aanmelden, anders leeg laten.
+   `SESSION_SECRET` maakt Render zelf aan.
+3. Klik **Apply**. Render bouwt de site (een paar minuten) en geeft een adres als `kapsalon-boeking.onrender.com`. Open `/platform/` op dat adres om te kijken of alles werkt.
+4. **Domein koppelen**: open de service → **Settings → Custom Domains** en voeg toe: `kapperagenda.nl`, `www.kapperagenda.nl` en `*.kapperagenda.nl`. Render laat per domein zien welke DNS-records nodig zijn. Bij je domeinprovider (bv. Mijndomein) vul je die in; meestal:
+
+   | Type | Naam | Waarde |
+   |---|---|---|
+   | A (of ALIAS) | `@` | het IP-adres dat Render noemt |
+   | CNAME | `www` | `kapsalon-boeking.onrender.com` |
+   | CNAME | `*` | `kapsalon-boeking.onrender.com` |
+   | CNAME | `_acme-challenge` | het adres dat Render noemt (voor het https-certificaat van `*`) |
+
+   Na het invullen kan het tot een paar uur duren voor alles groen is; https regelt Render zelf.
+5. Eigen domein van een salon (bv. `afspraak.salonbella.nl`): voeg het bij Render toe als Custom Domain, laat de salon een CNAME naar `kapsalon-boeking.onrender.com` maken en vul het adres in bij die salon in `/platform/`. Let op: het aantal eigen domeinen per Render-abonnement is beperkt.
+
+Elke push naar `main` zet automatisch een nieuwe versie online. Render maakt daarnaast elke dag zelf een kopie van de schijf; de eigen nachtelijke back-up (zie *Back-ups*) blijft aanbevolen, het liefst naar externe opslag.
+
 ## Online zetten (Railway)
 
 De repo bevat een `Dockerfile` en `railway.json`, dus Railway weet zelf hoe de app gebouwd en gestart moet worden.
@@ -285,7 +311,7 @@ De repo bevat een `Dockerfile` en `railway.json`, dus Railway weet zelf hoe de a
 
 Elke push naar `main` zet automatisch een nieuwe versie online.
 
-Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.io, Render met een betaalde disk, een eigen VPS). Zorg daar ook voor een blijvende schijf op `/app/data`.
+Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Render, Fly.io, een eigen VPS). Zorg daar ook voor een blijvende schijf op `/app/data`.
 
 ## Back-ups
 

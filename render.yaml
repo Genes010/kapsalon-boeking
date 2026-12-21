@@ -1,0 +1,29 @@
+# Installatiebestand voor Render (render.com), als "Blueprint".
+# Render bouwt de site met het Dockerfile en zet hem in Frankfurt neer, met een blijvende schijf voor de databases.
+# Waarden met "sync: false" vul je bij het aanmaken zelf in (Render vraagt erom).
+services:
+  - type: web
+    name: kapsalon-boeking
+    runtime: docker
+    region: frankfurt
+    plan: starter            # betaald: nodig voor de schijf (de gratis versie verliest alle gegevens)
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true         # elke push naar main zet een nieuwe versie online
+    disk:
+      name: data
+      mountPath: /app/data   # alle databases en lokale back-ups
+      sizeGB: 1
+    envVars:
+      - key: SESSION_SECRET
+        generateValue: true  # lange willekeurige tekst voor de inlogcookies
+      - key: BACKUP_KEY
+        sync: false          # wachtwoordzin voor de versleutelde back-ups: bewaar hem ook ergens anders!
+      - key: PLATFORM_PASSWORD
+        sync: false          # wachtwoord voor /platform/ (salons beheren)
+      - key: PLATFORM_DOMAIN
+        sync: false          # het hoofddomein, bv. kapperagenda.nl (salons op <naam>.kapperagenda.nl)
+      - key: HUB_SIGNUP
+        sync: false          # "aan" = salons kunnen zich zelf aanmelden op de centrale site
+      - key: TZ_SALON
+        value: Europe/Amsterdam
