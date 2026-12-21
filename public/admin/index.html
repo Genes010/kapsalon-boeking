@@ -250,7 +250,7 @@
     <section data-view="instellingen" class="view hidden">
       <div class="page">
         <div class="set-layout">
-          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button><button type="button" data-set="privacy">Privacy</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
+          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="klantenstop">Klantenstop</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button><button type="button" data-set="privacy">Privacy</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
           <form class="card" id="settings-form">
             <div class="set-pane" data-pane="salon">
           <h2>Salon</h2>
@@ -302,6 +302,29 @@
           <h2>Op je eigen website</h2>
           <p class="meta-line" style="margin-top:-.2rem">Plak een van deze codes op je eigen website (bij WordPress, Wix of Squarespace in een blok <em>Eigen HTML</em> of <em>Code</em>). Klanten boeken dan zonder je site te verlaten; het kader groeit mee met de inhoud. Online betalen opent in het hele venster.</p>
           <div id="embed-codes"></div>
+            </div>
+            <div class="set-pane" data-pane="klantenstop">
+          <h2>Klantenstop voor nieuwe klanten</h2>
+          <p class="meta-line" style="margin-top:-.2rem">Staat hij aan, dan kunnen alleen bestaande klanten online boeken (en zich op de wachtlijst zetten). Het systeem controleert op e-mailadres en telefoonnummer of iemand echt al in je klantenbestand staat. Zelf kun je in de agenda altijd een nieuwe klant inboeken.</p>
+          <label class="switch-row"><input type="checkbox" name="intake_stop"> <strong>Klantenstop aan</strong></label>
+          <div class="row3">
+            <label><span>Automatisch weer open na (optioneel)</span><input name="intake_stop_until" type="date"></label>
+          </div>
+          <p class="meta-line" id="is-status"></p>
+          <label><span>Melding voor nieuwe klanten</span><textarea name="intake_stop_message" rows="4"></textarea></label>
+          <p class="meta-line">Onder de melding staat een knop om de salon te WhatsAppen (bij een mobiel nummer bij <em>Salon</em>), anders om te bellen.</p>
+          <h2>Voor welke behandelingen?</h2>
+          <label class="radio"><input type="radio" name="is_scope" value="all"> Alle behandelingen</label>
+          <label class="radio"><input type="radio" name="is_scope" value="some"> Alleen de aangevinkte behandelingen (bv. grote kleurbehandelingen); de rest kunnen nieuwe klanten gewoon boeken</label>
+          <div id="is-services" class="is-services"></div>
+          <h2>Persoonlijke link (uitzondering)</h2>
+          <p class="meta-line" style="margin-top:-.2rem">Voor bekenden of aanbevelingen: maak een link die één keer werkt. Wie die link opent, kan als nieuwe klant online boeken, ook als de klantenstop aan staat. Stuur hem via WhatsApp of mail.</p>
+          <div class="row3 vip-new">
+            <label><span>Voor wie (alleen voor jezelf)</span><input id="vip-note-in" maxlength="120" placeholder="bv. zus van Sanne"></label>
+            <label><span>Geldig (dagen)</span><input id="vip-days" type="number" min="1" max="90" value="14"></label>
+            <div><button type="button" class="btn" id="vip-make">Link maken</button></div>
+          </div>
+          <div id="vip-list"></div>
             </div>
             <div class="set-pane" data-pane="berichten">
           <h2>Berichten aan klanten</h2>
@@ -479,6 +502,7 @@
   <script src="kassa.js"></script>
   <script src="scanner.js"></script>
   <script src="planner.js"></script>
+  <script src="klantenstop.js"></script>
   <script src="producten.js"></script>
   <script src="rooster.js"></script>
   <script src="klant.js"></script>

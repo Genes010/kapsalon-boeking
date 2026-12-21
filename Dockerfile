@@ -9,6 +9,7 @@ COPY server.js ./
 COPY src ./src
 COPY public ./public
 COPY platform-ui ./platform-ui
+COPY hub-ui ./hub-ui
 RUN mkdir -p /app/data
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:${PORT}/healthz || exit 1

@@ -5,6 +5,7 @@ import { channelsFromEnv, startNotifier } from './src/notify.js';
 import { openPlatform } from './src/platform.js';
 import { platformRoutes, salonRoutes } from './src/platform-routes.js';
 import { startBackups } from './src/backup.js';
+import { createHub } from './src/hub.js';
 
 // .env inlezen als die er is (zonder extra pakket)
 if (fs.existsSync('.env')) {
@@ -47,11 +48,12 @@ if (isProd && !process.env.ADMIN_PASSWORD && !process.env.PLATFORM_PASSWORD && !
 }
 const backups = startBackups(platform, { env: process.env });
 
+const hub = createHub({ secret, platform, env: process.env });
 const app = buildApp({
   resolve: (host) => platform.resolve(host),
   secret,
-  extra: (a, helpers) => platformRoutes(a, { ...helpers, platform, backups, env: process.env }),
-  salonExtra: (a, helpers) => salonRoutes(a, { ...helpers, platform, backups }),
+  extra: (a, helpers) => { hub.routes(a, helpers); platformRoutes(a, { ...helpers, platform, backups, env: process.env }); },
+  salonExtra: (a, helpers) => { hub.salonRoutes(a, helpers); salonRoutes(a, { ...helpers, platform, backups }); },
 });
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, () => {

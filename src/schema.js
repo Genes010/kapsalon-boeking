@@ -361,6 +361,17 @@ CREATE TABLE IF NOT EXISTS online_payments (
   paid_at        TEXT,
   used_sale_id   INTEGER                          -- verrekend op deze bon
 );
+-- Klantenstop: eenmalige link waarmee een nieuwe klant toch online kan boeken
+CREATE TABLE IF NOT EXISTS vip_links (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  token          TEXT NOT NULL UNIQUE,
+  note           TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL,
+  created_by     TEXT NOT NULL DEFAULT '',
+  expires        TEXT NOT NULL,                 -- datum (tot en met)
+  used_at        TEXT,
+  appointment_id INTEGER
+);
 -- Gescand met de telefoon, voor de kassa op een ander apparaat (bv. de Surface): die haalt ze op
 CREATE TABLE IF NOT EXISTS pos_scans (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,

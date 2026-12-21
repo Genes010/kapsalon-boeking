@@ -216,3 +216,11 @@ html.embedded .site-header h1 .site-logo { max-height: 32px; }
 html.embedded .site-header .meta { display: none; }
 html.embedded .site-header .lang-toggle, html.embedded .site-header .theme-toggle { color: inherit; border-color: var(--line); }
 html.embedded body { background: transparent; }
+
+/* Klantenstop */
+.stop-msg { white-space: pre-line; }
+.stop-actions { flex-wrap: wrap; gap: .5rem; }
+.choice.stopped { opacity: .6; }
+.stop-tag { color: #a04a1a; font-weight: 600; }
+#vip-note .msg { margin-bottom: 1rem; }
+a.btn { text-decoration: none; }

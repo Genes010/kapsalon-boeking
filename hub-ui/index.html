@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inloggen</title>
+  <link rel="stylesheet" href="/style.css">
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t})()</script>
+  <style>
+    .hub { max-width: 440px; margin: 2.5rem auto; }
+    .hub h2 { margin-top: 0; }
+    .hub-salons { display: flex; flex-direction: column; gap: .5rem; margin: .5rem 0 1rem; }
+    .hub-salon { display: flex; justify-content: space-between; align-items: center; gap: .8rem; text-align: left; width: 100%; text-decoration: none; }
+    .hub-salon small { display: block; opacity: .75; font-weight: 400; }
+    .hub-foot { text-align: center; font-size: .85rem; opacity: .8; margin-top: 1.5rem; }
+    .hub .linkish { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; font: inherit; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <h1 id="hub-name">Inloggen</h1>
+      <div class="meta">Agenda, kassa en klanten van je salon</div>
+      <button class="theme-toggle" data-theme-toggle></button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hub">
+      <section class="card hidden" id="recent-card">
+        <h2>Verder waar je was</h2>
+        <div class="hub-salons" id="recent"></div>
+        <button type="button" class="linkish" id="other">Met een ander account inloggen</button>
+      </section>
+
+      <section class="card" id="login-card">
+        <h2>Inloggen</h2>
+        <form id="login" novalidate>
+          <label><span>E-mailadres</span><input name="email" type="email" autocomplete="username" required></label>
+          <label><span>Wachtwoord</span><input name="password" type="password" autocomplete="current-password" required></label>
+          <div id="msg"></div>
+          <div class="actions" style="justify-content:space-between;align-items:center">
+            <button type="button" class="linkish" id="forgot-btn">Wachtwoord vergeten?</button>
+            <button class="btn" id="go">Inloggen</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card hidden" id="pick-card">
+        <h2>Kies je salon</h2>
+        <p class="lead">Je hebt een account bij meer dan één salon.</p>
+        <div class="hub-salons" id="pick"></div>
+      </section>
+
+      <section class="card hidden" id="forgot-card">
+        <h2>Wachtwoord vergeten</h2>
+        <p class="lead">Vul je e-mailadres in. Je krijgt een mail met een link om een nieuw wachtwoord te kiezen (de link werkt 2 uur).</p>
+        <form id="forgot" novalidate>
+          <label><span>E-mailadres</span><input name="email" type="email" autocomplete="username" required></label>
+          <div id="fmsg"></div>
+          <div class="actions"><button type="button" class="btn ghost" id="forgot-back">Terug</button><button class="btn">Link sturen</button></div>
+        </form>
+      </section>
+
+      <div class="hub-foot" id="foot"></div>
+    </div>
+  </main>
+
+  <script src="/common.js"></script>
+  <script>
+    // Laatst gebruikte salons op dit apparaat (alleen naam en adres; inloggen blijft per salon 14 dagen geldig)
+    const RECENT = 'hub-recent';
+    const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch { return []; } };
+    const remember = (s) => {
+      const list = [{ slug: s.slug, name: s.name, user: s.user, admin_url: s.admin_url }, ...recent().filter((x) => x.slug !== s.slug)].slice(0, 5);
+      try { localStorage.setItem(RECENT, JSON.stringify(list)); } catch { /* privé-modus */ }
+    };
+    const card = (id) => ['recent-card', 'login-card', 'pick-card', 'forgot-card'].forEach((c) => $('#' + c).classList.toggle('hidden', c !== id));
+    const go = (s) => { remember(s); location.href = s.url; };
+    const salonBtn = (s, i, attr) => `<a class="btn ghost hub-salon" ${attr}="${i}" href="${esc(s.url || s.admin_url)}"><span>${esc(s.name)}<small>${esc(s.user || '')}</small></span><span>→</span></a>`;
+
+    (async () => {
+      const info = await api('/api/hub/info').catch(() => ({ name: 'Kapperagenda' }));
+      document.title = `Inloggen – ${info.name}`;
+      $('#hub-name').textContent = info.name;
+      $('#foot').innerHTML = [
+        info.contact ? `Nog geen account voor je salon? <a href="mailto:${esc(info.contact)}">Neem contact op</a>` : '',
+        info.platform ? '<a href="/platform/">Platformbeheer</a>' : '',
+      ].filter(Boolean).join(' · ');
+      const r = recent();
+      if (r.length) {
+        $('#recent').innerHTML = r.map((s, i) => salonBtn(s, i, 'data-r')).join('');
+        card('recent-card');
+      }
+    })();
+
+    $('#other').onclick = () => { card('login-card'); $('#login').email.focus(); };
+    $('#login').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      $('#msg').innerHTML = '';
+      $('#go').disabled = true;
+      try {
+        const r = await api('/api/hub/login', { method: 'POST', body: { email: f.email.value, password: f.password.value } });
+        if (r.salons.length === 1) return go(r.salons[0]);
+        $('#pick').innerHTML = r.salons.map((s, i) => salonBtn(s, i, 'data-p')).join('');
+        $$('[data-p]').forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); go(r.salons[Number(a.dataset.p)]); }));
+        card('pick-card');
+      } catch (err) {
+        $('#msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+      } finally { $('#go').disabled = false; }
+    };
+    $('#forgot-btn').onclick = () => { $('#forgot').email.value = $('#login').email.value; $('#fmsg').innerHTML = ''; card('forgot-card'); };
+    $('#forgot-back').onclick = () => card('login-card');
+    $('#forgot').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/hub/forgot', { method: 'POST', body: { email: e.target.email.value } });
+        $('#fmsg').innerHTML = '<div class="msg ok">Als dit e-mailadres bij ons bekend is, krijg je zo een mail. Kijk ook even bij ongewenste mail.</div>';
+      } catch (err) { $('#fmsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+    };
+  </script>
+</body>
+</html>

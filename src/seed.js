@@ -11,6 +11,10 @@ export const DEFAULT_SETTINGS = {
   vat_number: '',
   receipt_footer: 'Bedankt voor je bezoek!',
   whatsapp_template: 'Hoi {voornaam}, ter herinnering: je hebt een afspraak bij {salon} op {datum} om {tijd} ({behandeling} bij {medewerker}). Tot dan!',
+  intake_stop: false,      // klantenstop: nieuwe klanten kunnen niet online boeken
+  intake_stop_until: '',   // tot en met deze datum (leeg = tot je hem uitzet)
+  intake_stop_services: '', // alleen voor deze behandelingen (id's, komma's); leeg = alle
+  intake_stop_message: 'Op dit moment hanteer ik een tijdelijke klantenstop voor nieuwe klanten, zodat ik al mijn vaste klanten goed kan blijven inplannen. Wil je op de wachtlijst? Stuur me gerust een berichtje via WhatsApp!',
   waitlist_enabled: true,  // klanten kunnen zich online op de wachtlijst zetten
   waitlist_auto: true,     // bericht sturen zodra een passende plek vrijkomt
   waitlist_subject: 'Er is een plek vrij bij {salon}',

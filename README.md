@@ -207,6 +207,16 @@ Bij *Instellingen → Agenda en online boeken → Op je eigen website* staan de 
 
 Het kader groeit mee met de inhoud, dus geen tweede schuifbalk. De balk met de salonnaam wordt in het kader rustig (de site heeft al een eigen kop). Online betalen opent in het hele venster, want betaalpagina's mogen niet in een kader; na het betalen komt de klant op de betaalpagina van het boeksysteem. Kan je site geen scripts aan, gebruik dan gewoon een link of knop naar het adres van de boekingspagina. De beheerpagina's kunnen niet in een andere site worden ingebouwd (beveiliging).
 
+### Klantenstop (alleen bestaande klanten online)
+
+Bij *Instellingen → Klantenstop* zet je met één vinkje een stop op nieuwe klanten, zodat vaste klanten voorrang houden als de agenda volloopt.
+
+- **Einddatum (optioneel)**: tot en met die dag geldt de stop, daarna gaat hij vanzelf weer open.
+- **Wat de klant ziet**: de boekingspagina begint al met *Ben je al eerder bij ons geweest?*. Kiest iemand *Nee, ik ben nieuw*, dan verschijnt meteen jouw melding (zelf aan te passen), met een knop om de salon te WhatsAppen (bij een mobiel nummer bij *Salon*) of te bellen.
+- **Niet te omzeilen**: bij het boeken (en bij aanmelden voor de wachtlijst) controleert de server of het e-mailadres of telefoonnummer echt in je klantenbestand staat (telefoonnummers ook in een andere schrijfwijze, zoals +31 6…). Zo niet, dan gaat de boeking niet door en krijgt ze dezelfde melding.
+- **Alleen voor bepaalde behandelingen**: kies *Alleen de aangevinkte behandelingen*, bv. de grote kleurbehandelingen. Nieuwe klanten zien die dan als *nu niet voor nieuwe klanten*; knippen kunnen ze gewoon boeken.
+- **Uitzondering**: zelf kun je in de agenda altijd een nieuwe klant inboeken. Of maak bij *Persoonlijke link* een link die één keer werkt (standaard 14 dagen geldig) en stuur die via WhatsApp: wie hem opent, kan als nieuwe klant boeken. In de lijst zie je of en door wie hij gebruikt is, en je kunt hem intrekken.
+
 ### Telefoon als barcodescanner
 
 In *Kassa → Afrekenen* staat naast het zoekveld de knop **📷 Scan product**. Die opent de achtercamera; houd de barcode (EAN) in het kader en het product komt op de bon (piepje en trilling). Herkennen gebeurt in de browser zelf: Chrome op Android heeft daar een ingebouwde functie voor, op de iPhone en elders wordt `zxing` gebruikt (meegeleverd, geen internet nodig). Lukt de camera niet, typ dan de cijfers onder de barcode in het veld onderaan.
@@ -302,6 +312,15 @@ Per salon apart: Mollie-sleutel (de eigenaar vult hem zelf in bij *Instellingen 
 
 Zolang er maar één salon is, werkt elk adres zoals voorheen.
 
+### Centrale inlogsite
+
+Met `PLATFORM_DOMAIN` (bv. `kapperagenda.nl`) is het hoofdadres zelf de **centrale inlogsite**: iedereen logt daar elke dag in met e-mailadres en wachtwoord en komt meteen in de agenda van de eigen salon (op het adres van die salon). Heeft iemand accounts bij meer salons, dan kiest ze eerst de salon. Op dit apparaat onthoudt de pagina de laatst gebruikte salons (*Verder waar je was*); inloggen blijft per salon 14 dagen geldig. *Wachtwoord vergeten* werkt ook vanaf hier.
+
+- Hoe het werkt: het hoofdadres controleert het wachtwoord in de database van elke salon waar het e-mailadres een account heeft, en stuurt de browser met een eenmalig bewijs (2 minuten geldig) naar `<salon>/admin/sso`; de salon zet dan zelf de inlogcookie. Geblokkeerde salons doen niet mee.
+- Optioneel: `HUB_NAME` (naam bovenaan, standaard *Kapperagenda*) en `HUB_CONTACT_EMAIL` (link *Nog geen account voor je salon?*).
+- Ook `www.` voor het hoofdadres werkt. Lokaal proberen: met meer dan één salon is `http://localhost:3000` de centrale inlogsite.
+- Inloggen op het adres van de salon zelf (`/admin`) blijft gewoon werken.
+
 ## Nog niet gebouwd
 
 - Sms (berichten gaan via e-mail of WhatsApp)
@@ -327,6 +346,7 @@ src/platform-routes.js back-ups en Mollie-sleutel per salon, platformbeheer
 src/backup.js          nachtelijke versleutelde back-ups, terugzetten
 src/s3.js              S3-compatibele opslag (R2, B2) zonder extra pakket
 platform-ui/           pagina /platform/ voor het beheer van alle salons
+hub-ui/                centrale inlogsite op het hoofdadres (src/hub.js)
 src/notify.js          berichten versturen (e-mail met logo, WhatsApp)
 src/mollie.js          online betalen via Mollie
 public/                boekingspagina (index.html, book.js), afspraak-, betaal-, factuur- en afmeldpagina

@@ -17,13 +17,56 @@ async function init() {
   renderStaff();
   bindNav();
   const qs = new URLSearchParams(location.search);
+  if (qs.get('vip')) await checkVip(qs.get('vip'));
   if (qs.get('wl')) { show(1); await openFromWaitlist(qs.get('wl'), qs.get('date')); }
   else if (!(await loadMe())) show(0); // eerst vragen: al klant of nieuw?
 }
 
+// ---------- Klantenstop: nieuwe klanten (tijdelijk) niet online ----------
+/** Persoonlijke link van de salon: deze klant mag toch boeken */
+async function checkVip(token) {
+  try {
+    const r = await api(`/api/vip/${encodeURIComponent(token)}`);
+    if (r.valid) state.vip = token;
+    $('#vip-note').innerHTML = r.valid
+      ? '<div class="msg ok">Je boekt met een persoonlijke uitnodiging van de salon. Welkom!</div>'
+      : '<div class="msg err">Deze persoonlijke link is verlopen of al gebruikt. Neem contact op met de salon voor een nieuwe.</div>';
+  } catch { /* gewoon verder */ }
+}
+const stopInfo = () => (state.vip ? null : state.info.intake_stop);
+/** Geldt de klantenstop voor deze behandeling (een variant hoort bij zijn hoofdbehandeling)? */
+function stopForSvc(s) {
+  const st = stopInfo();
+  if (!st || !s) return false;
+  return !st.service_ids.length || st.service_ids.includes(s.id) || (!!s.parent_id && st.service_ids.includes(s.parent_id));
+}
+const stoppedForMe = (s) => state.isNew && !state.me && stopForSvc(s);
+/** Nieuwe klant: verder, of meteen de melding als de stop voor alles geldt */
+function goNew() {
+  state.isNew = true;
+  renderServices();
+  const st = stopInfo();
+  if (st && !st.service_ids.length) return showStop();
+  show(1);
+}
+function showStop(message) {
+  const st = state.info.intake_stop;
+  state.stopFrom = state.step === 9 ? state.stopFrom : state.step;
+  $('#stop-msg').textContent = message || st?.message || 'Op dit moment kunnen nieuwe klanten niet online boeken.';
+  const tel = String(state.info.phone || '').replace(/[^\d+]/g, '');
+  const intl = tel.replace(/^\+/, '').replace(/^00/, '').replace(/^0/, '31');
+  const a = $('#stop-contact');
+  if (/^316\d{8}$/.test(intl)) { a.href = `https://wa.me/${intl}`; a.textContent = 'Stuur een WhatsApp'; a.classList.remove('hidden'); }
+  else if (tel) { a.href = `tel:${tel}`; a.textContent = `Bel de salon (${state.info.phone})`; a.removeAttribute('target'); a.classList.remove('hidden'); }
+  else a.classList.add('hidden');
+  show(9);
+}
+
 /** Stap 0: al klant of nieuw */
 function bindWho() {
-  $('#who-new').onclick = () => { state.asked = true; show(1); };
+  $('#who-new').onclick = () => { state.asked = true; goNew(); };
+  $('#stop-back').onclick = () => show(state.stopFrom ?? 0);
+  $('#stop-known').onclick = () => { $('#lookup-msg').innerHTML = ''; show(8); $('#lookup-form').email.focus(); };
   $('#who-known').onclick = () => {
     state.asked = true;
     $('#lookup-msg').innerHTML = '';
@@ -50,11 +93,13 @@ async function lookup(e) {
         const v = { email: f.email.value.trim() };
         prefill($('#details'), v);
         prefill($('#wl-form'), v);
-        show(1);
+        goNew();
       };
       return;
     }
+    state.isNew = false;
     renderMe(r);
+    renderServices();
     show(1);
   } catch (err) {
     $('#lookup-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
@@ -201,9 +246,9 @@ function renderServices() {
   const range = (lo, hi, fmt) => (hi && hi !== lo ? `${fmt(lo)} – ${fmt(hi)}` : fmt(lo));
   $('#services').innerHTML = Object.entries(groups)
     .map(([cat, list]) => `<div class="cat">${esc(cat)}</div>` + list.map((s) => s.is_group
-      ? `<button class="choice group" data-group="${s.id}" aria-expanded="false">
+      ? `<button class="choice group${stoppedForMe(s) ? ' stopped' : ''}" data-group="${s.id}" aria-expanded="false">
           <div><div class="title">${esc(s.name)}</div>
-          <div class="sub">${range(s.duration_min, s.duration_max, duration)}${s.description ? ` · <span>${esc(s.description)}</span>` : ''}</div></div>
+          <div class="sub">${range(s.duration_min, s.duration_max, duration)}${s.description ? ` · <span>${esc(s.description)}</span>` : ''}${stoppedForMe(s) ? ' · <span class="stop-tag">nu niet voor nieuwe klanten</span>' : ''}</div></div>
           <div class="price">${s.price_max && s.price_max !== s.price_cents ? `<small>vanaf</small> ` : ''}${euro(s.price_cents)} <span class="chev">▾</span></div>
         </button>
         <div class="variants hidden" data-variants="${s.id}">
@@ -212,9 +257,9 @@ function renderServices() {
             <div><div class="title">${esc(v.variant_name)}</div><div class="sub">${duration(v.duration_min)}</div></div>
             <div class="price">${euro(v.price_cents)}</div></button>`).join('')}
         </div>`
-      : `<button class="choice" data-service="${s.id}">
+      : `<button class="choice${stoppedForMe(s) ? ' stopped' : ''}" data-service="${s.id}">
           <div><div class="title">${esc(s.name)}</div>
-          <div class="sub">${duration(s.duration_min)}${s.description ? ` · <span>${esc(s.description)}</span>` : ''}</div></div>
+          <div class="sub">${duration(s.duration_min)}${s.description ? ` · <span>${esc(s.description)}</span>` : ''}${stoppedForMe(s) ? ' · <span class="stop-tag">nu niet voor nieuwe klanten</span>' : ''}</div></div>
           <div class="price">${euro(s.price_cents)}</div>
         </button>`).join(''))
     .join('');
@@ -226,7 +271,9 @@ function renderServices() {
   );
   $$('[data-service]').forEach((b) =>
     b.addEventListener('click', () => {
-      state.service = all.find((s) => s.id === Number(b.dataset.service));
+      const svc = all.find((s) => s.id === Number(b.dataset.service));
+      if (stoppedForMe(svc)) return showStop();
+      state.service = svc;
       markService();
       renderStaff();
       show(2);
@@ -381,7 +428,7 @@ async function submitWaitlist(e) {
       service_id: state.service.id, staff_id: state.staffId,
       date_from: fd.get('date_from'), date_to: fd.get('date_to'), days: fd.get('date_from') === fd.get('date_to') ? [new Date(fd.get('date_from') + 'T12:00:00Z').getUTCDay()] : fd.getAll('days').map(Number), parts: fd.getAll('parts'),
       first_name: fd.get('first_name'), last_name: fd.get('last_name'), email: fd.get('email'), phone: fd.get('phone'),
-      channel: fd.get('channel'), notes: fd.get('notes'),
+      channel: fd.get('channel'), notes: fd.get('notes'), vip: state.vip || undefined,
     } });
     const w = r.waitlist;
     $('#wl-done-summary').innerHTML = `<dl><dt>Behandeling</dt><dd>${esc(w.service_name)}</dd><dt>Bij</dt><dd>${esc(w.staff_name || 'Geen voorkeur')}</dd><dt>Wanneer</dt><dd>${esc(w.prefs)}</dd><dt>Bericht via</dt><dd>${{ email: 'e-mail', whatsapp: 'WhatsApp', both: 'e-mail en WhatsApp' }[w.channel]}</dd></dl>`;
@@ -402,6 +449,7 @@ async function submitWaitlist(e) {
     $('#wl-link').textContent = url;
     show(7);
   } catch (err) {
+    if (err.code === 'intake_stop') return showStop(err.message);
     $('#wl-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
   } finally {
     $('#wl-submit').disabled = false;
@@ -507,6 +555,7 @@ async function submit(e) {
         date: state.date,
         time: state.time,
         waitlist_token: state.wlToken,
+        vip: state.vip || undefined,
         ...Object.fromEntries(f),
       },
     });
@@ -526,6 +575,7 @@ async function submit(e) {
       : r.portal_url ? `Demo: normaal staat de link naar <strong>Mijn afspraken</strong> in de bevestigingsmail. <a href="${esc(r.portal_url)}">Naar mijn afspraken</a>` : '';
     show(5);
   } catch (err) {
+    if (err.code === 'intake_stop') return showStop(err.message);
     $('#form-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
     if (err.status === 409) {
       // Slot is weg: terug naar tijden en opnieuw laden

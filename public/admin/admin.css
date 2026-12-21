@@ -779,3 +779,13 @@ body.planning .appt { opacity: .75; }
 .np-item:hover, .np-item:focus { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .np-item .np-meta { font-size: .8rem; color: var(--muted, #8a7f78); }
 .np-item .warn { color: #b26a00; }
+
+/* Klantenstop (klantenstop.js) */
+.switch-row { display: flex; align-items: center; gap: .5rem; margin: .4rem 0 .8rem; font-size: 1rem; }
+.switch-row input { width: 1.2rem; height: 1.2rem; }
+.is-services { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .2rem .8rem; margin: .3rem 0 .8rem 1.6rem; }
+.vip-new { align-items: end; }
+.vip-tbl td { vertical-align: middle; }
+#settings-form [data-pane="klantenstop"] label.radio { display: flex; align-items: flex-start; gap: .45rem; flex-wrap: nowrap; }
+#settings-form [data-pane="klantenstop"] label.radio input { margin-top: .25rem; flex: none; }
+a.btn { text-decoration: none; }

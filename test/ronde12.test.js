@@ -68,3 +68,47 @@ test('onbekende barcode koppelen aan een bestaand product', () => {
   assert.equal(h('POST', `admin/products/${b.id}/barcode`, { barcode: '' }).status, 400);
   assert.equal(h('POST', 'admin/products/9999/barcode', { barcode: '5' }).status, 404);
 });
+
+test('klantenstop: nieuwe klanten niet online, bekende wel, VIP-link eenmalig', () => {
+  const { db, h } = mk();
+  const svc = db.prepare('SELECT id FROM services WHERE parent_id IS NULL AND id NOT IN (SELECT parent_id FROM services WHERE parent_id IS NOT NULL) LIMIT 1').get().id;
+  const other = db.prepare('SELECT id FROM services WHERE parent_id IS NULL AND id NOT IN (SELECT parent_id FROM services WHERE parent_id IS NOT NULL) AND id <> ? LIMIT 1').get(svc).id;
+  const slot = () => {
+    for (let i = 1; i < 30; i++) {
+      const d = new Date(Date.UTC(2026, 11, 21 + i)).toISOString().slice(0, 10);
+      const r = h('GET', `slots?date=${d}&service_id=${svc}`).body;
+      if (r.slots.length) return { date: d, time: r.slots[0].time };
+    }
+  };
+  const book = (who, extra = {}) => h('POST', 'bookings', { first_name: 'X', email: `${who}@example.com`, phone: '0612345678'.replace('5678', String(1000 + who.length)), service_id: svc, ...slot(), ...extra });
+  h('POST', 'admin/customers', { first_name: 'Vast', email: 'vast@example.com', phone: '0611111111' });
+  h('POST', 'admin/customers', { first_name: 'Tel', email: '', phone: '0622222222' });
+  assert.equal(h('GET', 'info').body.intake_stop, null);
+  h('PUT', 'admin/settings', { intake_stop: true, intake_stop_message: 'Even vol!' });
+  assert.equal(h('GET', 'info').body.intake_stop.message, 'Even vol!');
+  const r = book('nieuw');
+  assert.equal(r.status, 403);
+  assert.equal(r.body.code, 'intake_stop');
+  assert.equal(r.body.error, 'Even vol!');
+  // bekend op e-mail, of op telefoonnummer (andere schrijfwijze)
+  assert.equal(book('vast').status, 201);
+  assert.equal(h('POST', 'bookings', { first_name: 'V', email: 'ander@example.com', phone: '+31 6 2222 2222', service_id: svc, ...slot() }).status, 201);
+  // VIP-link: één keer
+  const vip = h('POST', 'admin/vip-links', { note: 'Zus van Sanne', days: 7 }).body;
+  const token = vip.url.split('vip=')[1];
+  assert.equal(h('GET', `vip/${token}`).body.valid, true);
+  assert.equal(book('vipper', { vip: token }).status, 201);
+  assert.equal(h('GET', `vip/${token}`).body.valid, false);
+  assert.equal(book('vipper2', { vip: token }).status, 403);
+  // alleen voor bepaalde behandelingen
+  h('PUT', 'admin/settings', { intake_stop_services: [other] });
+  assert.equal(book('nieuw3').status, 201);
+  // einddatum voorbij: weer open
+  h('PUT', 'admin/settings', { intake_stop_services: [], intake_stop_until: '2026-12-20' });
+  assert.equal(h('GET', 'info').body.intake_stop, null);
+  assert.equal(book('nieuw4').status, 201);
+  // de salon zelf kan altijd een nieuwe klant inboeken
+  h('PUT', 'admin/settings', { intake_stop_until: '' });
+  const s = slot();
+  assert.equal(h('POST', 'admin/appointments', { customer: { first_name: 'Nieuw', email: 'n5@example.com' }, staff_id: 1, service_id: svc, date: s.date, start: s.time, allow_overlap: true }).status, 201);
+});

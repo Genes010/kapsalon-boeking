@@ -14,9 +14,10 @@ import {
 } from './roster.js';
 
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    if (code) this.code = code;
   }
 }
 const bad = (msg) => new HttpError(400, msg);
@@ -185,14 +186,44 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     }
   }
 
+  // ---------- Klantenstop: nieuwe klanten tijdelijk niet online ----------
+  /** De klantenstop als hij nu geldt (met einddatum: tot en met die dag), anders null */
+  function intakeStop(s = getSettings(db)) {
+    if (!s.intake_stop) return null;
+    if (s.intake_stop_until && now().date > s.intake_stop_until) return null;
+    const ids = String(s.intake_stop_services || '').split(',').map(Number).filter(Boolean);
+    return { message: s.intake_stop_message || '', until: s.intake_stop_until || '', service_ids: ids };
+  }
+  /** Geldt de stop voor deze behandeling? (een variant hoort bij zijn hoofdbehandeling) */
+  const stopFor = (stop, svc) => !!stop && (!stop.service_ids.length || stop.service_ids.includes(svc.id) || (svc.parent_id && stop.service_ids.includes(svc.parent_id)));
+  /** Staat dit e-mailadres of telefoonnummer al in het klantenbestand? */
+  function knownCustomer(email, phone) {
+    const mail = String(email || '').toLowerCase();
+    const digits = String(phone || '').replace(/\D/g, '').slice(-9);
+    if (mail && db.prepare("SELECT 1 FROM customers WHERE lower(email) = ?").get(mail)) return true;
+    return digits.length >= 9 && db.prepare("SELECT phone FROM customers WHERE phone <> ''").all().some((c) => String(c.phone).replace(/\D/g, '').slice(-9) === digits);
+  }
+  const vipLink = (token) => (token ? db.prepare('SELECT * FROM vip_links WHERE token = ? AND used_at IS NULL AND expires >= ?').get(String(token), now().date) : null);
+  /** Weigeren als de klantenstop geldt en dit geen bekende klant is (en geen geldige VIP-link). Geeft de VIP-link terug als die gebruikt wordt. */
+  function checkIntakeStop(svc, email, phone, vipToken) {
+    const stop = intakeStop();
+    if (!stopFor(stop, svc) || knownCustomer(email, phone)) return null;
+    const vip = vipLink(vipToken);
+    if (vip) return vip;
+    throw new HttpError(403, stop.message || 'Op dit moment kunnen nieuwe klanten niet online boeken.', 'intake_stop');
+  }
+
   // =====================================================================
   // Publiek
   // =====================================================================
+  on('GET', 'vip/([\\w-]+)', ({ m }) => ({ valid: !!vipLink(m[1]) }));
+
   on('GET', 'info', () => {
     const s = getSettings(db);
     return {
       salon_name: s.salon_name, address: s.address, phone: s.phone, logo: s.logo || '', privacy_url: s.privacy_url || '',
       opening_hours: s.opening_hours, max_days_ahead: s.max_days_ahead, today: now().date, waitlist_enabled: !!s.waitlist_enabled,
+      intake_stop: intakeStop(s),
       deposit: s.deposit_enabled && canPayOnline() ? { who: s.deposit_who, type: s.deposit_type, amount_cents: s.deposit_amount_cents, percent: s.deposit_percent, minutes: s.deposit_minutes, text: s.deposit_text } : null,
       services: publicServices(),
       staff: (() => {
@@ -264,6 +295,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!isValidDate(b.date) || !isTime(b.time)) throw bad('Kies een datum en tijd');
     const svc = svcFromQuery(b.service_id);
     refuseBlocked(email, phone);
+    const vip = checkIntakeStop(svc, email, phone, b.vip);
 
     const result = tx(db, () => {
       // Opnieuw controleren binnen de transactie: is het slot nog vrij?
@@ -289,6 +321,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (fc.created) logEvent({ customer_id: customerId, kind: 'customer_created', text: 'Klant aangemaakt bij het maken van een online afspraak', actor: 'klant', source: 'online' });
       else if (fc.changed) logEvent({ customer_id: customerId, kind: 'customer_updated', text: 'Klantgegevens gewijzigd bij het maken van een online afspraak', actor: 'klant', source: 'online' });
       const st = db.prepare('SELECT name FROM staff WHERE id = ?').get(staffId);
+      if (vip) {
+        if (!db.prepare('UPDATE vip_links SET used_at = ?, appointment_id = ? WHERE id = ? AND used_at IS NULL').run(stamp(), Number(id), vip.id).changes) throw new HttpError(403, 'Deze link is al gebruikt', 'intake_stop');
+        logEvent({ customer_id: customerId, appointment_id: Number(id), kind: 'appt_online', text: `Geboekt met een persoonlijke link (klantenstop)${vip.note ? `: ${vip.note}` : ''}`, actor: 'klant', source: 'online' });
+      }
       logEvent({ customer_id: customerId, appointment_id: Number(id), kind: 'appt_online', text: `Online afspraak gemaakt voor ${dmy(b.date)} om ${b.time} (${svc.name}, bij ${st.name})`, actor: 'klant', source: 'online' });
       // Geboekt via de wachtlijst (link uit het bericht), of dezelfde behandeling: van de wachtlijst af
       const wl = (b.waitlist_token && db.prepare("SELECT id FROM waitlist WHERE token = ? AND status = 'waiting'").get(String(b.waitlist_token)))
@@ -1906,6 +1942,16 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     for (const k of ['noshow_subject', 'reminder_email_subject', 'overview_subject', 'mailing_subject', 'confirm_subject', 'portal_subject', 'moved_subject']) if (k in b) patch[k] = str(b[k], 200);
     if ('confirm_email_enabled' in b) patch.confirm_email_enabled = !!b.confirm_email_enabled;
     if ('receipt_auto_email' in b) patch.receipt_auto_email = !!b.receipt_auto_email;
+    if ('intake_stop' in b) patch.intake_stop = !!b.intake_stop;
+    if ('intake_stop_until' in b) {
+      patch.intake_stop_until = str(b.intake_stop_until, 10);
+      if (patch.intake_stop_until && !isValidDate(patch.intake_stop_until)) throw bad('Ongeldige einddatum voor de klantenstop');
+    }
+    if ('intake_stop_services' in b) {
+      const ids = (Array.isArray(b.intake_stop_services) ? b.intake_stop_services : String(b.intake_stop_services || '').split(',')).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+      patch.intake_stop_services = [...new Set(ids)].join(',');
+    }
+    if ('intake_stop_message' in b) patch.intake_stop_message = String(b.intake_stop_message ?? '').replace(/\r\n/g, '\n').trim().slice(0, 1000);
     if ('cancel_hours' in b) {
       const n = Number(b.cancel_hours);
       if (!Number.isInteger(n) || n < 0 || n > 336) throw bad('Annuleren: 0 tot 336 uur (2 weken) van tevoren');
@@ -2479,6 +2525,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const v = readWaitlist(b);
     if (v.channel !== 'email' && !intlPhone(phone)) throw bad('Vul een mobiel nummer in voor WhatsApp');
     refuseBlocked(email, phone);
+    { const ws = service(v.service_id); if (ws) checkIntakeStop(ws, email, phone, b.vip); }
     const w = tx(db, () => {
       const customerId = findOrCreateCustomer({ first_name, last_name, email, phone });
       const fc = findOrCreateCustomer.last;
@@ -3338,6 +3385,25 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     });
   });
 
+  // ---------- Klantenstop: persoonlijke links (eenmalig) ----------
+  const vipUrl = (token) => `${siteBase()}?vip=${token}`;
+  const presentVip = (v) => ({ id: v.id, note: v.note, created_at: v.created_at, created_by: v.created_by, expires: v.expires, used_at: v.used_at, url: vipUrl(v.token),
+    appointment: v.appointment_id ? getAppt(v.appointment_id) : null });
+  admin('GET', 'vip-links', () => db.prepare('SELECT * FROM vip_links WHERE used_at IS NULL AND expires >= ? OR used_at >= ? ORDER BY id DESC LIMIT 50')
+    .all(now().date, `${addDays(now().date, -30)}`).map(presentVip));
+  admin('POST', 'vip-links', ({ b, actor }) => {
+    const days = Number(b.days ?? 14);
+    if (!Number.isInteger(days) || days < 1 || days > 90) throw bad('Geldig: 1 tot 90 dagen');
+    const token = randomToken();
+    const id = db.prepare('INSERT INTO vip_links (token, note, created_at, created_by, expires) VALUES (?, ?, ?, ?, ?)')
+      .run(token, str(b.note, 120), stamp(), actor || '', addDays(now().date, days)).lastInsertRowid;
+    return created(presentVip(db.prepare('SELECT * FROM vip_links WHERE id = ?').get(id)));
+  });
+  admin('DELETE', 'vip-links/(\\d+)', ({ m }) => {
+    db.prepare('DELETE FROM vip_links WHERE id = ? AND used_at IS NULL').run(Number(m[1]));
+    return { ok: true };
+  });
+
   // ---------- Volgende afspraak plannen (vanuit de kassa) ----------
   /** Vaste tussenperiode en voorkeursdag/-tijd van een klant, uit de vorige afspraken */
   admin('GET', 'plan-info', ({ q }) => {
@@ -3982,7 +4048,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         }
         return res;
       } catch (e) {
-        if (e instanceof HttpError) return { status: e.status, body: { error: e.message } };
+        if (e instanceof HttpError) return { status: e.status, body: { error: e.message, ...(e.code ? { code: e.code } : {}) } };
         throw e;
       }
     }

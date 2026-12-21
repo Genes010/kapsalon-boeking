@@ -2008,3 +2008,51 @@ Barcode gekoppeld aan {0}	Barcode linked to {0}
 Vul het product in, dan staat het meteen in de kassa en bij Producten.	Fill in the product and it is added to the till and to Products right away.
 Deze barcode hoort al bij {0}	This barcode already belongs to {0}
 Geen barcode	No barcode
+Even geen nieuwe klanten	Not taking new clients right now
+Ik ben toch al klant	I am already a client
+Stuur een WhatsApp	Send a WhatsApp
+Bel de salon ({0})	Call the salon ({0})
+Op dit moment kunnen nieuwe klanten niet online boeken.	New clients cannot book online at the moment.
+nu niet voor nieuwe klanten	not for new clients right now
+Je boekt met een persoonlijke uitnodiging van de salon. Welkom!	You are booking with a personal invitation from the salon. Welcome!
+Deze persoonlijke link is verlopen of al gebruikt. Neem contact op met de salon voor een nieuwe.	This personal link has expired or has already been used. Contact the salon for a new one.
+Deze link is al gebruikt	This link has already been used
+Klantenstop	New client stop
+Klantenstop voor nieuwe klanten	Stop taking new clients
+Staat hij aan, dan kunnen alleen bestaande klanten online boeken (en zich op de wachtlijst zetten). Het systeem controleert op e-mailadres en telefoonnummer of iemand echt al in je klantenbestand staat. Zelf kun je in de agenda altijd een nieuwe klant inboeken.	When it is on, only existing clients can book online (and join the waiting list). The system checks by email address and phone number whether someone really is in your client list. You can always book a new client yourself in the calendar.
+Klantenstop aan	New client stop on
+Automatisch weer open na (optioneel)	Reopen automatically after (optional)
+Melding voor nieuwe klanten	Message for new clients
+Onder de melding staat een knop om de salon te WhatsAppen (bij een mobiel nummer bij	Below the message there is a button to WhatsApp the salon (with a mobile number under
+), anders om te bellen.	), otherwise to call.
+Voor welke behandelingen?	For which treatments?
+Alle behandelingen	All treatments
+Alleen de aangevinkte behandelingen (bv. grote kleurbehandelingen); de rest kunnen nieuwe klanten gewoon boeken	Only the ticked treatments (e.g. large colour treatments); new clients can still book the rest
+Persoonlijke link (uitzondering)	Personal link (exception)
+Voor bekenden of aanbevelingen: maak een link die één keer werkt. Wie die link opent, kan als nieuwe klant online boeken, ook als de klantenstop aan staat. Stuur hem via WhatsApp of mail.	For acquaintances or referrals: create a link that works once. Whoever opens it can book online as a new client, even while the stop is on. Send it by WhatsApp or email.
+Voor wie (alleen voor jezelf)	For whom (only for you)
+bv. zus van Sanne	e.g. Sanne's sister
+Geldig (dagen)	Valid (days)
+Link maken	Create link
+Geldig t/m	Valid until
+gebruikt	used
+Intrekken	Revoke
+Nog geen persoonlijke links.	No personal links yet.
+Deze link intrekken? Hij werkt dan niet meer.	Revoke this link? It will no longer work.
+Link gemaakt en gekopieerd	Link created and copied
+Kopieer de link:	Copy the link:
+Nu: <strong>uit</strong>. Nieuwe klanten kunnen online boeken.	Now: <strong>off</strong>. New clients can book online.
+Klantenstop: vink minstens één behandeling aan, of kies Alle behandelingen	New client stop: tick at least one treatment, or choose All treatments
+Ongeldige einddatum voor de klantenstop	Invalid end date for the new client stop
+Geldig: 1 tot 90 dagen	Valid: 1 to 90 days
+Inloggen via de centrale inlogpagina is verlopen. Log hier opnieuw in.	Signing in through the central login page has expired. Please sign in here again.
+Agenda, kassa en klanten van je salon	Calendar, till and clients of your salon
+Verder waar je was	Continue where you left off
+Met een ander account inloggen	Sign in with another account
+Kies je salon	Choose your salon
+Je hebt een account bij meer dan één salon.	You have an account at more than one salon.
+Vul je e-mailadres in. Je krijgt een mail met een link om een nieuw wachtwoord te kiezen (de link werkt 2 uur).	Enter your email address. You will receive an email with a link to choose a new password (the link works for 2 hours).
+Als dit e-mailadres bij ons bekend is, krijg je zo een mail. Kijk ook even bij ongewenste mail.	If we know this email address, you will receive an email shortly. Please also check your spam folder.
+Nog geen account voor je salon?	No account for your salon yet?
+Neem contact op	Get in touch
+Platformbeheer	Platform admin

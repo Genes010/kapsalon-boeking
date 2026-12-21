@@ -12,6 +12,7 @@ function showSettingsTab(tab = SET.tab) {
   if (tab === 'accounts') renderAccounts();
   if (tab === 'privacy') renderPrivacy();
   if (tab === 'agenda') renderEmbedCodes();
+  if (tab === 'klantenstop') renderIntakeStop();
   if (tab === 'beheer') renderBackups();
   if (tab === 'betalen') renderMollieKey();
   if (tab === 'export') initExport();
@@ -24,6 +25,7 @@ function fillSettingsExtra(s) {
   $$('#set-tabs [data-set]').forEach((b) => (b.onclick = () => showSettingsTab(b.dataset.set)));
   SET.logo = undefined;
   drawLogo(s.logo);
+  fillIntakeStop(s);
   f.deposit_enabled.checked = !!s.deposit_enabled;
   f.deposit_who.value = s.deposit_who || 'new';
   f.deposit_type.value = s.deposit_type || 'fixed';
@@ -68,6 +70,7 @@ function gatherSettingsExtra(f) {
     payment_request_subject: f.payment_request_subject.value, payment_request_template: f.payment_request_template.value,
     iban: f.iban.value, iban_name: f.iban_name.value, invoice_due_days: Number(f.invoice_due_days.value), invoice_footer: f.invoice_footer.value,
     invoice_subject: f.invoice_subject.value, invoice_template: f.invoice_template.value,
+    ...gatherIntakeStop(f),
   };
 }
 

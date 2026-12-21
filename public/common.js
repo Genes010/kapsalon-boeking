@@ -219,6 +219,7 @@ async function api(path, opts = {}) {
   if (!res.ok) {
     const err = new Error(tr(data.error || `Fout ${res.status}`));
     err.status = res.status;
+    if (data.code) err.code = data.code;
     throw err;
   }
   return data;

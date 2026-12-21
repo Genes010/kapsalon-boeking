@@ -7,7 +7,12 @@ async function start() {
   const invite = new URLSearchParams(location.search).get('invite');
   if (invite) return showInvite(invite);
   const me = await api('/api/admin/me');
-  if (!me.logged_in) return showLogin(me.mode);
+  if (!me.logged_in) {
+    showLogin(me.mode);
+    if (new URLSearchParams(location.search).get('sso')) $('#login-msg').innerHTML = '<div class="msg err">Inloggen via de centrale inlogpagina is verlopen. Log hier opnieuw in.</div>';
+    return;
+  }
+  if (location.search.includes('sso=')) history.replaceState(null, '', location.pathname);
   await loadBoot();
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
