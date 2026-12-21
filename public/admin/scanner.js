@@ -31,6 +31,7 @@ async function openScanner() {
         <button type="button" data-mode="here">Op deze bon</button>
         <button type="button" data-mode="remote">Naar de kassa</button>
       </div>
+      <button type="button" class="scan-mirror" title="Beeld spiegelen">⇋ Spiegelen</button>
       <button type="button" class="scan-x" aria-label="Sluiten">×</button>
     </div>
     <div class="scan-bottom">
@@ -49,6 +50,11 @@ async function openScanner() {
   $$('[data-mode]', el).forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
   setMode(scanMode());
   $('.scan-x', el).onclick = closeScanner;
+  $('.scan-mirror', el).onclick = () => {
+    const on = !el.classList.contains('mirror');
+    el.classList.toggle('mirror', on);
+    try { localStorage.setItem('scan-mirror', on ? '1' : '0'); } catch { /* */ }
+  };
   const manual = () => { const v = $('#scan-code').value.trim(); if (v) { $('#scan-code').value = ''; onBarcode(v, true); } };
   $('#scan-code-go').onclick = manual;
   $('#scan-code').onkeydown = (e) => { if (e.key === 'Enter') manual(); };
@@ -65,6 +71,12 @@ async function openScanner() {
     return;
   }
   if (!document.getElementById('scan-over')) return closeScanner(); // al gesloten
+  // Webcam van een laptop (naar je toe): beeld spiegelen, dan beweegt het product mee zoals in een spiegel.
+  // De achtercamera van een telefoon niet. Met de knop Spiegelen zet je het zelf om (wordt onthouden).
+  let mirror;
+  try { mirror = localStorage.getItem('scan-mirror'); } catch { /* */ }
+  const facing = SCAN.stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+  $('#scan-over').classList.toggle('mirror', mirror ? mirror === '1' : facing !== 'environment');
   video.srcObject = SCAN.stream;
   await video.play().catch(() => {});
   await startDetecting(video);
@@ -178,6 +190,9 @@ async function onBarcode(code, typed = false) {
     } else {
       addLine(lineFrom('product', p, defaultStaffForLine()));
       scanLog(`${p.name} op de bon`, p);
+      // Gelukt: scanner dicht, terug naar de bon (bij "Naar de kassa" blijft hij open om door te scannen)
+      setTimeout(closeScanner, 450);
+      toast(`✓ ${p.name} op de bon`);
     }
   } catch (e) {
     scanLog(`Fout: ${e.message}`);

@@ -765,3 +765,9 @@ body.moving .cal-col .appt { opacity: .55; }
 .cal-col .plan-slot.best { border-style: solid; background: color-mix(in srgb, #2e9e57 26%, transparent); box-shadow: 0 0 0 2px rgba(46,158,87,.25); }
 [data-theme="dark"] .cal-col .plan-slot { color: #c4ecd0; }
 body.planning .appt { opacity: .75; }
+
+.scan-over.mirror video { transform: scaleX(-1); }
+.scan-mirror { margin-left: auto; border: 0; border-radius: 999px; padding: .5rem .8rem; background: rgba(255,255,255,.15); color: #fff; cursor: pointer; font-size: .9rem; }
+.scan-over.mirror .scan-mirror { background: #fff; color: #111; }
+.scan-over .scan-seg { background: rgba(0,0,0,.45); border-color: rgba(255,255,255,.3); }
+.scan-over .scan-seg button:not(.on) { background: transparent; color: #fff; }

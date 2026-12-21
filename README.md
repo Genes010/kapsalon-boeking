@@ -211,7 +211,8 @@ Het kader groeit mee met de inhoud, dus geen tweede schuifbalk. De balk met de s
 
 In *Kassa → Afrekenen* staat naast het zoekveld de knop **📷 Scan product**. Die opent de achtercamera; houd de barcode (EAN) in het kader en het product komt op de bon (piepje en trilling). Herkennen gebeurt in de browser zelf: Chrome op Android heeft daar een ingebouwde functie voor, op de iPhone en elders wordt `zxing` gebruikt (meegeleverd, geen internet nodig). Lukt de camera niet, typ dan de cijfers onder de barcode in het veld onderaan.
 
-- **Op deze bon**: je scant en rekent af op hetzelfde apparaat.
+- **Op deze bon**: je scant en rekent af op hetzelfde apparaat, bv. met de webcam van de laptop. Na een goede scan gaat het scanscherm vanzelf dicht en sta je weer bij de bon.
+- **Spiegelen**: het beeld van een webcam (naar je toe) wordt gespiegeld, zodat het product meebeweegt zoals in een spiegel en makkelijk in het kader komt. De achtercamera van een telefoon niet. Met de knop *⇋ Spiegelen* zet je het zelf om; dat wordt onthouden.
 - **Naar de kassa**: je scant met je telefoon, en het product komt op de bon die openstaat op de kassa (bv. de Surface). De kassa kijkt elke paar seconden of er iets gescand is en meldt "📱 Gescand: …". Beide apparaten moeten ingelogd zijn op hetzelfde salonadres. (Dit werkt via de server; in de demo op GitHub Pages heeft elk apparaat zijn eigen gegevens, dus daar kan het niet tussen twee apparaten.)
 - **Onbekende barcode**: je krijgt meteen een formulier voor een nieuw product (naam, verkoopprijs, inkoopprijs, voorraad, categorie). Opslaan zet het bij *Producten* en op de bon.
 - **Voorraad**: gaat er bij het afrekenen af, zoals altijd (niet al bij het scannen, zodat een product dat van de bon gaat de voorraad niet verstoort).
