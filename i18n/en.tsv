@@ -2159,3 +2159,10 @@ De reeks slaat deze dag over; op de nieuwe dag komen dezelfde tijden, eenmalig.	
 ⚠ Geen kassa gevonden. Open op de laptop (op hetzelfde adres) Kassa → Afrekenen en laat dat scherm openstaan.	⚠ No till found. On the laptop (same address) open Till → Check out and leave that screen open.
 Er staat een kassa open op: {0}. Kies Naar de kassa om daar te scannen.	A till is open on: {0}. Choose To the till to scan to it.
 {0} → klaar voor de kassa (er staat nog geen kassa open)	{0} → ready for the till (no till is open yet)
+Open bonnen	Open receipts
++ Nieuwe bon	+ New receipt
+Deze bon is net op een ander apparaat gewijzigd	This receipt was just changed on another device
+Deze bon is net op een ander apparaat gewijzigd; je ziet nu die versie	This receipt was just changed on another device; you now see that version
+Deze bon is op een ander apparaat afgerekend of verwijderd	This receipt was paid or removed on another device
+Bon is te groot	Receipt is too large
+Open bon	Open receipt

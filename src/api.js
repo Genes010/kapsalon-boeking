@@ -3379,6 +3379,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         }
       }
       for (const op of onlinePays) db.prepare('UPDATE online_payments SET used_sale_id = ? WHERE id = ?').run(saleId, op.id);
+      // De open bon is afgerekend: weg uit de open bonnen (ook op de andere apparaten)
+      if (int(b.open_ticket_id)) db.prepare('DELETE FROM open_tickets WHERE id = ?').run(int(b.open_ticket_id));
       return saleId;
     });
     return created(getSale(id));
@@ -3424,6 +3426,39 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       .run(stamp(), p.id, qty, str(b.device, 40), str(actor, 60)).lastInsertRowid);
     return created({ id, product: p, qty, tills: activeTills(str(b.device, 40)).length });
   });
+  // ---------- Open bonnen: een bon die nog niet is afgerekend, gedeeld tussen apparaten ----------
+  const presentOpen = (r) => ({ id: r.id, version: r.version, updated_at: r.updated_at, updated_by: r.updated_by, device: r.device, data: JSON.parse(r.data) });
+  const openData = (d) => {
+    if (!d || typeof d !== 'object' || !Array.isArray(d.lines)) throw bad('Ongeldige bon');
+    const json = JSON.stringify(d);
+    if (json.length > 200000) throw bad('Bon is te groot');
+    return json;
+  };
+  admin('GET', 'pos/open', () => {
+    db.prepare('DELETE FROM open_tickets WHERE updated_at < ?').run(addDays(now().date, -14));
+    return db.prepare('SELECT * FROM open_tickets ORDER BY id').all().map(presentOpen);
+  });
+  admin('POST', 'pos/open', ({ b, actor }) => {
+    const id = Number(db.prepare('INSERT INTO open_tickets (data, version, updated_at, updated_by, device) VALUES (?, 1, ?, ?, ?)')
+      .run(openData(b.data), stamp(), str(actor, 60), str(b.device, 40)).lastInsertRowid);
+    return created(presentOpen(db.prepare('SELECT * FROM open_tickets WHERE id = ?').get(id)));
+  });
+  /** Bijwerken; was de bon intussen op een ander apparaat gewijzigd, dan 409 (code stale): haal hem dan opnieuw op */
+  admin('PUT', 'pos/open/(\\d+)', ({ b, m, actor }) => {
+    const cur = db.prepare('SELECT * FROM open_tickets WHERE id = ?').get(Number(m[1]));
+    if (!cur) throw notFound('Open bon');
+    if (int(b.version) !== cur.version) {
+      throw new HttpError(409, 'Deze bon is net op een ander apparaat gewijzigd', 'stale');
+    }
+    db.prepare('UPDATE open_tickets SET data = ?, version = version + 1, updated_at = ?, updated_by = ?, device = ? WHERE id = ?')
+      .run(openData(b.data), stamp(), str(actor, 60), str(b.device, 40), cur.id);
+    return presentOpen(db.prepare('SELECT * FROM open_tickets WHERE id = ?').get(cur.id));
+  });
+  admin('DELETE', 'pos/open/(\\d+)', ({ m }) => {
+    db.prepare('DELETE FROM open_tickets WHERE id = ?').run(Number(m[1]));
+    return { ok: true };
+  });
+
   /** Kassa's die nu openstaan (ze halen elke paar seconden scans op); alleen in het geheugen */
   const tills = new Map();
   const activeTills = (except) => {

@@ -387,6 +387,15 @@ CREATE TABLE IF NOT EXISTS vip_links (
   appointment_id INTEGER
 );
 -- Gescand met de telefoon, voor de kassa op een ander apparaat (bv. de Surface): die haalt ze op
+-- Open bonnen: nog niet afgerekend, zichtbaar op alle apparaten van de salon (data = de bon als JSON)
+CREATE TABLE IF NOT EXISTS open_tickets (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  data        TEXT NOT NULL,
+  version     INTEGER NOT NULL DEFAULT 1,
+  updated_at  TEXT NOT NULL,
+  updated_by  TEXT NOT NULL DEFAULT '',
+  device      TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS pos_scans (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   at          TEXT NOT NULL,

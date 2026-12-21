@@ -114,6 +114,10 @@ label.inline input { width: auto; }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 
 .pos-ticket { overflow: auto; }
+.pos-open { margin: -.2rem 0 .7rem; padding-bottom: .6rem; border-bottom: 1px dashed var(--line); }
+.pos-open .meta-line { margin: 0 0 .3rem; }
+.pos-open .chips { gap: .35rem; }
+.pos-open .pos-open-new { border-style: dashed; }
 .tk-cust { margin-bottom: .5rem; }
 .tk-appt { font-size: .85rem; background: var(--accent-soft); border-radius: 8px; padding: .45rem .6rem; margin-bottom: .5rem; }
 .tk-lines { border-top: 1px solid var(--line); }

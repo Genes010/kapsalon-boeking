@@ -49,6 +49,10 @@ function showKassaSub(sub) {
 function checkoutAppointment(a) {
   closeModal();
   const svc = S.boot.services.find((s) => s.id === a.service_id);
+  obSave(K.ticket); // de bon die openstond blijft bewaard bij de open bonnen
+  // Staat deze afspraak al op een open bon (bv. op een ander apparaat begonnen)? Dan die bon
+  const open = obWithAppt(a.id);
+  if (open) { obAdopt(open); K.sub = 'verkoop'; switchTab('kassa'); return; }
   K.ticket = newTicket();
   if (a.customer_id) K.ticket.customer = { id: a.customer_id, name: a.customer_name, email: a.email, phone: a.phone };
   addApptToTicket(a, svc);
@@ -115,8 +119,7 @@ function parseDiscount(raw, gross) {
 }
 
 // ---------- Afrekenen ----------
-function ticketTotals() {
-  const t = K.ticket;
+function ticketTotals(t = K.ticket) {
   let base = 0, sub = 0;
   for (const l of t.lines) {
     const net = Math.max(0, l.qty * l.unit_price_cents - (l.discount_cents || 0));
@@ -336,8 +339,9 @@ function renderTicket() {
     // Snelknop: de klant geeft dit bedrag contant
     $$('[data-cash]', row).forEach((b) => (b.onclick = () => { p.amount_cents = Number(b.dataset.cash); renderTicket(); }));
   });
-  $('#tk-clear').onclick = () => { if (!t.lines.length || confirm('Bon leegmaken?')) { K.ticket = newTicket(); renderTicket(); } };
+  $('#tk-clear').onclick = () => { if (!t.lines.length || confirm('Bon leegmaken?')) { obDiscard(t); K.ticket = newTicket(); renderTicket(); } };
   $('#tk-pay').onclick = () => submitSale(false);
+  renderOpenBar();
 }
 
 function renderTicketCustomer() {
@@ -391,11 +395,13 @@ async function submitSale(allowNegative) {
     tip_staff_id: tot.tip ? t.tip_staff_id : null,
     payments: t.payments.map(({ method, amount_cents, code, payment_id }) => ({ method, amount_cents, code, payment_id })),
     allow_negative_stock: allowNegative,
+    open_ticket_id: t.oid || null,
   };
   $('#tk-pay').disabled = true;
   try {
     const sale = await api('/api/admin/sales', { method: 'POST', body });
     K.lastPlan = planSourceFromTicket(t); // voor de knoppen "Volgende afspraak" na het afrekenen
+    OB.list = OB.list.filter((x) => x.id !== t.oid);
     K.ticket = newTicket();
     await loadBoot(); // voorraad bijwerken
     renderPOS();

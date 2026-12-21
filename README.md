@@ -227,6 +227,16 @@ Bij *Instellingen → Klantenstop* zet je met één vinkje een stop op nieuwe kl
 - **Alleen voor bepaalde behandelingen**: kies *Alleen de aangevinkte behandelingen*, bv. de grote kleurbehandelingen. Nieuwe klanten zien die dan als *nu niet voor nieuwe klanten*; knippen kunnen ze gewoon boeken.
 - **Uitzondering**: zelf kun je in de agenda altijd een nieuwe klant inboeken. Of maak bij *Persoonlijke link* een link die één keer werkt (standaard 14 dagen geldig) en stuur die via WhatsApp: wie hem opent, kan als nieuwe klant boeken. In de lijst zie je of en door wie hij gebruikt is, en je kunt hem intrekken.
 
+### Open bonnen op alle apparaten
+
+Een bon die nog niet is afgerekend wordt binnen een paar tellen op de server bewaard. Zo zie je hem op elk apparaat van de salon (laptop, telefoon, tablet), ook na verversen:
+
+- Bovenaan de bon staat de rij **Open bonnen**: elke bon met de naam van de klant (of het eerste product) en het bedrag. Tik op een bon om ermee verder te gaan; met **+ Nieuwe bon** begin je een volgende, de huidige blijft bewaard. Handig met meerdere klanten tegelijk in de stoel.
+- Wijzig je een bon op het ene apparaat, dan ziet het andere apparaat dat binnen een paar seconden (niet terwijl je daar iets aan het typen bent). Wijzigen twee apparaten tegelijk dezelfde bon, dan krijgt de tweede de melding *Deze bon is net op een ander apparaat gewijzigd* en de nieuwste versie.
+- **Afrekenen** op het ene apparaat haalt de bon weg bij alle apparaten. *Leegmaken* verwijdert hem ook.
+- Afrekenen vanuit de agenda: staat die afspraak al op een open bon, dan ga je naar die bon.
+- Open bonnen die 14 dagen niet gewijzigd zijn, worden opgeruimd.
+
 ### Telefoon als barcodescanner
 
 In *Kassa → Afrekenen* staat naast het zoekveld de knop **📷 Scan product**. Die opent de achtercamera; houd de barcode (EAN) in het kader en het product komt op de bon (piepje en trilling). Herkennen gebeurt in de browser zelf: Chrome op Android heeft daar een ingebouwde functie voor, op de iPhone en elders wordt `zxing` gebruikt (meegeleverd, geen internet nodig). Lukt de camera niet, typ dan de cijfers onder de barcode in het veld onderaan.

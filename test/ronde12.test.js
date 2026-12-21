@@ -117,3 +117,33 @@ test('klantenstop: nieuwe klanten niet online, bekende wel, VIP-link eenmalig', 
   const s = slot();
   assert.equal(h('POST', 'admin/appointments', { customer: { first_name: 'Nieuw', email: 'n5@example.com' }, staff_id: 1, service_id: svc, date: s.date, start: s.time, allow_overlap: true }).status, 201);
 });
+
+test('open bonnen: gedeeld tussen apparaten, versie, en weg na afrekenen', () => {
+  const { h } = mk();
+  const bon = { customer: null, appts: [], lines: [{ kind: 'product', ref_id: 1, description: 'Shampoo', qty: 1, unit_price_cents: 1895, discount_cents: 0, vat_rate: 21, staff_id: null, appointment_id: null }], discount: { type: 'eur', value: 0 }, tip: 0, payments: [] };
+  const r = h('POST', 'admin/pos/open', { data: bon, device: 'laptop' });
+  assert.equal(r.status, 201);
+  const id = r.body.id;
+  assert.equal(r.body.version, 1);
+  // telefoon ziet hem en past hem aan
+  const list = h('GET', 'admin/pos/open').body;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].data.lines[0].description, 'Shampoo');
+  const u = h('PUT', `admin/pos/open/${id}`, { data: { ...bon, tip: 200 }, version: 1, device: 'tel' });
+  assert.equal(u.status, 200);
+  assert.equal(u.body.version, 2);
+  assert.equal(u.body.updated_by, 'Mo');
+  // laptop werkt nog met versie 1: geweigerd
+  const old = h('PUT', `admin/pos/open/${id}`, { data: bon, version: 1, device: 'laptop' });
+  assert.equal(old.status, 409);
+  assert.equal(old.body.code, 'stale');
+  assert.equal(h('POST', 'admin/pos/open', { data: { lines: 'x' } }).status, 400);
+  // afrekenen met open_ticket_id haalt hem weg
+  const sale = h('POST', 'admin/sales', { lines: bon.lines, payments: [{ method: 'pin', amount_cents: 1895 }], open_ticket_id: id, allow_negative_stock: true });
+  assert.equal(sale.status, 201, sale.body.error);
+  assert.deepEqual(h('GET', 'admin/pos/open').body, []);
+  // verwijderen
+  const r2 = h('POST', 'admin/pos/open', { data: bon });
+  assert.equal(h('DELETE', `admin/pos/open/${r2.body.id}`).status, 200);
+  assert.deepEqual(h('GET', 'admin/pos/open').body, []);
+});
