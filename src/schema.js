@@ -420,6 +420,9 @@ export function migrate(db) {
   addColumn(db, 'services', 'parent_id', 'INTEGER REFERENCES services(id)');
   addColumn(db, 'services', 'variant_name', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'services', 'color', "TEXT NOT NULL DEFAULT ''"); // kleur in de agenda ('' = kleur van de medewerker)
+  // Engelse naam en omschrijving (voor de Engelse versie van de site); bij een variatie: de naam van de variatie
+  addColumn(db, 'services', 'name_en', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'services', 'description_en', "TEXT NOT NULL DEFAULT ''");
   // Zwarte lijst: geen online afspraken of wachtlijst meer
   addColumn(db, 'customers', 'blocked', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'customers', 'blocked_reason', "TEXT NOT NULL DEFAULT ''");
@@ -465,6 +468,11 @@ function seedIfEmpty(db) {
       'INSERT INTO services (name, category, duration_min, price_cents, description, sort) VALUES (?, ?, ?, ?, ?, ?)'
     );
     for (const r of SEED_SERVICES) ins.run(...r);
+    // Engelse namen voor de voorbeeldbehandelingen
+    const enNames = { 'Knippen dames': ['Women\'s haircut', 'Wash, cut and blow-dry'], 'Knippen + kleuren': ['Cut + colour', 'Regrowth or full colour, including haircut'],
+      Highlights: ['Highlights', 'Foils or balayage'], 'Wassen en föhnen': ['Wash and blow-dry', ''], 'Knippen heren': ['Men\'s haircut', 'Wash, cut and style'],
+      Tondeuse: ['Clipper cut', 'All one length'], 'Baard trimmen': ['Beard trim', ''], 'Knippen kinderen (t/m 11 jaar)': ['Children\'s haircut (up to 11)', ''] };
+    for (const [nl, [en, d]] of Object.entries(enNames)) db.prepare('UPDATE services SET name_en = ?, description_en = ? WHERE name = ?').run(en, d, nl);
     // Voorbeeld inwerktijd bij de kleurbehandelingen: in de tussentijd kan een andere klant
     db.prepare("UPDATE services SET apply_min = 30, process_min = 45 WHERE name = 'Knippen + kleuren'").run();
     db.prepare("UPDATE services SET apply_min = 45, process_min = 45 WHERE name = 'Highlights'").run();
@@ -479,6 +487,8 @@ function seedIfEmpty(db) {
       VALUES (?, 'Dames', ?, ?, '', ?, ?, ?, ?, ?)`);
     [['Kort haar', 120, 7800, 30, 45], ['Lang of dik haar', 135, 8900, 35, 45], ['Zonder föhnen', 105, 7200, 30, 45]]
       .forEach(([v, d, p, a, pr], i) => insV.run(`Uitgroei kleuren · ${v}`, d, p, i, g, v, a, pr));
+    db.prepare("UPDATE services SET name_en = 'Regrowth colour', description_en = 'Colour the regrowth, wash and style' WHERE id = ?").run(g);
+    for (const [nl, en] of [['Kort haar', 'Short hair'], ['Lang of dik haar', 'Long or thick hair'], ['Zonder föhnen', 'Without blow-dry']]) db.prepare('UPDATE services SET name_en = ? WHERE parent_id = ? AND variant_name = ?').run(en, g, nl);
   }
   if (db.prepare('SELECT COUNT(*) AS n FROM products').get().n === 0) {
     const ins = db.prepare(

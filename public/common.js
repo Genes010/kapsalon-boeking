@@ -1,14 +1,29 @@
 // Gedeelde helpers voor klant- en salonpagina's
-const DAYS = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
-const DAYS_SHORT = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
-const MONTHS = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+// Taal van de site: 'nl' of 'en' (knop NL/EN bovenaan, onthouden in deze browser).
+// Zonder keuze: Nederlands als de browser Nederlands kent, anders Engels.
+const LANG = (() => {
+  let l = null;
+  try { l = localStorage.getItem('lang'); } catch { /* privé-modus */ }
+  if (l === 'nl' || l === 'en') return l;
+  const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'nl'];
+  return langs.some((x) => /^nl/i.test(x)) ? 'nl' : 'en';
+})();
+document.documentElement.lang = LANG;
+const EN = LANG === 'en';
+const DAYS = EN ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] : ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+const DAYS_SHORT = EN ? ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] : ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
+const MONTHS = EN ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+  : ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+const MONTHS_SHORT = MONTHS.map((m) => (EN ? m.slice(0, 3) : m === 'maart' ? 'mrt' : m.slice(0, 3)));
+/** Maandag eerst, voor kalenders */
+const DOW_MON = [1, 2, 3, 4, 5, 6, 0].map((d) => DAYS_SHORT[d]);
 
 const euro = (cents) =>
   new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format((cents || 0) / 100);
 
 const duration = (min) => {
   const h = Math.floor(min / 60), m = min % 60;
-  return h ? `${h} uur${m ? ` ${m} min` : ''}` : `${m} min`;
+  return h ? `${h} ${EN ? 'h' : 'uur'}${m ? ` ${m} min` : ''}` : `${m} min`;
 };
 
 const parseDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -26,6 +41,170 @@ const initials = (name) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 
 // Basisadres van de app (map waar common.js staat), zodat de site ook in een submap werkt
 const APP_BASE = new URL('.', document.currentScript.src).href;
 
+// ---------- Vertalen naar het Engels ----------
+// De pagina's zijn in het Nederlands geschreven. In het Engels vertaalt deze laag alle teksten op de
+// pagina (ook wat later wordt toegevoegd), vragen (confirm/alert/prompt) en meldingen van de server,
+// met de tabel in i18n-en.js. Zinnen met namen, getallen of datums gaan via patronen: "Bon {0}" → "Receipt {0}".
+const I18N = { exact: new Map(), pre: new Map(), post: new Map(), loose: [], cache: new Map() };
+const i18nNorm = (s) => s.replace(/\s+/g, ' ').trim();
+function i18nLoad(dict) {
+  const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const [nl, en] of Object.entries(dict)) {
+    if (en == null) continue;
+    const k = i18nNorm(nl);
+    if (!/\{\d+\}/.test(k)) { I18N.exact.set(k, en); continue; }
+    // Plaatshouders mogen leeg zijn; een spatie vóór een plaatshouder aan het eind (of erna aan het begin) is dan ook weg
+    let src = k.split(/(\{\d+\})/).map((p) => (/^\{\d+\}$/.test(p) ? '(.*?)' : escRe(p))).join('');
+    src = src.replace(/ \(\.\*\?\)$/, '(?: (.*?))?').replace(/^\(\.\*\?\) /, '(?:(.*?) )?');
+    const re = new RegExp('^' + src + '$', 's');
+    const lit = k.replace(/\{\d+\}/g, '').trim();
+    // weak: weinig vaste tekst (bv. "{0} om {1}"); dan mogen de stukken geen losse Nederlandse zinsdelen zijn
+    const entry = { re, en, len: lit.length, weak: lit.split(/\s+/).filter((w) => /[a-zà-ÿ]{2}/i.test(w)).length < 2 };
+    const head = k.match(/^[^{\s]+(?= )/), tail = k.match(/(?<= )[^}\s]+$/);
+    if (head && !k.startsWith('{')) (I18N.pre.get(head[0]) || I18N.pre.set(head[0], []).get(head[0])).push(entry);
+    else if (tail) (I18N.post.get(tail[0]) || I18N.post.set(tail[0], []).get(tail[0])).push(entry);
+    else I18N.loose.push(entry);
+  }
+  // Specifiekste patronen (meeste vaste tekst) eerst
+  const bySize = (a, b) => b.len - a.len;
+  for (const m of [I18N.pre, I18N.post]) for (const list of m.values()) list.sort(bySize);
+  I18N.loose.sort(bySize);
+}
+const I18N_STOP = /(^|\s)(de|het|een|en|te|om|op|bij|je|jouw|zelf|voor|met|naar|niet|of|is|van|dan|als|wordt|kan|kun|zijn|heeft|door|aan|uit|nog|ook|er|die|dat|wat|wie|hoe)(\s|$)/i;
+function i18nCore(c, depth = 0) {
+  if (I18N.cache.has(c)) return I18N.cache.get(c);
+  let out = I18N.exact.get(c);
+  if (out == null && depth < 4) {
+    const words = c.split(' ');
+    const lists = [I18N.pre.get(words[0]), I18N.post.get(words[words.length - 1]), I18N.loose];
+    outer: for (const list of lists) {
+      if (!list) continue;
+      for (const p of list) {
+        const m = c.match(p.re);
+        if (!m) continue;
+        if (p.weak && m.slice(1).some((v) => I18N_STOP.test(v) && i18nCore(i18nNorm(v), depth + 1) == null)) continue;
+        out = p.en.replace(/\{(\d+)\}/g, (ph, n, at, str) => {
+          const v = m[Number(n) + 1] ?? '';
+          // Nederlandse meervoudsuitgang achter een woord ("behandeling{1}" met "en") → Engelse "s"
+          if (at > 0 && /[A-Za-z]/.test(str[at - 1]) && /^(en|n|nen|s|ken|ren|e|t|ak|ur|)$/.test(v)) return /^(|ak|ur|t)$/.test(v) ? '' : 's';
+          const t = v.trim() ? i18nCore(i18nNorm(v), depth + 1) : null;
+          return t ?? v;
+        });
+        break outer;
+      }
+    }
+  }
+  out = out ?? null;
+  if (I18N.cache.size > 5000) I18N.cache.clear();
+  I18N.cache.set(c, out);
+  return out;
+}
+/** Vertaal een tekst (Nederlands → Engels); onbekende tekst blijft zoals hij is. */
+function tr(s) {
+  if (!EN || s == null) return s;
+  s = String(s);
+  const core = i18nNorm(s);
+  if (!core || !/[A-Za-zÀ-ÿ]/.test(core)) return s;
+  let t = i18nCore(core), pre = '', post = '';
+  if (t == null) {
+    // Losse leestekens ervoor of erna (". Wat niet …", "Bericht:") los vertalen
+    const m = core.match(/^([.,;:·–—]\s*)?(.*?)(\s*[.,;:])?$/);
+    if (m && (m[1] || m[3]) && m[2]) {
+      for (const [a, b] of [[m[1] || '', ''], ['', m[3] || ''], [m[1] || '', m[3] || '']]) {
+        const mid = core.slice(a.length, core.length - b.length);
+        if (mid && (t = i18nCore(mid)) != null) { pre = a; post = b; break; }
+      }
+    }
+  }
+  if (t == null) return s;
+  return s.match(/^\s*/)[0] + pre + t + post + s.match(/\s*$/)[0];
+}
+const I18N_ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+const I18N_SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT']);
+function i18nText(n) {
+  const p = n.parentElement;
+  if (!p || I18N_SKIP.has(p.nodeName) || p.closest('[translate="no"], .notranslate, [contenteditable="true"]')) return;
+  const v = n.nodeValue, t = tr(v);
+  if (t !== v) n.nodeValue = t;
+}
+function i18nAttrs(el) {
+  for (const a of I18N_ATTRS) {
+    const v = el.getAttribute(a);
+    if (v) { const t = tr(v); if (t !== v) el.setAttribute(a, t); }
+  }
+  if (el.nodeName === 'INPUT' && /^(button|submit)$/i.test(el.type) && el.value) { const t = tr(el.value); if (t !== el.value) el.value = t; }
+}
+function i18nTree(root) {
+  if (root.nodeType === 3) return i18nText(root);
+  if (root.nodeType !== 1 || I18N_SKIP.has(root.nodeName) && root.nodeName !== 'TEXTAREA') return;
+  if (root.closest && root.closest('[translate="no"], .notranslate')) return;
+  i18nAttrs(root);
+  for (const el of root.querySelectorAll('[placeholder], [title], [aria-label], [alt], input[type=button], input[type=submit]')) i18nAttrs(el);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) i18nText(n);
+}
+if (EN) {
+  document.documentElement.classList.add('i18n-wait');
+  if (document.readyState === 'loading') document.write(`<script src="${APP_BASE}i18n-en.js"><\/script>`);
+  // Vragen en meldingen in het Engels
+  const oc = window.confirm, oa = window.alert, op = window.prompt;
+  window.confirm = (m) => oc.call(window, tr(m));
+  window.alert = (m) => oa.call(window, tr(m));
+  window.prompt = (m, d) => op.call(window, tr(m), d);
+}
+/** Engelse namen en omschrijvingen van behandelingen (ingevuld bij Behandelingen) als vertaling toevoegen. */
+function i18nServices(list) {
+  const byId = new Map(list.map((x) => [x.id, x]));
+  const set = (nl, en) => { if (nl && en && nl !== en) { I18N.exact.set(i18nNorm(nl), en); } };
+  for (const x of list) {
+    const parent = x.parent_id ? byId.get(x.parent_id) : null;
+    set(x.description, x.description_en);
+    if (parent) {
+      const vNl = x.variant_name || x.name.split(' · ').pop();
+      set(vNl, x.name_en);
+      set(x.name, `${parent.name_en || parent.name} · ${x.name_en || vNl}`);
+    } else set(x.name, x.name_en);
+  }
+  I18N.cache.clear();
+  if (document.body && I18N.exact.size) i18nTree(document.body);
+}
+/** Wordt aangeroepen door i18n-en.js zodra de tabel geladen is. */
+function i18nReady(dict) {
+  i18nLoad(dict);
+  i18nTree(document.documentElement);
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      if (m.type === 'childList') m.addedNodes.forEach(i18nTree);
+      else if (m.type === 'characterData') i18nText(m.target);
+      else if (m.type === 'attributes') i18nAttrs(m.target);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: I18N_ATTRS });
+  const show = () => document.documentElement.classList.remove('i18n-wait');
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { i18nTree(document.documentElement); show(); });
+  else show();
+}
+setTimeout(() => document.documentElement.classList.remove('i18n-wait'), 2500); // nooit blijven hangen
+
+// ---------- Knop NL / EN (naast de knop licht/donker) ----------
+(function () {
+  const init = () => document.querySelectorAll('[data-theme-toggle]').forEach((t) => {
+    if (t.previousElementSibling?.classList.contains('lang-toggle')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'lang-toggle notranslate';
+    b.textContent = EN ? 'NL' : 'EN';
+    b.title = EN ? 'Nederlands' : 'English';
+    b.setAttribute('aria-label', b.title);
+    b.onclick = () => {
+      try { localStorage.setItem('lang', EN ? 'nl' : 'en'); } catch { /* privé-modus */ }
+      location.reload();
+    };
+    t.parentNode.insertBefore(b, t);
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+
 async function api(path, opts = {}) {
   const res = await fetch(new URL(path.replace(/^\//, ''), APP_BASE), {
     ...opts,
@@ -33,8 +212,9 @@ async function api(path, opts = {}) {
     body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
   });
   const data = await res.json().catch(() => ({}));
+  if (EN && data && Array.isArray(data.services)) i18nServices(data.services);
   if (!res.ok) {
-    const err = new Error(data.error || `Fout ${res.status}`);
+    const err = new Error(tr(data.error || `Fout ${res.status}`));
     err.status = res.status;
     throw err;
   }
@@ -45,7 +225,7 @@ function openingHoursText(oh) {
   // Groepeer opeenvolgende dagen met dezelfde tijden, maandag eerst
   const order = [1, 2, 3, 4, 5, 6, 0];
   return order
-    .map((d) => `${DAYS_SHORT[d]} ${oh[d] ? `${oh[d].open}–${oh[d].close}` : 'gesloten'}`)
+    .map((d) => `${DAYS_SHORT[d]} ${oh[d] ? `${oh[d].open}–${oh[d].close}` : (EN ? 'closed' : 'gesloten')}`)
     .join(' · ');
 }
 

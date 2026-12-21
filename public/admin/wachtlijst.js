@@ -54,14 +54,14 @@ async function renderWlList(box) {
             <button class="btn small ghost danger-ghost" data-wl-del="${w.id}">Verwijderen</button>
           </div>
         </div>
-        <div class="wl-prefs"><strong>${esc(w.service_name)}</strong> · ${w.staff_name ? `bij ${esc(w.staff_name)}` : 'geen voorkeur medewerker'}
-          · ${w.date_from === w.date_to ? `alleen ${dmyDate(w.date_from)}` : `${dmyDate(w.date_from)} t/m ${dmyDate(w.date_to)} · ${fmtDays(w.days)}`} · ${fmtParts(w.parts)} · bericht via ${CHANNEL_LABEL[w.channel].toLowerCase()}</div>
+        <div class="wl-prefs"><strong>${esc(w.service_name)}</strong> · <span>${w.staff_name ? `bij ${esc(w.staff_name)}` : 'geen voorkeur medewerker'}</span>
+          · <span>${w.date_from === w.date_to ? `alleen ${dmyDate(w.date_from)}` : `${dmyDate(w.date_from)} t/m ${dmyDate(w.date_to)}`}</span>${w.date_from === w.date_to ? '' : ` · <span>${fmtDays(w.days)}</span>`} · <span>${fmtParts(w.parts)}</span> · <span>bericht via ${CHANNEL_LABEL[w.channel].toLowerCase()}</span></div>
         ${w.notes ? `<div class="wl-notes">“${esc(w.notes)}”</div>` : ''}
         <div class="wl-matches">${w.matches.length
           ? `<span class="meta-line">Nu vrij en passend (klik om in te plannen):</span><div class="chips">${w.matches.map((m) => m.times.slice(0, 8).map((t) =>
               `<button class="chip" data-wl-book="${w.id}" data-date="${m.date}" data-time="${t}">${DAYS_SHORT[parseDate(m.date).getDay()]} ${dmyDate(m.date).slice(0, 5)} ${t}</button>`).join('')).join('')}</div>`
           : '<span class="meta-line">Op dit moment geen vrije plek die past. Zodra er een vrijkomt, krijgt de klant bericht.</span>'}</div>
-        <div class="meta-line">${w.source === 'online' ? 'Online aangemeld' : `Door ${esc(w.created_by || 'de salon')} op de lijst gezet`} op ${dmyTime(w.created_at)}${w.last_offer_at ? ` · laatste aanbod ${dmyTime(w.last_offer_at)}` : ''}</div>
+        <div class="meta-line"><span>${w.source === 'online' ? 'Online aangemeld' : `Door ${esc(w.created_by || 'de salon')} op de lijst gezet`} op ${dmyTime(w.created_at)}</span>${w.last_offer_at ? ` · <span>laatste aanbod ${dmyTime(w.last_offer_at)}</span>` : ''}</div>
       </div>`).join('') : '<div class="empty">Niemand op de wachtlijst.</div>'}`;
   const find = (id) => rows.find((w) => w.id === Number(id));
   $$('[data-wl-cust]', box).forEach((b) => (b.onclick = () => { closeModal(); showCustomer(Number(b.dataset.wlCust)); }));

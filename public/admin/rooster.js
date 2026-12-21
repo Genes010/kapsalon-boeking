@@ -3,7 +3,7 @@
 const R = { sub: 'rooster', date: null, data: null, past: false, absences: [] };
 
 const REPEAT_OPTS = { none: 'Niet herhalen', weekly: 'Wekelijks', biweekly: 'Tweewekelijks', every4weeks: 'Elke 4 weken' };
-const MON_SHORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+const MON_SHORT = MONTHS_SHORT;
 const shortDate = (iso, year) => { const d = parseDate(iso); return `${d.getDate()} ${MON_SHORT[d.getMonth()]}${year ? ` ${d.getFullYear()}` : ''}`; };
 const hoursLabel = (min) => `${(min / 60).toLocaleString('nl-NL', { maximumFractionDigits: 2 })} u`;
 const mondayOf = (iso) => { const wd = (parseDate(iso).getDay() + 6) % 7; return addDaysISO(iso, -wd); };

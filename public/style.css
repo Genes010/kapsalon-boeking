@@ -198,3 +198,11 @@ label.check:has(input:checked) { border-color: var(--accent); background: var(--
 p.small, .small { font-size: .9rem; }
 .site-header .my-link { margin-left: auto; align-self: center; color: inherit; font-size: .95rem; }
 .site-header .my-link + .theme-toggle { margin-left: .5rem; }
+
+/* Taal: even verbergen tot de vertaling geladen is; knop NL/EN */
+html.i18n-wait body { visibility: hidden; }
+.lang-toggle { background: none; border: 1px solid rgba(255,255,255,.25); color: inherit; border-radius: 999px; height: 2rem; min-width: 2.4rem; padding: 0 .55rem; cursor: pointer; font-size: .8rem; font-weight: 600; letter-spacing: .03em; align-self: center; }
+.lang-toggle:hover { background: rgba(255,255,255,.12); }
+.site-header .lang-toggle { margin-left: auto; margin-right: .5rem; }
+.site-header .lang-toggle + .theme-toggle { margin-left: 0; }
+.site-header .my-link + .lang-toggle { margin-left: .5rem; }

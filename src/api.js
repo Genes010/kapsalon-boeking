@@ -72,7 +72,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const out = [];
     for (const s of byCategory(activeServices())) {
       if (s.parent_id) continue;
-      const pick = ({ id, name, category, duration_min, price_cents, description }) => ({ id, name, category, duration_min, price_cents, description });
+      const pick = ({ id, name, category, duration_min, price_cents, description, name_en, description_en }) => ({ id, name, category, duration_min, price_cents, description, name_en, description_en });
       const vars = variantsOf(s.id);
       if (!vars.length) { out.push(pick(s)); continue; }
       const act = vars.filter((v) => v.active);
@@ -1492,6 +1492,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       description: str(b.description, 500), active: b.active === false ? 0 : 1, sort: Number(b.sort) || 0,
       vat_rate: vatRate(b.vat_rate, 9),
       color: b.color === undefined ? (existing?.color || '') : readColor(b.color),
+      name_en: b.name_en === undefined ? (existing?.name_en || '') : str(b.name_en, 200),
+      description_en: b.description_en === undefined ? (existing?.description_en || '') : str(b.description_en, 500),
     };
   }
   function readColor(c) {
@@ -1510,6 +1512,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (v.parent_id && b.sort === undefined) v.sort = variantsOf(v.parent_id).length;
     const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min, parent_id, variant_name, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.parent_id, v.variant_name, v.color).lastInsertRowid;
+    db.prepare('UPDATE services SET name_en = ?, description_en = ? WHERE id = ?').run(v.name_en, v.description_en, id);
     return created(service(id));
   });
   admin('PUT', 'services/(\\d+)', ({ b, m }) => {
@@ -1520,6 +1523,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     tx(db, () => {
       db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ?, apply_min = ?, process_min = ?, variant_name = ?, color = ? WHERE id = ?')
         .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.variant_name, v.color, ex.id);
+      db.prepare('UPDATE services SET name_en = ?, description_en = ? WHERE id = ?').run(v.name_en, v.description_en, ex.id);
       // Groep hernoemd of andere categorie: variaties meenemen
       for (const c of variantsOf(ex.id)) {
         db.prepare('UPDATE services SET name = ?, category = ? WHERE id = ?').run(`${v.name} · ${c.variant_name}`.slice(0, 200), v.category, c.id);

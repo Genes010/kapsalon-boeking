@@ -149,6 +149,14 @@ Online betalen loopt via [Mollie](https://www.mollie.com), een Nederlandse betaa
 
 Zonder `MOLLIE_API_KEY` wordt er nooit een aanbetaling gevraagd, ook als die aan staat. In de demo op GitHub Pages wordt het betalen nagebootst (daar staat de aanbetaling voor nieuwe klanten aan): op de betaalpagina kies je *Betaling gelukt* of *mislukt*.
 
+### Engelse versie (NL/EN-knop)
+
+Zowel de boekingssite als de salonkant (agenda, kassa, instellingen…) zijn er ook in het Engels. Rechtsboven staat een knop **EN** / **NL** naast de knop voor donker/licht; de keuze wordt per browser onthouden. Wie nog niets gekozen heeft, krijgt Nederlands als de browser Nederlands als taal heeft, anders Engels.
+
+- **Behandelingen**: geef bij *Behandelingen → behandeling bewerken* een *Naam in het Engels* en *Omschrijving in het Engels* op (ook per variatie). Leeg = de Nederlandse naam.
+- **E-mails en WhatsApp-berichten** blijven Nederlands: die teksten stel je zelf in bij *Instellingen → Berichten*.
+- **Hoe het werkt**: de site is in het Nederlands geschreven; in het Engels vertaalt `public/common.js` de teksten op de pagina met het woordenboek `i18n/en.tsv` (één regel per tekst: Nederlands, tab, Engels; `{0}`, `{1}` staan voor namen, getallen of datums). Tekst aanpassen of toevoegen: wijzig `i18n/en.tsv` en draai `npm run i18n`, dat maakt `public/i18n-en.js` opnieuw.
+
 ## Testen
 
 ```bash

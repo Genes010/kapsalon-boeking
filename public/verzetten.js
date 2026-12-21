@@ -39,7 +39,7 @@ function openReschedule(box, appt, info, onDone) {
     q('next').disabled = st.month >= maxDate.slice(0, 7);
     const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
     const n = new Date(y, m, 0).getDate();
-    let html = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'].map((d) => `<div class="dow">${d}</div>`).join('') + '<div></div>'.repeat(offset);
+    let html = DOW_MON.map((d) => `<div class="dow">${d}</div>`).join('') + '<div></div>'.repeat(offset);
     for (let d = 1; d <= n; d++) {
       const iso = `${st.month}-${String(d).padStart(2, '0')}`;
       const cls = [st.avail.has(iso) && 'avail', iso === st.date && 'sel', iso === appt.date && 'today'].filter(Boolean).join(' ');

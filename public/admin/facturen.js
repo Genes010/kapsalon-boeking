@@ -96,7 +96,7 @@ function openInvoiceEditor({ customer = null, lines = [], invoice = null }) {
         <label><span>Betalen binnen (dagen)</span><input type="number" name="due_days" min="0" max="120" value="${dueDays}"></label>
         <label><span>Eigen betaallink (optioneel)</span><input name="pay_url" placeholder="https://… (Rabo Smart Pay, Tikkie)"></label>
       </div>
-      <p class="meta-line" style="margin-top:-.4rem">${st.iban ? `Op de factuur staat: overmaken naar ${esc(st.iban)} o.v.v. het factuurnummer.` : 'Tip: vul bij Instellingen → Kassa je IBAN in, dan staat dat op de factuur.'}${S.boot.channels?.mollie || S.boot.channels?.demo ? ' De klant kan ook online betalen (iDEAL) via de link in de factuur.' : ''}</p>
+      <p class="meta-line" style="margin-top:-.4rem"><span>${st.iban ? `Op de factuur staat: overmaken naar ${esc(st.iban)} o.v.v. het factuurnummer.` : 'Tip: vul bij Instellingen → Kassa je IBAN in, dan staat dat op de factuur.'}</span>${S.boot.channels?.mollie || S.boot.channels?.demo ? ' <span>De klant kan ook online betalen (iDEAL) via de link in de factuur.</span>' : ''}</p>
       <label><span>Opmerking op de factuur (optioneel)</span><textarea name="note" rows="2"></textarea></label>
       <label class="radio"><input type="checkbox" name="ask_save" ${localStorage.getItem('inv_ask_save') === '0' ? '' : 'checked'}> Na het maken vragen waar ik de pdf wil opslaan</label>
       <div id="inv-msg"></div>

@@ -8,6 +8,7 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "i18n": "node scripts/build-i18n.mjs",
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
     "demo": "node scripts/build-demo.mjs",

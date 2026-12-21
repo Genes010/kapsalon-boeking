@@ -200,7 +200,7 @@ function renderServices() {
     .map(([cat, list]) => `<div class="cat">${esc(cat)}</div>` + list.map((s) => s.is_group
       ? `<button class="choice group" data-group="${s.id}" aria-expanded="false">
           <div><div class="title">${esc(s.name)}</div>
-          <div class="sub">${range(s.duration_min, s.duration_max, duration)}${s.description ? ` · ${esc(s.description)}` : ''}</div></div>
+          <div class="sub">${range(s.duration_min, s.duration_max, duration)}${s.description ? ` · <span>${esc(s.description)}</span>` : ''}</div></div>
           <div class="price">${s.price_max && s.price_max !== s.price_cents ? `<small>vanaf</small> ` : ''}${euro(s.price_cents)} <span class="chev">▾</span></div>
         </button>
         <div class="variants hidden" data-variants="${s.id}">
@@ -211,7 +211,7 @@ function renderServices() {
         </div>`
       : `<button class="choice" data-service="${s.id}">
           <div><div class="title">${esc(s.name)}</div>
-          <div class="sub">${duration(s.duration_min)}${s.description ? ` · ${esc(s.description)}` : ''}</div></div>
+          <div class="sub">${duration(s.duration_min)}${s.description ? ` · <span>${esc(s.description)}</span>` : ''}</div></div>
           <div class="price">${euro(s.price_cents)}</div>
         </button>`).join(''))
     .join('');
@@ -407,7 +407,7 @@ function renderCalendar() {
 
   const offset = (first.getDay() + 6) % 7; // maandag als eerste dag
   const daysInMonth = new Date(y, m, 0).getDate();
-  let html = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'].map((d) => `<div class="dow">${d}</div>`).join('');
+  let html = DOW_MON.map((d) => `<div class="dow">${d}</div>`).join('');
   html += '<div></div>'.repeat(offset);
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${state.month}-${String(d).padStart(2, '0')}`;
@@ -475,7 +475,7 @@ function depositNote() {
   const show = d && amount >= 100 && (d.who === 'all' || !state.me);
   box.classList.toggle('hidden', !show);
   if (!show) return;
-  box.innerHTML = `<strong>Aanbetaling ${euro(amount)}</strong>${d.who === 'all' ? '' : ' (voor nieuwe klanten)'}. Na het bevestigen betaal je die online, binnen ${d.minutes} minuten; anders vervalt de afspraak. ${esc(d.text || '')}
+  box.innerHTML = `<strong>Aanbetaling ${euro(amount)}</strong>${d.who === 'all' ? '' : ' (voor nieuwe klanten)'}. Na het bevestigen betaal je die online, binnen ${d.minutes} minuten; anders vervalt de afspraak. <span>${esc(d.text || '')}</span>
     ${d.who === 'all' ? '' : '<br><small>Ben je al eerder bij ons geweest met hetzelfde e-mailadres? Dan hoef je niets aan te betalen.</small>'}`;
   $('#submit').textContent = 'Bevestigen en aanbetalen';
 }

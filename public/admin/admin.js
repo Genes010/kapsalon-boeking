@@ -904,6 +904,10 @@ function openService(s) {
         <input type="hidden" name="color" value="${esc(s.color || '')}">
         <span class="meta-line">${parent ? 'Leeg = de kleur van de behandeling erboven. ' : ''}Zonder eigen kleur krijgt de afspraak de kleur van de medewerker.</span></div>
       ${parent ? '' : `<label><span>Omschrijving</span><input name="description" value="${esc(s.description || '')}"></label>`}
+      <div class="row2">
+        <label><span>${parent ? 'Naam variatie in het Engels' : 'Naam in het Engels'} <small class="meta-line">(optioneel)</small></span><input name="name_en" value="${esc(s.name_en || '')}"></label>
+        ${parent ? '' : `<label><span>Omschrijving in het Engels <small class="meta-line">(optioneel)</small></span><input name="description_en" value="${esc(s.description_en || '')}"></label>`}
+      </div>
       <label class="radio"><input type="checkbox" name="active" ${s.active !== 0 ? 'checked' : ''}> Online boekbaar</label>
       ${s.id && !parent ? `<div class="var-box">
         <div class="var-head"><strong>Variaties</strong><button type="button" class="btn small ghost" id="var-add">+ Variatie toevoegen</button></div>
@@ -983,6 +987,8 @@ function openService(s) {
       apply_min: f.has_process.checked ? Number(f.apply_min.value) : 0,
       process_min: f.has_process.checked ? Number(f.process_min.value) : 0,
     };
+    body.name_en = f.name_en.value;
+    if (!parent) body.description_en = f.description_en.value;
     if (parent) Object.assign(body, { parent_id: parent.id, variant_name: f.name.value });
     else Object.assign(body, { name: f.name.value, category: f.category.value, description: f.description.value });
     try {
