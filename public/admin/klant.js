@@ -218,6 +218,7 @@ function renderCustOverview(body, c) {
           <button data-act="payreq">💶 Betaalverzoek sturen<small>betaallink per e-mail of WhatsApp</small></button>
           <button data-act="recipe">🎨 Kleurrecept toevoegen</button>
           <button data-act="block" class="${c.blocked ? '' : 'danger-act'}">${c.blocked ? '✅ Van de zwarte lijst halen' : '🚫 Op de zwarte lijst'}</button>
+          ${isOwner() ? '<button data-act="export">📦 Gegevens exporteren<small>inzageverzoek (AVG)</small></button>' : ''}
         </div>
         <div class="card cust-details">
           <h3>Details</h3>
@@ -277,6 +278,7 @@ function bindCustActions(body, c, next) {
     edit: () => { CU.tab = 'gegevens'; renderCustomerPage(); },
     history: () => { CU.tab = 'geschiedenis'; renderCustomerPage(); },
     note: () => noteEditor(c, null),
+    export: () => exportCustomer(c),
   };
   $$('[data-act]', body).forEach((b) => (b.onclick = () => act[b.dataset.act]()));
   $$('[data-appt]', body).forEach((el) => (el.onclick = () => openAppt(c.appointments.find((a) => a.id === Number(el.dataset.appt)))));
@@ -694,4 +696,14 @@ async function openCustomerImportHistory() {
       <td style="text-align:right">${i.undone ? '<span class="tag">teruggedraaid</span>' : `<button class="btn small ghost" data-cundo="${i.id}">Terugdraaien</button>`}</td></tr>`).join('')}</table>`
     : '<p class="muted-txt">Nog geen klantimports.</p>', { wide: true });
   $$('#cimp-history [data-cundo]').forEach((b) => (b.onclick = () => undoCustomerImport(list.find((i) => i.id === Number(b.dataset.cundo)), () => { $('#cust-last-import').innerHTML = ''; openCustomerImportHistory(); })));
+}
+
+/** Inzageverzoek: alles wat er van de klant is vastgelegd als bestand */
+async function exportCustomer(c) {
+  try {
+    const data = await api(`/api/admin/customers/${c.id}/export`);
+    const name = `gegevens-${fullName(c).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || c.id}-${S.boot.today}.json`;
+    saveBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name);
+    toast('Bestand gedownload. Stuur het de klant op een veilige manier (niet als open bijlage in een gedeelde mailbox).');
+  } catch (e) { toast(e.message); }
 }

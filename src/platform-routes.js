@@ -42,16 +42,21 @@ export function salonRoutes(app, { sessionUser, platform, backups }) {
     if (!name) name = (await backups.run(slug)).name;
     const bytes = await backups.read(slug, name);
     const at = (await backups.list(slug)).items.find((x) => x.name === name)?.at || '';
+    req.salon.api.audit({ user: req.user, action: 'Alle gegevens gedownload', detail: `back-up van ${at}` });
     dl(res, `${slug}-${fileStamp(at)}.db`, bytes);
   }));
   app.post('/api/admin/backups/restore', owner, wrap(async (req, res) => {
     if (String(req.body?.confirm || '').trim() !== salonName(req)) throw new Error('Typ de naam van de salon precies over om te bevestigen');
-    res.json(await backups.restore(req.salon.slug, { name: String(req.body?.name || '') }));
+    const r = await backups.restore(req.salon.slug, { name: String(req.body?.name || '') });
+    platform.get(req.salon.slug).api.audit({ user: req.user, action: 'Back-up teruggezet', detail: String(req.body?.name || '') });
+    res.json(r);
   }));
   app.post('/api/admin/backups/upload', owner, express.raw({ type: () => true, limit: '300mb' }), wrap(async (req, res) => {
     if (String(req.query.confirm || '').trim() !== salonName(req)) throw new Error('Typ de naam van de salon precies over om te bevestigen');
     if (!req.body?.length) throw new Error('Kies een bestand');
-    res.json(await backups.restore(req.salon.slug, { bytes: asBackup(req.body) }));
+    const r = await backups.restore(req.salon.slug, { bytes: asBackup(req.body) });
+    platform.get(req.salon.slug).api.audit({ user: req.user, action: 'Back-up teruggezet', detail: 'vanaf een bestand' });
+    res.json(r);
   }));
 
   // Mollie-sleutel van deze salon

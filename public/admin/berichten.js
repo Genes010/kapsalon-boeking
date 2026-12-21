@@ -181,6 +181,7 @@ function openMailing() {
       <h3>Bericht</h3>
       <label><span>Onderwerp</span><input name="subject" value="${esc(s.mailing_subject || '')}"></label>
       <label><span>Bericht</span><textarea name="body" rows="8">${esc(s.mailing_template || '')}</textarea></label>
+      <p class="meta-line" style="margin-top:-.4rem">Onderaan komt automatisch een afmeldlink (wettelijk verplicht bij mailings). Wie zich afmeldt, krijgt geen mailings meer; berichten over eigen afspraken wel.</p>
       <p class="meta-line" style="margin-top:-.4rem">Je kunt {voornaam} {naam} {salon} {telefoon} {boeken} gebruiken. Klanten met <em>geen mailings</em> en klanten op de zwarte lijst krijgen niets.
         Stuur mailings alleen aan klanten die daar toestemming voor hebben gegeven (AVG).</p>
       <div id="ml-msg"></div>

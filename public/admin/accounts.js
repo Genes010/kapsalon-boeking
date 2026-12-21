@@ -309,3 +309,41 @@ async function renderMollieKey() {
   $('#mollie-save').onclick = () => save($('#mollie-key').value.trim());
   if ($('#mollie-del')) $('#mollie-del').onclick = () => confirm('Mollie loskoppelen? Er kan dan niet meer online betaald worden.') && save('');
 }
+
+// ---------- Instellingen → Privacy: bewaartermijn en logboek ----------
+async function renderPrivacy() {
+  const sel = $('#ret-months');
+  const preview = async () => {
+    const months = Number(sel.value);
+    if (!months) { $('#ret-preview').textContent = ''; return; }
+    try {
+      const r = await api(`/api/admin/privacy/retention?months=${months}`);
+      $('#ret-preview').textContent = r.count
+        ? `Nu zou${r.count === 1 ? '' : 'den'} ${r.count} klant${r.count === 1 ? '' : 'en'} gewist worden (o.a. ${r.sample.slice(0, 3).join(', ')}).`
+        : 'Er zijn nu geen klanten die hieronder vallen.';
+    } catch { $('#ret-preview').textContent = ''; }
+  };
+  sel.onchange = preview;
+  preview();
+  let timer;
+  $('#audit-q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => loadAudit(), 300); };
+  loadAudit();
+}
+
+async function loadAudit(before = 0) {
+  const box = $('#audit-list');
+  const q = $('#audit-q').value.trim();
+  let r;
+  try { r = await api(`/api/admin/audit?q=${encodeURIComponent(q)}${before ? `&before=${before}` : ''}`); } catch (e) { box.innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
+  const rows = r.rows.map((x) => `<tr><td class="nowrap">${esc(dmyTime(x.at))}</td><td>${esc(x.actor)}</td><td>${esc(x.action)}</td><td class="muted-txt">${esc(x.detail)}</td></tr>`).join('');
+  if (before) {
+    $('#audit-more')?.remove();
+    $('#audit-body').insertAdjacentHTML('beforeend', rows);
+  } else {
+    box.innerHTML = r.rows.length ? `<table class="tbl plain audit-tbl"><thead><tr><th>Wanneer</th><th>Wie</th><th>Wat</th><th></th></tr></thead><tbody id="audit-body">${rows}</tbody></table>` : '<p class="meta-line">Nog niets in het logboek.</p>';
+  }
+  if (r.more) {
+    box.insertAdjacentHTML('beforeend', '<button type="button" class="btn small ghost" id="audit-more">Meer laden</button>');
+    $('#audit-more').onclick = () => loadAudit(r.rows[r.rows.length - 1].id);
+  }
+}

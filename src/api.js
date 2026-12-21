@@ -182,7 +182,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   on('GET', 'info', () => {
     const s = getSettings(db);
     return {
-      salon_name: s.salon_name, address: s.address, phone: s.phone, logo: s.logo || '',
+      salon_name: s.salon_name, address: s.address, phone: s.phone, logo: s.logo || '', privacy_url: s.privacy_url || '',
       opening_hours: s.opening_hours, max_days_ahead: s.max_days_ahead, today: now().date, waitlist_enabled: !!s.waitlist_enabled,
       deposit: s.deposit_enabled && canPayOnline() ? { who: s.deposit_who, type: s.deposit_type, amount_cents: s.deposit_amount_cents, percent: s.deposit_percent, minutes: s.deposit_minutes, text: s.deposit_text } : null,
       services: publicServices(),
@@ -380,6 +380,26 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     db.prepare('UPDATE customers SET portal_token = ? WHERE id = ?').run(t, customerId);
     return t;
   }
+  function unsubscribeUrl(customerId) {
+    const t = customerId ? portalToken(customerId) : null;
+    return t ? `${siteBase()}afmelden.html?k=${encodeURIComponent(t)}` : '';
+  }
+  const byPortalToken = (k) => (k && String(k).length >= 20 ? db.prepare('SELECT * FROM customers WHERE portal_token = ?').get(String(k)) : null);
+  on('GET', 'unsubscribe/([^/]+)', ({ m }) => {
+    const c = byPortalToken(decodeURIComponent(m[1]));
+    if (!c) throw new HttpError(404, 'Deze afmeldlink klopt niet (meer). Neem contact op met de salon.');
+    return { salon: getSettings(db).salon_name, first_name: c.first_name, subscribed: !c.no_mailing };
+  });
+  on('POST', 'unsubscribe/([^/]+)', ({ m, b }) => {
+    const c = byPortalToken(decodeURIComponent(m[1]));
+    if (!c) throw new HttpError(404, 'Deze afmeldlink klopt niet (meer). Neem contact op met de salon.');
+    const off = b.subscribe ? 0 : 1;
+    if (c.no_mailing !== off) {
+      db.prepare('UPDATE customers SET no_mailing = ? WHERE id = ?').run(off, c.id);
+      logEvent({ customer_id: c.id, kind: 'customer_updated', source: 'online', text: off ? 'Afgemeld voor mailings (via de link in de mail)' : 'Weer aangemeld voor mailings (via de link in de mail)' });
+    }
+    return { salon: getSettings(db).salon_name, first_name: c.first_name, subscribed: !off };
+  });
   function portalUrl(customerId) {
     const t = customerId ? portalToken(customerId) : null;
     return t ? `${siteBase()}mijn-afspraken.html?k=${encodeURIComponent(t)}` : '';
@@ -1258,16 +1278,47 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { ok: true };
   });
 
+  /** Klant wissen: persoonsgegevens weg; afspraken en bonnen blijven (zonder naam) voor de boekhouding */
+  function eraseCustomer(c) {
+    tx(db, () => {
+      for (const t of ['events', 'customer_notes', 'color_recipes']) db.prepare(`DELETE FROM ${t} WHERE customer_id = ?`).run(c.id);
+      db.prepare('UPDATE appointments SET notes = \'\' WHERE customer_id = ?').run(c.id);
+      db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
+    });
+  }
   admin('DELETE', 'customers/(\\d+)', ({ m }) => {
     const c = customerRow(m[1]);
     if (!c) throw notFound('Klant');
     const n = db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE customer_id = ? AND status = 'booked' AND date >= ?").get(c.id, now().date).n;
     if (n) throw bad(`Deze klant heeft nog ${n} geplande afspra${n === 1 ? 'ak' : 'ken'}. Annuleer die eerst.`);
-    tx(db, () => {
-      for (const t of ['events', 'customer_notes', 'color_recipes']) db.prepare(`DELETE FROM ${t} WHERE customer_id = ?`).run(c.id);
-      db.prepare('DELETE FROM customers WHERE id = ?').run(c.id); // afspraken en bonnen blijven, zonder naam
-    });
-    return { ok: true };
+    eraseCustomer(c);
+    return { ok: true, name: [c.first_name, c.last_name].filter(Boolean).join(' ') };
+  });
+
+  // Inzageverzoek (AVG): alles wat er van een klant is vastgelegd, als één bestand
+  admin('GET', 'customers/(\\d+)/export', ({ m }) => {
+    const c = customerRow(m[1]);
+    if (!c) throw notFound('Klant');
+    const hide = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !/token/.test(k)));
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name)
+      .filter((t) => t !== 'customers' && db.prepare(`PRAGMA table_info(${t})`).all().some((col) => col.name === 'customer_id'));
+    const out = {
+      export_van: getSettings(db).salon_name, gemaakt_op: stamp(),
+      uitleg: 'Alle gegevens die de salon van deze klant heeft vastgelegd, per onderdeel. Bonnen en facturen worden 7 jaar bewaard (fiscale bewaarplicht).',
+      klant: hide(c),
+    };
+    for (const t of tables) out[t] = db.prepare(`SELECT * FROM ${t} WHERE customer_id = ? ORDER BY id`).all(c.id).map(hide);
+    if (out.sales?.length) {
+      const ids = out.sales.map((x) => x.id);
+      out.sale_lines = db.prepare(`SELECT * FROM sale_lines WHERE sale_id IN (${ids.map(() => '?').join(',')}) ORDER BY id`).all(...ids);
+    }
+    if (out.appointments?.length) {
+      const names = (sql) => Object.fromEntries(db.prepare(sql).all().map((r) => [r.id, r.name]));
+      const svc = names('SELECT id, name FROM services');
+      const stf = names('SELECT id, name FROM staff');
+      out.appointments = out.appointments.map((a) => ({ ...a, behandeling: svc[a.service_id] || '', medewerker: stf[a.staff_id] || '' }));
+    }
+    return out;
   });
 
   // Notities
@@ -1821,6 +1872,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if ('salon_email' in b) {
       patch.salon_email = str(b.salon_email, 200).toLowerCase();
       if (patch.salon_email && !isEmail(patch.salon_email)) throw bad('Vul een geldig e-mailadres van de salon in');
+    }
+    if ('retention_months' in b) {
+      const n = Number(b.retention_months);
+      if (!Number.isInteger(n) || n < 0 || n > 240 || (n > 0 && n < 6)) throw bad('Bewaartermijn: 0 (uit) of 6 tot 240 maanden');
+      patch.retention_months = n;
     }
     if ('privacy_url' in b) {
       patch.privacy_url = str(b.privacy_url, 500);
@@ -2646,6 +2702,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
    * per kanaal maar één herinnering; bij verplaatsen opnieuw.
    */
   function queueReminders() {
+    housekeeping();
     const s = getSettings(db);
     const n = now();
     let count = 0;
@@ -2723,9 +2780,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const r = mailingSelect(b.filter || {});
     if (!r.customers.length) throw bad('Er zijn geen klanten (met e-mailadres) in deze selectie');
     if (r.customers.length > 2000) throw bad('Maximaal 2000 klanten per mailing');
+    // Elke mailing krijgt een afmeldlink (verplicht bij reclame per e-mail)
+    const withOptOut = body.includes('{afmelden}') ? body : `${body}\n\n—\nGeen mailings meer ontvangen? Meld je hier af: {afmelden}`;
     const out = tx(db, () => r.customers.map((c) => {
-      const vars = msgVars(c, null);
-      const msg = queueMessage({ customer_id: c.id, kind: 'mailing', channel: 'email', to: c.email, subject: fillVars(subject, vars), body: fillVars(body, vars) });
+      const vars = msgVars(c, null, { afmelden: unsubscribeUrl(c.id) });
+      const msg = queueMessage({ customer_id: c.id, kind: 'mailing', channel: 'email', to: c.email, subject: fillVars(subject, vars), body: fillVars(withOptOut, vars) });
       logEvent({ customer_id: c.id, kind: 'customer_updated', actor, text: `Mailing "${subject}" ${msg.status === 'pending' ? 'verstuurd' : 'klaargezet'} per e-mail` });
       return msg;
     }));
@@ -3667,11 +3726,86 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { ok: true, pw_version: userById(u.id).pw_version };
   });
 
+  // =====================================================================
+  // AVG: logboek, bewaartermijn
+  // =====================================================================
+  function audit({ user = null, actor = '', action, detail = '' }) {
+    db.prepare('INSERT INTO audit_log (at, user_id, actor, action, detail) VALUES (?, ?, ?, ?, ?)')
+      .run(stamp(), user?.id || null, str(user?.name || actor || (user ? 'salonwachtwoord' : ''), 80) || 'salonwachtwoord', String(action).slice(0, 120), String(detail).slice(0, 300));
+  }
+  const custName = (id) => { const c = customerRow(id); return c ? `${[c.first_name, c.last_name].filter(Boolean).join(' ')} (klant ${c.id})` : `klant ${id}`; };
+  /** Welke verzoeken in het logboek komen: [methode, pad, actie, detail(m, body, out)] */
+  const AUDIT = [
+    ['GET', /^admin\/customers\/(\d+)$/, 'Klant bekeken', (m) => custName(m[1])],
+    ['GET', /^admin\/customers\/(\d+)\/export$/, 'Klantgegevens geëxporteerd (inzageverzoek)', (m) => custName(m[1])],
+    ['PUT', /^admin\/customers\/(\d+)$/, 'Klantgegevens gewijzigd', (m) => custName(m[1])],
+    ['DELETE', /^admin\/customers\/(\d+)$/, 'Klant verwijderd', (m, b, out) => `${out?.name || ''} (klant ${m[1]})`],
+    ['POST', /^admin\/customers\/import$/, 'Klanten geïmporteerd', (m, b, out) => (out?.created !== undefined ? `${out.created} nieuw, ${out.updated ?? 0} bijgewerkt` : '')],
+    ['POST', /^admin\/mailing\/send$/, 'Mailing verstuurd', (m, b, out) => `"${str(b.subject, 80)}" aan ${out?.queued ?? 0} klanten`],
+    ['GET', /^admin\/export$/, 'Export voor de boekhouder', () => ''],
+    ['PUT', /^admin\/settings$/, 'Instellingen gewijzigd', (m, b, out, before) => {
+      const now = getSettings(db);
+      const changed = Object.keys(now).filter((k) => !['site_url', 'housekeeping_date'].includes(k) && JSON.stringify(now[k]) !== JSON.stringify(before?.[k]));
+      return changed.length ? changed.slice(0, 12).join(', ') + (changed.length > 12 ? ` en ${changed.length - 12} meer` : '') : 'niets veranderd';
+    }],
+    ['POST', /^admin\/users$/, 'Account aangemaakt', (m, b) => `${str(b.name, 60)} (${str(b.role || 'medewerker', 20)})`],
+    ['PUT', /^admin\/users\/(\d+)$/, 'Account gewijzigd', (m, b, out) => `${out?.name || ''}${b.active === false ? ' (uitgezet)' : ''}`],
+    ['POST', /^admin\/users\/(\d+)\/invite$/, 'Nieuwe link voor account', (m) => userById(m[1])?.name || ''],
+    ['DELETE', /^admin\/users\/(\d+)$/, 'Account verwijderd', (m) => `account ${m[1]}`],
+  ];
+  admin('GET', 'audit', ({ q }) => {
+    const term = str(q.get('q'), 80);
+    const before = Number(q.get('before')) || 0;
+    const where = [];
+    const args = [];
+    if (term) { where.push('(actor LIKE ? OR action LIKE ? OR detail LIKE ?)'); args.push(`%${term}%`, `%${term}%`, `%${term}%`); }
+    if (before) { where.push('id < ?'); args.push(before); }
+    const rows = db.prepare(`SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT 101`).all(...args);
+    return { rows: rows.slice(0, 100), more: rows.length > 100 };
+  });
+
+  /** Klanten die al minstens `months` maanden niet geweest zijn (en niets meer gepland hebben) */
+  function retentionCandidates(months) {
+    if (!(months > 0)) return [];
+    const cut = addMonthsIso(now().date, -months);
+    return db.prepare(`
+      SELECT c.id, c.first_name, c.last_name FROM customers c
+      WHERE c.blocked = 0 AND substr(c.created_at, 1, 10) < ?
+        AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.customer_id = c.id AND (a.date >= ? OR (a.status = 'booked' AND a.date >= ?)))
+        AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.customer_id = c.id AND substr(s.created_at, 1, 10) >= ?)
+        AND NOT EXISTS (SELECT 1 FROM waitlist w WHERE w.customer_id = c.id AND w.status = 'waiting')`)
+      .all(cut, cut, now().date, cut);
+  }
+  function addMonthsIso(date, n) {
+    const [y, mo, d] = date.split('-').map(Number);
+    const t = new Date(Date.UTC(y, mo - 1 + n, 1));
+    const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+    return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+  }
+  admin('GET', 'privacy/retention', ({ q }) => {
+    const months = q.has('months') ? Number(q.get('months')) : Number(getSettings(db).retention_months) || 0;
+    const list = retentionCandidates(months);
+    return { months, count: list.length, sample: list.slice(0, 10).map((c) => [c.first_name, c.last_name].filter(Boolean).join(' ')) };
+  });
+  /** Eens per dag: bewaartermijn toepassen en oude logregels opruimen */
+  function housekeeping(force = false) {
+    const today = now().date;
+    const s = getSettings(db);
+    if (!force && s.housekeeping_date === today) return null;
+    setSettings(db, { housekeeping_date: today });
+    const list = retentionCandidates(Number(s.retention_months) || 0);
+    for (const c of list) eraseCustomer(c);
+    if (list.length) audit({ actor: 'automatisch', action: 'Klanten geanonimiseerd (bewaartermijn)', detail: `${list.length} klant${list.length === 1 ? '' : 'en'}, langer dan ${s.retention_months} maanden niet geweest` });
+    db.prepare('DELETE FROM audit_log WHERE at < ?').run(`${addMonthsIso(today, -24)} 00:00:00`);
+    db.prepare("DELETE FROM messages WHERE kind = 'account' AND created_at < ?").run(`${addMonthsIso(today, -1)} 00:00:00`);
+    return { anonymized: list.length };
+  }
+
   // Wat alleen de eigenaar mag (medewerkers zien agenda, kassa, klanten, producten en rooster)
   const OWNER_ONLY = [
     [/^(POST|PUT|DELETE)$/, /^admin\/(staff|services|categories|price-changes|users)(\/.*)?$/],
     [/^PUT$/, /^admin\/settings$/],
-    [/^GET$/, /^admin\/(users|reports\/.*|export)$/],
+    [/^GET$/, /^admin\/(users|reports\/.*|export|audit|privacy\/.*|customers\/\d+\/export)$/],
     [/^POST$/, /^admin\/(mailing\/send|customers\/import)$/],
     [/^DELETE$/, /^admin\/customers\/\d+$/],
   ];
@@ -3707,8 +3841,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       try {
         applyPriceChanges();
         expireDeposits();
-        const out = r.fn({ q, b: body && typeof body === 'object' ? body : {}, m, actor: str(ctx.actor, 60) || str(ctx.user?.name, 60), user: ctx.user || null });
-        return out instanceof Created ? { status: 201, body: out.body } : { status: 200, body: out };
+        const b = body && typeof body === 'object' ? body : {};
+        const before = method === 'PUT' && path === 'admin/settings' ? { ...getSettings(db) } : null;
+        const out = r.fn({ q, b, m, actor: str(ctx.actor, 60) || str(ctx.user?.name, 60), user: ctx.user || null });
+        const res = out instanceof Created ? { status: 201, body: out.body } : { status: 200, body: out };
+        if (r.admin && ctx.user) {
+          const a = AUDIT.find(([mm, re]) => mm === method && re.test(path));
+          if (a) audit({ user: ctx.user, action: a[2], detail: a[3](path.match(a[1]), b, res.body, before) });
+        }
+        return res;
       } catch (e) {
         if (e instanceof HttpError) return { status: e.status, body: { error: e.message } };
         throw e;
@@ -3720,6 +3861,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   return {
     handle, queueReminders,
     // Voor de server (app.js): sessie bij een cookie opzoeken
+    audit: (entry) => audit(entry),
+    housekeeping: (force) => housekeeping(force),
     accounts: {
       count: () => db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
       session(id, version) {

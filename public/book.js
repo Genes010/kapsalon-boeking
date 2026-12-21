@@ -10,7 +10,8 @@ async function init() {
   document.title = `Afspraak maken – ${i.salon_name}`;
   setSalonHeader(i);
   $('#salon-meta').textContent = [i.address, i.phone].filter(Boolean).join(' · ');
-  $('#footer').textContent = `Openingstijden: ${openingHoursText(i.opening_hours)}`;
+  $('#footer').innerHTML = `<span>Openingstijden: ${esc(openingHoursText(i.opening_hours))}</span>${i.privacy_url ? ` · <a href="${esc(i.privacy_url)}" target="_blank" rel="noopener">Privacyverklaring</a>` : ''}`;
+  $('#privacy-note').innerHTML = `<span>We gebruiken je gegevens alleen voor je afspraak en berichten daarover.</span>${i.privacy_url ? ` <a href="${esc(i.privacy_url)}" target="_blank" rel="noopener">Privacyverklaring</a>` : ''}`;
   state.month = i.today.slice(0, 7);
   renderServices();
   renderStaff();

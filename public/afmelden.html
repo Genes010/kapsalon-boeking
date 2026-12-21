@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Afmelden voor mailings</title>
+  <link rel="stylesheet" href="style.css">
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t})()</script>
+</head>
+<body>
+  <header class="site-header"><div class="wrap"><h1 id="salon-name">Mailings</h1><button class="theme-toggle" data-theme-toggle></button></div></header>
+  <main class="wrap" style="padding-top:1.5rem">
+    <section class="card" id="box"><div class="empty">Laden…</div></section>
+    <p><a href="./">Afspraak maken</a></p>
+  </main>
+  <script src="common.js"></script>
+  <script>
+    const key = new URLSearchParams(location.search).get('k') || '';
+    const url = `/api/unsubscribe/${encodeURIComponent(key)}`;
+    function show(r, justChanged) {
+      $('#box').innerHTML = r.subscribed
+        ? `<h2>${justChanged ? 'Je bent weer aangemeld' : 'Afmelden voor mailings'}</h2>
+           <p>Hoi ${esc(r.first_name)}, ${justChanged ? `je krijgt weer af en toe een mailing van ${esc(r.salon)}.` : `wil je geen mailings (nieuws en aanbiedingen) meer van ${esc(r.salon)}?`}</p>
+           ${justChanged ? '' : '<div class="actions"><span></span><button class="btn" id="off">Afmelden</button></div>'}`
+        : `<h2>Je bent afgemeld</h2>
+           <p>Hoi ${esc(r.first_name)}, je krijgt geen mailings meer van ${esc(r.salon)}. Berichten over je eigen afspraken (bevestiging, herinnering) krijg je wel gewoon.</p>
+           <div class="actions"><span></span><button class="btn ghost" id="on">Toch weer aanmelden</button></div>`;
+      $('#off')?.addEventListener('click', () => change(false));
+      $('#on')?.addEventListener('click', () => change(true));
+    }
+    async function change(subscribe) {
+      try { show(await api(url, { method: 'POST', body: { subscribe } }), true); }
+      catch (e) { $('#box').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+    }
+    (async () => {
+      try {
+        const info = await api('/api/info');
+        setSalonHeader(info);
+        show(await api(url));
+      } catch (e) { $('#box').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+    })();
+  </script>
+</body>
+</html>

@@ -101,15 +101,21 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
       if (!hasAccounts && salon.password && auth.safeEqual(pw, salon.password)) {
         limiter.reset(key);
         auth.issue(res, { slug: salon.slug, uid: 0, ver: 0 }, req.secure);
+        salon.api.audit({ actor: 'salonwachtwoord', action: 'Ingelogd', detail: req.ip });
         return res.json({ ok: true });
       }
       limiter.fail(key);
       return res.status(401).json({ error: hasAccounts ? 'Vul je e-mailadres en wachtwoord in' : 'Onjuist wachtwoord' });
     }
     const r = salon.api.handle('POST', 'auth/login', new URLSearchParams(), req.body, { base: baseOf(req) });
-    if (r.status !== 200) { limiter.fail(key); return res.status(r.status).json(r.body); }
+    if (r.status !== 200) {
+      limiter.fail(key);
+      salon.api.audit({ actor: email.slice(0, 80), action: 'Mislukte inlogpoging', detail: req.ip });
+      return res.status(r.status).json(r.body);
+    }
     limiter.reset(key);
     auth.issue(res, { slug: salon.slug, uid: r.body.user.id, ver: r.body.pw_version }, req.secure);
+    salon.api.audit({ user: r.body.user, action: 'Ingelogd', detail: req.ip });
     res.json({ ok: true, user: r.body.user });
   });
   app.post('/api/admin/logout', (_req, res) => { auth.clear(res); res.json({ ok: true }); });

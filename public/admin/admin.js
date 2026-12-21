@@ -1071,7 +1071,7 @@ function openStaff(s) {
 function renderSettings() {
   const s = S.boot.settings;
   const f = $('#settings-form');
-  for (const k of ['salon_name', 'address', 'phone', 'salon_email', 'privacy_url', 'min_notice_min', 'max_days_ahead', 'cancel_hours', 'kvk_number', 'vat_number', 'receipt_footer', ...MSG_TEXT_KEYS]) f[k].value = s[k] ?? '';
+  for (const k of ['salon_name', 'address', 'phone', 'salon_email', 'privacy_url', 'retention_months', 'min_notice_min', 'max_days_ahead', 'cancel_hours', 'kvk_number', 'vat_number', 'receipt_footer', ...MSG_TEXT_KEYS]) f[k].value = s[k] ?? '';
   for (const k of MSG_BOOL_KEYS) f[k].checked = !!s[k];
   const chs = S.boot.channels || {};
   $('#msg-channels').innerHTML = `Automatisch versturen: e-mail <strong>${chs.email ? 'ingesteld' : 'niet ingesteld'}</strong>, WhatsApp <strong>${chs.whatsapp ? 'ingesteld' : 'niet ingesteld'}</strong>. ${chs.email && chs.whatsapp ? '' : 'Wat niet ingesteld is, zet de site klaar onder Agenda → Wachtlijst → Berichten; daar verstuur je het met één klik zelf.'}`;
@@ -1124,7 +1124,7 @@ async function saveSettings(e) {
     await api('/api/admin/settings', {
       method: 'PUT',
       body: {
-        salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value, salon_email: f.salon_email.value, privacy_url: f.privacy_url.value,
+        salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value, salon_email: f.salon_email.value, privacy_url: f.privacy_url.value, retention_months: Number(f.retention_months.value || 0),
         slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value), agenda_color: f.agenda_color.value,
         max_days_ahead: Number(f.max_days_ahead.value), cancel_hours: Number(f.cancel_hours.value), opening_hours,
         slot_mode: f.slot_mode.value, slot_slim_min: Number(f.slot_slim_min.value || 3), slot_min_gap: Number(f.slot_min_gap.value || 0), slot_afternoon: f.slot_afternoon.value || '13:00', slot_empty_day: f.slot_empty_day.checked,

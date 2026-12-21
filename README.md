@@ -168,6 +168,18 @@ Online betalen loopt via [Mollie](https://www.mollie.com), een Nederlandse betaa
 
 Zonder `MOLLIE_API_KEY` wordt er nooit een aanbetaling gevraagd, ook als die aan staat. In de demo op GitHub Pages wordt het betalen nagebootst (daar staat de aanbetaling voor nieuwe klanten aan): op de betaalpagina kies je *Betaling gelukt* of *mislukt*.
 
+### Privacy (AVG)
+
+Bij *Instellingen → Privacy* (alleen de eigenaar):
+
+- **Link naar de privacyverklaring**: staat onderaan de boekingspagina en bij het formulier. Een voorbeeld om aan te passen staat in [docs/privacyverklaring-voorbeeld.md](docs/privacyverklaring-voorbeeld.md).
+- **Bewaartermijn**: klanten die zo lang niet geweest zijn, worden elke nacht automatisch gewist (naam, contactgegevens, notities, kleurrecepten, geschiedenis). Afspraken en bonnen blijven zonder naam bewaard voor de boekhouding. Klanten op de zwarte lijst of met een geplande afspraak blijven staan. Je ziet vooraf hoeveel klanten eronder vallen.
+- **Logboek**: wie wanneer inlogde (ook mislukte pogingen), klantgegevens bekeek, wijzigde, exporteerde of verwijderde, mailings verstuurde, de export voor de boekhouder maakte, instellingen of accounts wijzigde en back-ups terugzette. Twee jaar bewaard.
+
+**Inzageverzoek:** open de klant en kies *Gegevens exporteren*: een bestand met alles wat er van die klant is vastgelegd. **Mailings** krijgen automatisch een afmeldlink; wie zich afmeldt krijgt geen mailings meer, wel berichten over eigen afspraken.
+
+Wie dit aan meerdere salons aanbiedt: zie [docs/avg-checklist.md](docs/avg-checklist.md) (verwerkersovereenkomst, subverwerkers, datalekken).
+
 ### Engelse versie (NL/EN-knop)
 
 Zowel de boekingssite als de salonkant (agenda, kassa, instellingen…) zijn er ook in het Engels. Rechtsboven staat een knop **EN** / **NL** naast de knop voor donker/licht; de keuze wordt per browser onthouden. Wie nog niets gekozen heeft, krijgt Nederlands als de browser Nederlands als taal heeft, anders Engels.
@@ -244,8 +256,6 @@ Zolang er maar één salon is, werkt elk adres zoals voorheen.
 ## Nog niet gebouwd
 
 - Sms (berichten gaan via e-mail of WhatsApp)
-- Afmeldlink in mailings (nu zet je zelf *Geen mailings sturen* aan bij de klant)
-- AVG: gegevens van een klant exporteren (inzageverzoek), klanten automatisch anonimiseren na een in te stellen termijn, logboek van wie wat bekeek of wijzigde, privacyverklaring-link op de boekingspagina
 - Welke medewerker welke behandeling doet (nu doet iedereen alles)
 - Pinautomaat koppelen (nu registreer je alleen dat er gepind is)
 - Bonnen automatisch e-mailen (nu via je eigen mailprogramma)
@@ -273,7 +283,8 @@ src/s3.js              S3-compatibele opslag (R2, B2) zonder extra pakket
 platform-ui/           pagina /platform/ voor het beheer van alle salons
 src/notify.js          berichten versturen (e-mail met logo, WhatsApp)
 src/mollie.js          online betalen via Mollie
-public/                boekingspagina (index.html, book.js), afspraak-, betaal- en factuurpagina
+public/                boekingspagina (index.html, book.js), afspraak-, betaal-, factuur- en afmeldpagina
+docs/                  voorbeeld-privacyverklaring en AVG-checklist
 public/admin/          agenda, kassa, rooster en beheer
 public/admin/xlsx.js   Excel (.xlsx) en CSV lezen en schrijven, zonder externe bibliotheek
 public/admin/xls.js    oud Excel-formaat (.xls) lezen

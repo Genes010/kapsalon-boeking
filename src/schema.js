@@ -377,6 +377,16 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE INDEX IF NOT EXISTS users_invite ON users(invite_token);
 
+CREATE TABLE IF NOT EXISTS audit_log (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  at        TEXT NOT NULL,
+  user_id   INTEGER,
+  actor     TEXT NOT NULL DEFAULT '',   -- naam van het account (of "salonwachtwoord")
+  action    TEXT NOT NULL,              -- bv. 'Klant bekeken'
+  detail    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS audit_at ON audit_log(at);
+
 `;
 
 const hasColumn = (db, table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);

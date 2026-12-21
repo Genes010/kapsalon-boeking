@@ -10,6 +10,7 @@ function showSettingsTab(tab = SET.tab) {
   // Categorieën en export hebben eigen knoppen; daar is Opslaan niet nodig
   $('#settings-form .set-save').classList.toggle('hidden', ['prijzen', 'export', 'accounts', 'beheer'].includes(tab));
   if (tab === 'accounts') renderAccounts();
+  if (tab === 'privacy') renderPrivacy();
   if (tab === 'beheer') renderBackups();
   if (tab === 'betalen') renderMollieKey();
   if (tab === 'export') initExport();

@@ -296,3 +296,70 @@ test('afzender krijgt de naam van de salon', () => {
   assert.equal(fromFor('noreply@kapper.app', 'Kapsalon "Bella"'), '"Kapsalon Bella" <noreply@kapper.app>');
   assert.equal(fromFor('Salon <a@b.nl>', 'X'), 'Salon <a@b.nl>');
 });
+
+test('AVG: export, afmelden, logboek, bewaartermijn', async () => {
+  const db = openDb(':memory:');
+  let today = '2026-12-21';
+  const app = createApp(db, { password: 'geheim', secret: 's', now: () => ({ date: today, minutes: 600 }), stamp: () => `${today} 10:00:00`, channels: { email: true } });
+  const server = await listen(app);
+  try {
+    const a = client(server.address().port);
+    await a.call('POST', '/api/admin/login', { password: 'geheim' });
+    const mk = await a.call('POST', '/api/admin/users', { name: 'Anouk', email: 'anouk@example.com' });
+    const tok = new URL(mk.body.link).searchParams.get('invite');
+    await a.call('POST', `/api/auth/invite/${tok}`, { password: 'lang-genoeg-1' });
+
+    // Klant met afspraak en notitie
+    const c1 = await a.call('POST', '/api/admin/customers', { first_name: 'Eva', last_name: 'Oud', email: 'eva@example.com', phone: '0611111111' });
+    const id = c1.body.id;
+    await a.call('POST', `/api/admin/customers/${id}/notes`, { text: 'Gevoelige hoofdhuid' });
+    db.prepare("INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, status, source, token, created_at) VALUES (?, 1, 1, '2023-03-01', 600, 645, 'done', 'salon', 'tok-eva', '2023-03-01 09:00:00')").run(id);
+    db.prepare("UPDATE customers SET created_at = '2023-01-01 10:00:00' WHERE id = ?").run(id);
+
+    // Inzage-export: alles, zonder tokens
+    const ex = await a.call('GET', `/api/admin/customers/${id}/export`);
+    assert.equal(ex.status, 200);
+    assert.equal(ex.body.klant.first_name, 'Eva');
+    assert.equal(ex.body.customer_notes[0].text, 'Gevoelige hoofdhuid');
+    assert.equal(ex.body.appointments.length, 1);
+    assert.ok(ex.body.appointments[0].behandeling);
+    assert.equal(JSON.stringify(ex.body).includes('tok-eva'), false);
+
+    // Mailing krijgt een afmeldlink; afmelden via die link
+    const ml = await a.call('POST', '/api/admin/mailing/send', { subject: 'Nieuws', body: 'Hoi {voornaam}!', filter: { last: 'any' } });
+    assert.equal(ml.status, 201, JSON.stringify(ml.body));
+    const mail = db.prepare("SELECT body FROM messages WHERE kind = 'mailing' AND customer_id = ?").get(id);
+    const link = mail.body.match(/afmelden\.html\?k=(\S+)/);
+    assert.ok(link, mail.body);
+    const pub = client(server.address().port);
+    const u = await pub.call('GET', `/api/unsubscribe/${link[1]}`);
+    assert.equal(u.body.subscribed, true);
+    assert.equal(u.body.first_name, 'Eva');
+    assert.equal((await pub.call('POST', `/api/unsubscribe/${link[1]}`, {})).body.subscribed, false);
+    assert.equal(db.prepare('SELECT no_mailing FROM customers WHERE id = ?').get(id).no_mailing, 1);
+    assert.equal((await pub.call('GET', '/api/unsubscribe/verkeerd-maar-lang-genoeg-token')).status, 404);
+
+    // Logboek: inloggen, klant bekeken, export, mailing
+    await a.call('GET', `/api/admin/customers/${id}`);
+    const log = (await a.call('GET', '/api/admin/audit')).body.rows.map((r) => `${r.actor}|${r.action}`);
+    for (const want of ['Anouk|Klant bekeken', 'Anouk|Klantgegevens geëxporteerd (inzageverzoek)', 'Anouk|Mailing verstuurd', 'Anouk|Account aangemaakt'.replace('Anouk', 'salonwachtwoord')]) {
+      assert.ok(log.includes(want), `${want} ontbreekt in ${log.join(', ')}`);
+    }
+    assert.equal((await a.call('GET', '/api/admin/audit?q=inzage')).body.rows.length, 1);
+
+    // Bewaartermijn: Eva is sinds maart 2023 niet geweest
+    const pre = await a.call('GET', '/api/admin/privacy/retention?months=24');
+    assert.equal(pre.body.count, 1);
+    assert.equal((await a.call('GET', '/api/admin/privacy/retention?months=60')).body.count, 0);
+    assert.equal((await a.call('PUT', '/api/admin/settings', { retention_months: 3 })).status, 400);
+    assert.equal((await a.call('PUT', '/api/admin/settings', { retention_months: 24 })).status, 200);
+    today = '2026-12-22'; // volgende dag: huishouden draait
+    await a.call('GET', `/api/admin/calendar?from=${today}`);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM customers WHERE id = ?').get(id).n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM customer_notes').get().n, 0);
+    assert.equal(db.prepare("SELECT customer_id FROM appointments WHERE token = 'tok-eva'").get().customer_id, null); // afspraak blijft, zonder naam
+    const log2 = (await a.call('GET', '/api/admin/audit?q=bewaartermijn')).body.rows;
+    assert.equal(log2.length, 1);
+    assert.equal(log2[0].actor, 'automatisch');
+  } finally { server.close(); }
+});

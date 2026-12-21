@@ -708,3 +708,4 @@ body.moving .cal-col .appt { opacity: .55; }
 .bk-facts { margin: 0 0 .5rem; padding-left: 1.1rem; line-height: 1.7; }
 .set-actions input[type=file] { max-width: 100%; }
 .login .linkbtn { color: var(--accent); text-decoration: underline; }
+.nowrap { white-space: nowrap; }

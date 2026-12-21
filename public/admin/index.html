@@ -249,7 +249,7 @@
     <section data-view="instellingen" class="view hidden">
       <div class="page">
         <div class="set-layout">
-          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
+          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button><button type="button" data-set="privacy">Privacy</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
           <form class="card" id="settings-form">
             <div class="set-pane" data-pane="salon">
           <h2>Salon</h2>
@@ -258,8 +258,7 @@
           <label><span>Telefoon</span><input name="phone"></label>
           <label><span>E-mailadres van de salon</span><input name="salon_email" type="email" placeholder="info@jouwsalon.nl"></label>
           <p class="meta-line" style="margin-top:-.4rem">Antwoordt een klant op een e-mail van de site, dan komt het antwoord hier.</p>
-          <label><span>Link naar je privacyverklaring</span><input name="privacy_url" type="url" placeholder="https://www.jouwsalon.nl/privacy"></label>
-          <p class="meta-line" style="margin-top:-.4rem">Staat onderaan de boekingspagina. Nog geen privacyverklaring? Zie de README voor een voorbeeld.</p>
+
           <h3>Logo</h3>
           <div class="logo-row"><div class="logo-prev" id="logo-prev"></div>
             <div><button type="button" class="btn small ghost" id="logo-pick">Logo kiezen</button> <button type="button" class="btn small ghost danger-ghost hidden" id="logo-del">Verwijderen</button>
@@ -419,6 +418,24 @@
           </div>
           <div id="exp-sum" class="meta-line"></div>
           <div class="set-actions"><button type="button" class="btn" id="exp-xlsx">Download Excel</button> <button type="button" class="btn ghost" id="exp-csv">Bonnen als CSV</button></div>
+            </div>
+            <div class="set-pane" data-pane="privacy">
+          <h2>Privacy (AVG)</h2>
+          <label><span>Link naar je privacyverklaring</span><input name="privacy_url" type="url" placeholder="https://www.jouwsalon.nl/privacy"></label>
+          <p class="meta-line" style="margin-top:-.4rem">Staat onderaan de boekingspagina en bij het boekingsformulier. Nog geen privacyverklaring? <a href="https://github.com/genes010/kapsalon-boeking/blob/main/docs/privacyverklaring-voorbeeld.md" target="_blank" rel="noopener">Hier staat een voorbeeld</a> dat je kunt aanpassen.</p>
+          <h3>Bewaartermijn</h3>
+          <div class="row2">
+            <label><span>Klanten automatisch wissen als ze zo lang niet geweest zijn</span><select name="retention_months" id="ret-months">
+              <option value="0">Nooit (uit)</option><option value="12">1 jaar</option><option value="24">2 jaar</option><option value="36">3 jaar</option><option value="60">5 jaar</option><option value="84">7 jaar</option></select></label>
+            <div class="meta-line" id="ret-preview" style="align-self:end"></div>
+          </div>
+          <p class="meta-line">Gewist worden naam, contactgegevens, notities, kleurrecepten en de geschiedenis. Afspraken en bonnen blijven (zonder naam) voor de boekhouding. Klanten op de zwarte lijst of met een geplande afspraak worden niet gewist. Dit gebeurt elke nacht.</p>
+          <h3>Logboek</h3>
+          <p class="meta-line" style="margin-top:0">Wie wanneer inlogde, klantgegevens bekeek, wijzigde, exporteerde of verwijderde, mailings verstuurde en instellingen veranderde. Wordt 2 jaar bewaard.</p>
+          <div class="row2"><label><span>Zoeken</span><input id="audit-q" placeholder="Naam, actie of klant"></label><span></span></div>
+          <div id="audit-list"></div>
+          <h3>Gegevens van één klant</h3>
+          <p class="meta-line" style="margin-top:0">Vraagt een klant welke gegevens je hebt (inzageverzoek), open dan de klant en kies <em>Gegevens exporteren</em>. Wil een klant gewist worden: <em>Gegevens bewerken → Klant verwijderen</em>.</p>
             </div>
             <div class="set-pane" data-pane="accounts">
           <h2>Accounts</h2>
