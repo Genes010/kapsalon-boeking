@@ -714,3 +714,54 @@ body.moving .cal-col .appt { opacity: .55; }
 .embed-code { margin: 0 0 .8rem; }
 .embed-code .copy-row { margin-top: .3rem; }
 .embed-code input { font-family: ui-monospace, Menlo, monospace; font-size: .82rem; }
+
+/* Barcode scannen met de camera (scanner.js) */
+.pos-qrow { display: flex; gap: .5rem; align-items: center; }
+.pos-qrow .search { flex: 1; min-width: 0; }
+.pos-qrow .btn { white-space: nowrap; }
+.scan-over { position: fixed; inset: 0; z-index: 45; background: #000; color: #fff; overflow: hidden; }
+.scan-over.paused { visibility: hidden; }
+.scan-over video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-frame { position: absolute; left: 50%; top: 45%; width: min(78vw, 420px); height: min(30vw, 160px); transform: translate(-50%, -50%);
+  border: 3px solid rgba(255,255,255,.9); border-radius: 14px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35); pointer-events: none; }
+.scan-frame span { position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #ff4d4d; box-shadow: 0 0 8px #ff4d4d; animation: scanline 1.6s ease-in-out infinite alternate; }
+@keyframes scanline { from { transform: translateY(-40px); } to { transform: translateY(40px); } }
+.scan-over.hit .scan-frame { border-color: #4cd964; }
+.scan-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; gap: .5rem;
+  padding: max(.75rem, env(safe-area-inset-top)) .75rem .75rem; background: linear-gradient(rgba(0,0,0,.6), transparent); }
+.scan-seg { margin: 0; }
+.scan-seg button { color: #fff; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.3); }
+.scan-seg button.on { background: #fff; color: #111; }
+.scan-x { font-size: 2rem; line-height: 1; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; cursor: pointer; }
+.scan-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 1rem .75rem max(1rem, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.75) 30%); }
+.scan-hint { text-align: center; font-size: .9rem; opacity: .9; margin-bottom: .5rem; }
+.scan-log { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .6rem; font-size: .95rem; }
+.scan-log div { background: rgba(255,255,255,.14); border-radius: 8px; padding: .4rem .6rem; }
+.scan-log div.old { opacity: .6; font-size: .85rem; }
+.scan-log .warn { color: #ffcf66; }
+.scan-manual { display: flex; gap: .5rem; }
+.scan-manual input { flex: 1; min-width: 0; padding: .55rem .7rem; border-radius: 8px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.4); color: #fff; font-size: 1rem; }
+
+/* Telefoon: de bovenbalk mag de pagina niet breder maken dan het scherm (tabbladen scrollen opzij) */
+@media (max-width: 700px) {
+  .topbar { gap: .5rem; padding: 0 .5rem; }
+  .topbar #brand { display: none; }
+  .topbar .tabs { flex: 1; min-width: 0; }
+  .topbar .right { gap: .5rem; }
+  .topbar .right > a { display: none; }
+  .topbar .actor-select { max-width: 7.5rem; }
+}
+
+/* Volgende afspraak plannen (planner.js) */
+.plan-next { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .5rem 0; padding: .5rem .6rem; border: 1px dashed var(--line); border-radius: 10px; }
+.plan-next .pn-lbl { font-weight: 600; font-size: .9rem; }
+.plan-next .pn-btns { display: flex; flex-wrap: wrap; gap: .35rem; }
+#done-plan { justify-content: center; margin-top: 1rem; }
+.plan-bar { background: #e6f4ea; color: #17462a; border-color: #a8d5b5; }
+[data-theme="dark"] .plan-bar { background: #163222; color: #c4ecd0; border-color: #2c6b44; }
+.cal-col .plan-slot { position: absolute; left: 3px; right: 3px; z-index: 7; border: 2px dashed #2e9e57; border-radius: 6px;
+  background: color-mix(in srgb, #2e9e57 14%, transparent); cursor: pointer; font-size: .75rem; font-weight: 600; color: #17462a; padding: 2px 4px; overflow: hidden; }
+.cal-col .plan-slot:hover { background: color-mix(in srgb, #2e9e57 28%, transparent); }
+.cal-col .plan-slot.best { border-style: solid; background: color-mix(in srgb, #2e9e57 26%, transparent); box-shadow: 0 0 0 2px rgba(46,158,87,.25); }
+[data-theme="dark"] .cal-col .plan-slot { color: #c4ecd0; }
+body.planning .appt { opacity: .75; }

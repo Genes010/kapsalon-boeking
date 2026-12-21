@@ -1,0 +1,54 @@
+// Ronde 12: scannen met de telefoon (wachtrij naar de kassa) en de volgende afspraak plannen
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb, setSettings } from '../src/db.js';
+import { createApi } from '../src/api.js';
+
+const mk = () => {
+  const db = openDb(':memory:');
+  const api = createApi(db, { now: () => ({ date: '2026-12-21', minutes: 600 }), stamp: () => '2026-12-21 10:00:00' });
+  const h = (m, p, b) => api.handle(m, p.split('?')[0], new URLSearchParams(p.split('?')[1] || ''), b || {}, { admin: true, actor: 'Mo' });
+  return { db, h };
+};
+
+test('telefoon scant, kassa haalt het op (één keer)', () => {
+  const { db, h } = mk();
+  const p = h('POST', 'admin/products', { name: 'Shampoo', price_cents: 1995, stock: 5, barcode: '8712345678906' }).body;
+  assert.equal(h('GET', 'admin/pos/barcode?code=8712345678906').body.product.id, p.id);
+  assert.equal(h('GET', 'admin/pos/barcode?code=000').body.product, null);
+  assert.equal(h('POST', 'admin/pos/scans', { barcode: '000', device: 'tel' }).status, 404);
+  assert.equal(h('POST', 'admin/pos/scans', { barcode: '8712345678906', device: 'tel' }).status, 201);
+  assert.equal(h('POST', 'admin/pos/scans', { product_id: p.id, device: 'tel', qty: 2 }).status, 201);
+  // de telefoon zelf krijgt zijn eigen scans niet terug
+  assert.deepEqual(h('POST', 'admin/pos/scans/claim', { device: 'tel' }).body, []);
+  const got = h('POST', 'admin/pos/scans/claim', { device: 'surface' }).body;
+  assert.deepEqual(got.map((r) => [r.product_id, r.qty]), [[p.id, 1], [p.id, 2]]);
+  assert.equal(got[0].actor, 'Mo');
+  assert.deepEqual(h('POST', 'admin/pos/scans/claim', { device: 'surface2' }).body, []);
+  assert.equal(db.prepare('SELECT stock FROM products WHERE id = ?').get(p.id).stock, 5); // voorraad pas bij afrekenen
+});
+
+test('volgende afspraak: voorkeur van de klant en handige tijden in een week', () => {
+  const { db, h } = mk();
+  setSettings(db, { slot_mode: 'strak', slot_empty_day: false });
+  const c = h('POST', 'admin/customers', { first_name: 'Vera' }).body;
+  // twee keer op dinsdag rond 10:00, om de 6 weken
+  for (const d of ['2026-10-06', '2026-11-17']) {
+    const r = h('POST', 'admin/appointments', { customer_id: c.id, staff_id: 1, service_id: 1, date: d, start: '10:00', allow_overlap: true });
+    assert.equal(r.status, 201, r.body.error);
+  }
+  const info = h('GET', `admin/plan-info?customer_id=${c.id}`).body;
+  assert.equal(info.interval_weeks, 6);
+  assert.deepEqual([info.pref.weekday, info.pref.start_min], [2, 600]);
+  // week met een afspraak op dinsdag 09:00-10:00: aansluitend wordt 10:00 voorgesteld, niet 10:15
+  h('POST', 'admin/appointments', { customer_name: 'x', customer: { first_name: 'Ander' }, staff_id: 1, service_id: 1, date: '2027-02-02', start: '09:00', duration_min: 60 });
+  const r = h('GET', 'admin/plan-slots?from=2027-02-01&days=7&duration=50&staff_id=1&service_id=1');
+  assert.equal(r.status, 200, r.body.error);
+  const tue = r.body.slots.filter((s) => s.date === '2027-02-02').map((s) => s.time);
+  assert.ok(tue.includes('10:00'), tue.join(','));
+  assert.ok(!tue.includes('10:15'));
+  assert.ok(r.body.slots.every((s) => s.staff_ids.every((id) => id === 1)));
+  assert.equal(h('GET', 'admin/plan-slots?from=2027-02-01&duration=2').status, 400);
+  assert.equal(h('POST', `admin/customers/${c.id}/rebook`, { weeks: 8 }).body.rebook_weeks, 8);
+  assert.equal(h('GET', `admin/plan-info?customer_id=${c.id}`).body.rebook_weeks, 8);
+});

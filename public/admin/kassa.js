@@ -142,13 +142,15 @@ function renderCatalog() {
   // (Het zoekveld opnieuw opbouwen haalt de cursor eruit, op tablets ook het toetsenbord.)
   if (!$('#pos-q', box)) {
     box.innerHTML = `
-    <input id="pos-q" class="search" placeholder="Zoeken of barcode scannen" autocomplete="off">
+    <div class="pos-qrow"><input id="pos-q" class="search" placeholder="Zoeken of barcode scannen" autocomplete="off">
+    <button type="button" class="btn" id="pos-scan" title="Barcode scannen met de camera">📷 Scan product</button></div>
     <div class="seg" style="margin:.6rem 0">
       <button data-cat="service" class="${K.cat === 'service' ? 'on' : ''}">Behandelingen</button>
       <button data-cat="product" class="${K.cat === 'product' ? 'on' : ''}">Producten</button>
       <button data-cat="other" class="${K.cat === 'other' ? 'on' : ''}">Cadeaubon / overig</button>
     </div><div class="pos-scroll"></div>`;
     const qi = $('#pos-q', box);
+    $('#pos-scan', box).onclick = () => openScanner();
     qi.oninput = debounce(renderCatalog, 150);
     qi.onkeydown = (e) => {
       if (e.key !== 'Enter') return;
@@ -233,6 +235,7 @@ function renderTicket() {
   $('#pos-ticket').innerHTML = `
     <div class="tk-cust" id="tk-cust"></div>
     ${t.appts.map((a) => `<div class="tk-appt">Afspraak${a.customer_id && a.customer_id !== t.customer?.id ? ` <strong>${esc(a.customer_name)}</strong>` : ''}: ${esc(a.label)} <button class="linkish" data-unlink="${a.id}">verwijderen</button></div>`).join('')}
+    ${planSourceFromTicket(t) ? planButtonsHtml('tk-plan') : ''}
     <div class="tk-appt-add"><button class="linkish" id="tk-appt-btn">+ Afspraak toevoegen (samen afrekenen)</button><div id="tk-appt-pick"></div></div>
     <div class="tk-lines">
       ${t.lines.length ? t.lines.map((l, i) => `
@@ -288,6 +291,7 @@ function renderTicket() {
 
   renderTicketCustomer();
   const root = $('#pos-ticket');
+  wirePlanButtons($('#tk-plan', root), planSourceFromTicket(t));
   $$('[data-unlink]', root).forEach((b) => (b.onclick = () => removeApptFromTicket(Number(b.dataset.unlink))));
   $('#tk-appt-btn').onclick = () => openApptPicker(false);
   if (t.appts.length === 1 && !t.autoPicked) { t.autoPicked = true; openApptPicker(true); }
@@ -391,6 +395,7 @@ async function submitSale(allowNegative) {
   $('#tk-pay').disabled = true;
   try {
     const sale = await api('/api/admin/sales', { method: 'POST', body });
+    K.lastPlan = planSourceFromTicket(t); // voor de knoppen "Volgende afspraak" na het afrekenen
     K.ticket = newTicket();
     await loadBoot(); // voorraad bijwerken
     renderPOS();
@@ -417,8 +422,10 @@ function showSaleDone(sale) {
       <a class="btn ghost" href="bon.html?id=${sale.id}&print=1" target="_blank">Bon printen</a>
       ${autoMail ? `<span class="btn ghost" aria-live="polite" id="auto-mail">Bon mailen naar ${esc(sale.email)}…</span>` : receiptMailButton(sale, st, sale.email ? `Mailen naar ${sale.email}` : 'Bon mailen')}
       <button class="btn" onclick="closeModal()">Nieuwe verkoop</button>
-    </div>`);
+    </div>
+    ${K.lastPlan ? planButtonsHtml('done-plan') : ''}`);
   wireReceiptMail(sale, st);
+  wirePlanButtons($('#done-plan'), K.lastPlan);
   if (autoMail) emailReceipt(sale, st).then((r) => { const el = $('#auto-mail'); if (el) el.textContent = r ? `✓ Bon gemaild naar ${r.sent_to}` : 'Mailen lukte niet'; });
 }
 

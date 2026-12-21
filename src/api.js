@@ -3294,6 +3294,93 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { sale: s, settings: getSettings(db) };
   });
 
+  // ---------- Scannen met de telefoon (barcode) ----------
+  /** Product bij een barcode; null als onbekend. Verf en ander verbruik niet (dat verkoop je niet). */
+  const productByBarcode = (code) => {
+    const c = str(code, 60);
+    return c ? db.prepare('SELECT * FROM products WHERE barcode = ? AND active = 1 AND consumable = 0 ORDER BY id LIMIT 1').get(c) || null : null;
+  };
+  admin('GET', 'pos/barcode', ({ q }) => {
+    const p = productByBarcode(q.get('code'));
+    return { product: p };
+  });
+  /** Telefoon: gescand product naar de kassa sturen (die het ophaalt) */
+  admin('POST', 'pos/scans', ({ b, actor }) => {
+    const p = b.product_id ? db.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(Number(b.product_id)) : productByBarcode(b.barcode);
+    if (!p) throw notFound('Product met deze barcode');
+    const qty = Math.min(Math.max(int(b.qty) || 1, 1), 99);
+    const id = Number(db.prepare('INSERT INTO pos_scans (at, product_id, qty, device, actor) VALUES (?, ?, ?, ?, ?)')
+      .run(stamp(), p.id, qty, str(b.device, 40), str(actor, 60)).lastInsertRowid);
+    return created({ id, product: p, qty });
+  });
+  /** Kassa: scans van andere apparaten ophalen (elke scan komt maar op één kassa) */
+  admin('POST', 'pos/scans/claim', ({ b }) => {
+    const device = str(b.device, 40);
+    if (!device) throw bad('Geen apparaat');
+    const today = now().date;
+    return tx(db, () => {
+      db.prepare('DELETE FROM pos_scans WHERE at < ?').run(addDays(today, -2));
+      const rows = db.prepare('SELECT * FROM pos_scans WHERE claimed_by IS NULL AND device != ? AND at >= ? ORDER BY id').all(device, today);
+      const mark = db.prepare('UPDATE pos_scans SET claimed_by = ?, claimed_at = ? WHERE id = ? AND claimed_by IS NULL');
+      return rows.filter((r) => mark.run(device, stamp(), r.id).changes).map((r) => ({ id: r.id, product_id: r.product_id, qty: r.qty, actor: r.actor }));
+    });
+  });
+
+  // ---------- Volgende afspraak plannen (vanuit de kassa) ----------
+  /** Vaste tussenperiode en voorkeursdag/-tijd van een klant, uit de vorige afspraken */
+  admin('GET', 'plan-info', ({ q }) => {
+    const c = db.prepare('SELECT id, rebook_weeks FROM customers WHERE id = ?').get(Number(q.get('customer_id')));
+    if (!c) throw notFound('Klant');
+    const rows = db.prepare(`SELECT date, start_min FROM appointments WHERE customer_id = ? AND status = 'booked' AND date <= ?
+      ORDER BY date DESC, start_min LIMIT 12`).all(c.id, addDays(now().date, 60));
+    const dates = [...new Set(rows.map((r) => r.date))];
+    const past = dates.filter((d) => d <= now().date);
+    let interval = null;
+    if (past.length >= 2) {
+      const days = (Date.parse(past[0]) - Date.parse(past[1])) / 86400000;
+      const w = Math.round(days / 7);
+      if (w >= 2 && w <= 26) interval = w;
+    }
+    // Voorkeursdag: de weekdag die het vaakst voorkomt (minstens 2 keer), met de gebruikelijke begintijd
+    const byDay = {};
+    for (const r of rows.slice(0, 8)) (byDay[new Date(`${r.date}T12:00:00Z`).getUTCDay()] ||= []).push(r.start_min);
+    const best = Object.entries(byDay).sort((a, b) => b[1].length - a[1].length)[0];
+    let pref = null;
+    if (best && best[1].length >= 2) {
+      const times = best[1].slice().sort((a, b) => a - b);
+      pref = { weekday: Number(best[0]), start_min: times[Math.floor(times.length / 2)], count: times.length };
+    }
+    return { rebook_weeks: c.rebook_weeks || null, interval_weeks: interval, pref };
+  });
+  /** Handige tijden (zoals de strakke agenda online) voor een vervolgafspraak in een week */
+  admin('GET', 'plan-slots', ({ q }) => {
+    const from = q.get('from');
+    if (!isValidDate(from)) throw bad('Ongeldige datum');
+    const days = Math.min(Math.max(Number(q.get('days')) || 7, 1), 14);
+    const duration = Number(q.get('duration'));
+    if (!Number.isInteger(duration) || duration < 5 || duration > 720) throw bad('Ongeldige duur');
+    const gapMin = Number(q.get('gap_min')) || 0;
+    const pseudo = { duration_min: duration, apply_min: gapMin ? Number(q.get('gap_start')) || 0 : 0, process_min: gapMin };
+    const svc = q.get('service_id') ? service(q.get('service_id')) : null;
+    let staffList = staffFor(q.get('staff_id'), svc);
+    if (!staffList.length) staffList = staffFor(q.get('staff_id'));
+    const st = slotSettings();
+    const settings = { ...st, min_notice_min: 0, max_days_ahead: 3650, slot_mode: st.slot_mode === 'uit' ? 'strak' : st.slot_mode };
+    const getWork = workGetter(from, addDays(from, days - 1));
+    const out = [];
+    for (let i = 0; i < days; i++) {
+      const date = addDays(from, i);
+      for (const s of onlineSlots(getBusy, settings, { date, service: pseudo, staffList, now: now(), getWork })) out.push({ date, ...s });
+    }
+    return { slots: out, mode: settings.slot_mode };
+  });
+  admin('POST', 'customers/(\\d+)/rebook', ({ b, m }) => {
+    const w = Number(b.weeks);
+    if (!Number.isInteger(w) || w < 1 || w > 52) throw bad('Ongeldig aantal weken');
+    if (!db.prepare('UPDATE customers SET rebook_weeks = ? WHERE id = ?').run(w, Number(m[1])).changes) throw notFound('Klant');
+    return { rebook_weeks: w };
+  });
+
   /** Bon mailen naar de klant (de tekst maakt de kassa, net als bij printen) */
   admin('POST', 'sales/(\\d+)/email', ({ b, m, actor }) => {
     const s = getSale(m[1]);

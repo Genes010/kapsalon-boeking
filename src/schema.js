@@ -361,6 +361,17 @@ CREATE TABLE IF NOT EXISTS online_payments (
   paid_at        TEXT,
   used_sale_id   INTEGER                          -- verrekend op deze bon
 );
+-- Gescand met de telefoon, voor de kassa op een ander apparaat (bv. de Surface): die haalt ze op
+CREATE TABLE IF NOT EXISTS pos_scans (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          TEXT NOT NULL,
+  product_id  INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  qty         INTEGER NOT NULL DEFAULT 1,
+  device      TEXT NOT NULL DEFAULT '',
+  actor       TEXT NOT NULL DEFAULT '',
+  claimed_by  TEXT,
+  claimed_at  TEXT
+);
 CREATE TABLE IF NOT EXISTS users (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   name           TEXT NOT NULL,

@@ -354,6 +354,7 @@ function renderCalendar(from, days) {
   } else cal.scrollTop = prevScroll;
 
   bindCalendar(cols, lo);
+  if (S.planning) drawPlanSlots(cols, lo);
 }
 
 function matchCol(a, c) {
@@ -371,16 +372,22 @@ function bindCalendar(cols, lo) {
     const c = cols[Number(col.dataset.col)];
     const hover = $('.hover-slot', col);
     col.addEventListener('mousemove', (e) => {
-      if (e.target.closest('.appt') && !S.moving) { hover.style.display = 'none'; return; }
+      if ((e.target.closest('.appt') && !S.moving && !S.planning) || e.target.closest('.plan-slot')) { hover.style.display = 'none'; return; }
       hover.style.display = '';
       const m = minuteAt(col, e.clientY);
-      const len = S.moving ? S.moving.end_min - S.moving.start_min : stepMin;
+      const ghost = S.moving || S.planning;
+      const len = S.moving ? S.moving.end_min - S.moving.start_min : S.planning ? S.planning.span : stepMin;
       hover.style.top = `${(m - lo) * PX_PER_MIN}px`;
       hover.style.height = `${len * PX_PER_MIN}px`;
-      hover.classList.toggle('ghost', !!S.moving);
-      hover.textContent = S.moving ? `${toHHMM(m)}–${toHHMM(m + len)} ${S.moving.customer_name || ''}` : toHHMM(m);
+      hover.classList.toggle('ghost', !!ghost);
+      hover.textContent = ghost ? `${toHHMM(m)}–${toHHMM(m + len)} ${ghost.customer_name || ''}` : toHHMM(m);
     });
     col.addEventListener('click', (e) => {
+      if (S.planning) {
+        // Volgende afspraak plannen: een gemarkeerde tijd, of zelf een plek kiezen
+        const slot = e.target.closest('.plan-slot');
+        return planHere(c, slot ? Number(slot.dataset.min) : minuteAt(col, e.clientY));
+      }
       if (S.moving) {
         // Verplaatsen: elke plek mag (ook over een andere afspraak heen; dan volgt de vraag of dat goed is)
         if (e.target.closest('.appt')?.dataset.id === String(S.moving.id)) return;
@@ -402,7 +409,7 @@ function bindCalendar(cols, lo) {
 }
 
 function startDrag(e, el, cols, lo, stepMin) {
-  if (e.button !== 0 || S.moving) return;
+  if (e.button !== 0 || S.moving || S.planning) return;
   const a = S.appts.find((x) => x.id === Number(el.dataset.id));
   const startY = e.clientY, startX = e.clientX;
   const origTop = parseFloat(el.style.top);
@@ -1157,12 +1164,14 @@ async function saveSettings(e) {
 }
 
 // ---------- Hulpjes ----------
-function openModal(title, html, { wide = false } = {}) {
+function openModal(title, html, { wide = false, onClose = null } = {}) {
+  const prev = S.modalOnClose; S.modalOnClose = null; if (prev) prev();
   $('#modal-title').textContent = title;
   $('#modal-title').closest('.modal').classList.toggle('wide', wide);
   $('#modal-body').innerHTML = html;
   S.modalGuard = S.modalDirty = null; // een nieuw venster heeft (nog) geen "niet opgeslagen"-bewaking
   $('#overlay').classList.remove('hidden');
+  S.modalOnClose = onClose;
 }
 /** Sluiten. Een venster kan S.modalGuard zetten: geeft die false terug, dan blijft het open (bv. om eerst te vragen of je wilt opslaan).
  *  closeModal(true) sluit altijd. */
@@ -1170,6 +1179,7 @@ function closeModal(force) {
   if (force !== true && S.modalGuard && S.modalGuard() === false) return;
   S.modalGuard = S.modalDirty = null;
   $('#overlay').classList.add('hidden');
+  const cb = S.modalOnClose; S.modalOnClose = null; if (cb) cb();
 }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 function toast(msg) {

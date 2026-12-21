@@ -207,6 +207,27 @@ Bij *Instellingen → Agenda en online boeken → Op je eigen website* staan de 
 
 Het kader groeit mee met de inhoud, dus geen tweede schuifbalk. De balk met de salonnaam wordt in het kader rustig (de site heeft al een eigen kop). Online betalen opent in het hele venster, want betaalpagina's mogen niet in een kader; na het betalen komt de klant op de betaalpagina van het boeksysteem. Kan je site geen scripts aan, gebruik dan gewoon een link of knop naar het adres van de boekingspagina. De beheerpagina's kunnen niet in een andere site worden ingebouwd (beveiliging).
 
+### Telefoon als barcodescanner
+
+In *Kassa → Afrekenen* staat naast het zoekveld de knop **📷 Scan product**. Die opent de achtercamera; houd de barcode (EAN) in het kader en het product komt op de bon (piepje en trilling). Herkennen gebeurt in de browser zelf: Chrome op Android heeft daar een ingebouwde functie voor, op de iPhone en elders wordt `zxing` gebruikt (meegeleverd, geen internet nodig). Lukt de camera niet, typ dan de cijfers onder de barcode in het veld onderaan.
+
+- **Op deze bon**: je scant en rekent af op hetzelfde apparaat.
+- **Naar de kassa**: je scant met je telefoon, en het product komt op de bon die openstaat op de kassa (bv. de Surface). De kassa kijkt elke paar seconden of er iets gescand is en meldt "📱 Gescand: …". Beide apparaten moeten ingelogd zijn op hetzelfde salonadres. (Dit werkt via de server; in de demo op GitHub Pages heeft elk apparaat zijn eigen gegevens, dus daar kan het niet tussen twee apparaten.)
+- **Onbekende barcode**: je krijgt meteen een formulier voor een nieuw product (naam, verkoopprijs, inkoopprijs, voorraad, categorie). Opslaan zet het bij *Producten* en op de bon.
+- **Voorraad**: gaat er bij het afrekenen af, zoals altijd (niet al bij het scannen, zodat een product dat van de bon gaat de voorraad niet verstoort).
+- De camera werkt alleen via **https** (dus op je echte adres; `http://` werkt alleen op de computer zelf).
+
+### Volgende afspraak plannen bij het afrekenen
+
+Rekent een klant een afspraak af, dan staan op de bon en in het venster *Betaald* de knoppen **+6 weken**, **+8 weken**, **+10 weken** en **Zelf kiezen**. Vooraan, met een ★, staat haar eigen termijn: de *vaste tussenperiode* van de klant als die is ingevuld, anders de tijd tussen haar laatste twee bezoeken. Eén tik:
+
+- de agenda springt naar die week, bij dezelfde medewerker; het rooster (ook diensten om de week) telt mee;
+- de behandeling(en) van vandaag staan klaar, met de duur en inwerktijd die ze vandaag hadden;
+- handige, aansluitende tijden in die week worden groen gemarkeerd (zoals de strakke/slimme agenda online). ★ = op haar vaste dag, zo dicht mogelijk bij haar gewone tijd (berekend uit haar vorige afspraken);
+- klik op een gemarkeerde tijd (of een andere plek in de agenda) en bevestig. Met *‹ week* / *week ›* kijk je een week eerder of later; *Stoppen* of Esc breekt af.
+
+Heeft de klant nog geen vaste tussenperiode, dan wordt die ingevuld met het gekozen aantal weken.
+
 ### Engelse versie (NL/EN-knop)
 
 Zowel de boekingssite als de salonkant (agenda, kassa, instellingen…) zijn er ook in het Engels. Rechtsboven staat een knop **EN** / **NL** naast de knop voor donker/licht; de keuze wordt per browser onthouden. Wie nog niets gekozen heeft, krijgt Nederlands als de browser Nederlands als taal heeft, anders Engels.
@@ -315,7 +336,7 @@ public/admin/xlsx.js   Excel (.xlsx) en CSV lezen en schrijven, zonder externe b
 public/admin/xls.js    oud Excel-formaat (.xls) lezen
 public/admin/pdftable.js  tabel uit een pdf halen
 public/admin/ocr.js    tekstherkenning op foto's (pakbon)
-public/admin/vendor/   pdf.js (Mozilla, Apache-2.0) en tesseract.js (Apache-2.0, Nederlandse taaldata MIT)
+public/admin/vendor/   pdf.js (Mozilla, Apache-2.0), tesseract.js (Apache-2.0, Nederlandse taaldata MIT) en zxing (barcodes, Apache-2.0)
 src/seed.js            standaard medewerkers, behandelingen en instellingen
 demo/                  demo: echte API met SQLite in de browser
 scripts/build-demo.mjs bouwt de demo
