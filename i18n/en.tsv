@@ -2190,3 +2190,29 @@ Verplaatst	Rescheduled
 Herinnering e-mail	Reminder email
 Herinnering WhatsApp	Reminder WhatsApp
 No-show	No-show
+Gemist / te laat	Missed / late
+Gemiste afspraak / te laat	Missed appointment / late
+Gemiste afspraak	Missed appointment
+Te laat gekomen	Arrived too late
+Niet gekomen (no-show)	Did not show up (no-show)
+Te laat afgezegd	Cancelled too late
+Overmacht / coulance	Force majeure / goodwill
+De klant kwam zo laat dat de afspraak niet meer door kon gaan.	The client arrived so late that the appointment could not go ahead.
+De klant is niet op komen dagen.	The client did not show up.
+De klant heeft binnen {0} uur voor de afspraak afgezegd.	The client cancelled within {0} hours of the appointment.
+Telt niet mee en er gaat geen mail.	Does not count and no email is sent.
+Vastleggen	Record
+Verstuur	Send
+Sla over	Skip
+Verstuur factuur	Send invoice
+Alleen loggen / coulance	Log only / goodwill
+Factuur maken zonder mail	Create invoice without email
+Afhandelen	Handle
+Waarschuwing (1e keer)	Warning (1st time)
+Factuurmail (2e keer of vaker)	Invoice email (2nd time or more)
+Telt mee binnen (maanden)	Counts within (months)
+Te laat afgezegd: binnen (uur)	Cancelled too late: within (hours)
+Waarschuwing verstuurd	Warning sent
+Waarschuwing overgeslagen	Warning skipped
+Alleen gelogd, geen factuur	Logged only, no invoice
+Vastgelegd als overmacht / coulance	Recorded as force majeure / goodwill

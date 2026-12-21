@@ -39,6 +39,13 @@ export const DEFAULT_SETTINGS = {
   deposit_text: 'De aanbetaling wordt verrekend bij je bezoek. Annuleer je op tijd, dan krijg je hem terug.',
   payment_request_subject: 'Betaalverzoek van {salon}',
   payment_request_template: 'Hoi {voornaam},\n\nHierbij het betaalverzoek voor {omschrijving}: {bedrag}.\n\nBetalen kan via deze link:\n{link}\n\nGroet,\n{salon}',
+  // Gemiste afspraak: 1e keer een waarschuwing, daarna een factuur voor het volledige bedrag
+  missed_window_months: 12,
+  missed_cancel_hours: 24,
+  missed_warn_subject: 'Je afspraak bij {salon} op {datum}',
+  missed_warn_template: 'Hoi {voornaam},\n\n{reden_zin}\n\nDeze keer brengen we niets in rekening. Let op: gebeurt dit binnen {periode} nog een keer, dan rekenen we het volledige bedrag van de afspraak af ({bedrag}).\n\nKun je een keer niet? Laat het ons dan minstens {termijn} uur van tevoren weten via {mijn_afspraken} of bel {telefoon}.\n\nGroet,\n{salon}',
+  missed_invoice_subject: 'Factuur {nummer}: gemiste afspraak op {datum}',
+  missed_invoice_template: 'Hoi {voornaam},\n\n{reden_zin}\n\nDit is de {keer}e keer binnen {periode}. Zoals we je eerder hebben laten weten, brengen we daarom het volledige bedrag van de afspraak in rekening: {bedrag}.\n\nJe factuur bekijk en betaal je hier: {link}\nGraag betalen vóór {vervaldatum}.\n\nGroet,\n{salon}',
   noshow_subject: 'We hebben je gemist bij {salon}',
   noshow_template: 'Hoi {voornaam},\n\nWe hadden je verwacht op {datum} om {tijd} voor {behandeling}, maar je was er helaas niet. Jammer! Wil je een nieuwe afspraak maken? Dat kan via {boeken} of bel ons op {telefoon}.\n\nGroet,\n{salon}',
   reminders_manual: true, // herinneringen klaarzetten om zelf te sturen als automatisch versturen niet is ingesteld

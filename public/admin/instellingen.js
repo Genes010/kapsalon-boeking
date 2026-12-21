@@ -253,7 +253,7 @@ function renderEmbedCodes() {
 }
 
 /** Berichten: elk bericht een eigen tabblad, zodat je er één tegelijk ziet (alle velden blijven in het formulier) */
-const MSG_LABELS = { 'eigen-mail': 'Eigen e-mailadres', bevestiging: 'Bevestiging', verplaatst: 'Verplaatst', 'mijn-afspraken': 'Mijn afspraken', 'herinnering-mail': 'Herinnering e-mail', 'herinnering-wa': 'Herinnering WhatsApp', noshow: 'No-show', uitloop: 'Uitloop', overzicht: 'Afsprakenoverzicht', mailing: 'Mailing' };
+const MSG_LABELS = { 'eigen-mail': 'Eigen e-mailadres', bevestiging: 'Bevestiging', verplaatst: 'Verplaatst', 'mijn-afspraken': 'Mijn afspraken', 'herinnering-mail': 'Herinnering e-mail', 'herinnering-wa': 'Herinnering WhatsApp', gemist: 'Gemiste afspraak', noshow: 'No-show', uitloop: 'Uitloop', overzicht: 'Afsprakenoverzicht', mailing: 'Mailing' };
 function renderMsgTabs() {
   const nav = $('#msg-tabs');
   if (!nav) return;

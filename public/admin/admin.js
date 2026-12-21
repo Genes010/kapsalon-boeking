@@ -584,9 +584,10 @@ function openAppt(a) {
       </div>
       ${!isNew && !a.sale_id ? `<button type="button" class="btn ${a.status === 'no_show' ? 'ghost' : ''}" id="appt-checkout" style="width:100%;margin-top:.75rem">${a.status === 'no_show' ? 'No-show afrekenen (bv. kosten)' : 'Afrekenen'}</button>` : ''}
       ${!isNew && a.customer_id ? `<div class="appt-extra">
-        ${a.status === 'no_show'
-          ? `<div class="msg err" style="flex:1;margin:0">No-show: de klant is niet gekomen. ${a.email ? '<button type="button" class="linkish" id="appt-ns-mail">Mail sturen</button> · ' : ''}<button type="button" class="linkish" id="appt-ns-undo">Ongedaan maken</button></div>`
-          : apptStarted(a) ? '<button type="button" class="btn ghost small" id="appt-ns">🚫 No-show</button>' : ''}
+        ${a.missed ? missedLine(a)
+          : a.status === 'no_show' ? `<div class="msg err" style="flex:1;margin:0">No-show: de klant is niet gekomen. ${a.email ? '<button type="button" class="linkish" id="appt-ns-mail">Mail sturen</button> · ' : ''}<button type="button" class="linkish" id="appt-ns-undo">Ongedaan maken</button></div>`
+          : ''}
+        ${canMarkMissed(a) ? '<button type="button" class="btn ghost small" id="appt-missed" title="Te laat, no-show, te laat afgezegd of overmacht">⚠️ Gemist / te laat</button>' : ''}
         ${waNumber(a.phone) ? '<button type="button" class="btn ghost small wa-btn" id="appt-wa">💬 WhatsApp</button>' : ''}
         <button type="button" class="btn ghost small" id="appt-cust">👤 Klantpagina</button>
         ${a.status === 'booked' && a.date >= S.boot.today ? '<button type="button" class="btn ghost small" id="appt-overview" title="Alle komende afspraken van deze klant in één bericht">📋 Afsprakenoverzicht</button>' : ''}
@@ -736,6 +737,9 @@ function openAppt(a) {
   };
   $('#appt-ns')?.addEventListener('click', () => confirm(`${a.customer_name} is niet gekomen? De afspraak blijft in de agenda staan als no-show.${a.sale_id ? `\n\nLet op: deze afspraak is al afgerekend (bon ${a.sale_number}). De bon blijft staan; maak zo nodig een creditbon.` : ''}`) && setNoShow(true));
   $('#appt-ns-undo')?.addEventListener('click', () => setNoShow(false));
+  $('#appt-missed')?.addEventListener('click', () => openMissed(a));
+  $('#appt-missed-go')?.addEventListener('click', () => openMissed(a));
+  $('#appt-missed-undo')?.addEventListener('click', () => undoMissed(a));
   $('#appt-ns-mail')?.addEventListener('click', () => openCompose({ kind: 'noshow', appointment_id: a.id }));
   $('#appt-overview')?.addEventListener('click', () => openCompose({ kind: 'overview', customer_id: a.customer_id }));
   $('#appt-wa')?.addEventListener('click', () => openWhatsApp(a.customer_id, a.phone, reminderText(a, (a.customer_name || '').split(' ')[0]), `afspraakherinnering ${dmyDate(a.date)} ${a.start}`, a.id));
@@ -1189,7 +1193,7 @@ function renderSettings() {
   fillSettingsExtra(s);
 }
 
-const MSG_TEXT_KEYS = ['whatsapp_template', 'reminder_email_days', 'reminder_email_subject', 'reminder_email_template', 'reminder_wa_days',
+const MSG_TEXT_KEYS = ['missed_window_months', 'missed_cancel_hours', 'missed_warn_subject', 'missed_warn_template', 'missed_invoice_subject', 'missed_invoice_template', 'whatsapp_template', 'reminder_email_days', 'reminder_email_subject', 'reminder_email_template', 'reminder_wa_days',
   'noshow_subject', 'noshow_template', 'delay_template', 'overview_subject', 'overview_template', 'mailing_subject', 'mailing_template',
   'confirm_subject', 'confirm_template', 'portal_subject', 'portal_template', 'moved_subject', 'moved_template'];
 const MSG_BOOL_KEYS = ['reminder_email_enabled', 'reminder_wa_enabled', 'reminders_manual', 'confirm_email_enabled', 'receipt_auto_email'];

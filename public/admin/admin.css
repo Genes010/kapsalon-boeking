@@ -1078,3 +1078,13 @@ body.rg-dragging, body.rg-dragging * { cursor: grabbing !important; user-select:
 .msg-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .msg-sec > h3:first-child { margin-top: .4rem; }
 #msg-help { margin-bottom: .6rem; }
+
+/* Gemiste afspraak / te laat */
+.ms-opts { display: grid; gap: .45rem; }
+label.radio.ms-opt { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: .6rem; margin: 0; align-items: flex-start; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.ms-opt:has(input:checked) { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 8%, transparent); }
+.ms-opt.off { opacity: .5; cursor: default; }
+label.radio.ms-opt input { flex: none; margin: .2rem 0 0; width: auto; }
+.ms-opt span { display: grid; gap: .15rem; flex: 1; min-width: 0; }
+.ms-opt small { color: var(--muted); }
+#msg-sec-gemist h4, .msg-sec h4 { margin: 1rem 0 .4rem; }

@@ -236,8 +236,10 @@ function renderCustOverview(body, c) {
           <div><strong>${c.stats.sales}</strong><span>Verkopen</span></div>
           <div><strong>${c.stats.cancelled}</strong><span>Annuleringen</span></div>
           <div class="${c.stats.no_shows ? 'warn' : ''}"><strong>${c.stats.no_shows}</strong><span>No-shows</span></div>
+          ${c.missed ? `<div class="${c.missed.count ? 'warn' : ''}" title="Te laat, no-show of te laat afgezegd; overmacht telt niet mee"><strong>${c.missed.count}</strong><span>Gemist (${c.missed.months} mnd)</span></div>` : ''}
           <div><strong>${euro(c.stats.revenue_cents)}</strong><span>Omzet</span></div>
         </div>
+        ${(c.missed?.list || []).filter((x) => x.action === 'pending').map((x) => `<div class="msg err" style="margin:0 0 .8rem">⚠️ ${esc(x.label)} op ${dmyDate(x.date)} wacht op afhandeling. <button class="linkish" data-missed="${x.appointment_id}">Afhandelen</button></div>`).join('')}
         ${next ? `<div class="card next-appt" data-appt="${next.id}"><span class="meta-line" style="margin:0">Volgende afspraak</span><strong>${esc(longDate(next.date))} om ${next.start}</strong><span>${esc(next.service_name || '')} · ${esc(next.staff_name)}</span></div>` : ''}
         <div class="card"><h3>Geschiedenis</h3>${historyList(c.events.slice(0, 15))}
           ${c.events.length > 15 ? '<button class="linkish" data-act="history">Alle geschiedenis bekijken</button>' : ''}</div>
@@ -282,6 +284,7 @@ function bindCustActions(body, c, next) {
   };
   $$('[data-act]', body).forEach((b) => (b.onclick = () => act[b.dataset.act]()));
   $$('[data-appt]', body).forEach((el) => (el.onclick = () => openAppt(c.appointments.find((a) => a.id === Number(el.dataset.appt)))));
+  $$('[data-missed]', body).forEach((el) => (el.onclick = () => openMissed({ id: Number(el.dataset.missed) })));
   $$('[data-edit-note]', body).forEach((b) => (b.onclick = () => noteEditor(c, c.notes.find((n) => n.id === Number(b.dataset.editNote)))));
   $$('[data-del-note]', body).forEach((b) => (b.onclick = async () => {
     if (!confirm('Deze notitie verwijderen?')) return;

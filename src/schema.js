@@ -388,6 +388,23 @@ CREATE TABLE IF NOT EXISTS vip_links (
 );
 -- Gescand met de telefoon, voor de kassa op een ander apparaat (bv. de Surface): die haalt ze op
 -- Open bonnen: nog niet afgerekend, zichtbaar op alle apparaten van de salon (data = de bon als JSON)
+-- Gemiste afspraken (te laat, no-show, te laat afgezegd, coulance) met de telling per klant
+CREATE TABLE IF NOT EXISTS missed_appointments (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  appointment_id INTEGER NOT NULL UNIQUE REFERENCES appointments(id) ON DELETE CASCADE,
+  customer_id    INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+  reason         TEXT NOT NULL,                    -- late | no_show | late_cancel | courtesy
+  counts         INTEGER NOT NULL DEFAULT 1,       -- 0 bij overmacht/coulance
+  strike         INTEGER NOT NULL DEFAULT 0,       -- hoeveelste keer binnen de periode
+  date           TEXT NOT NULL,                    -- datum van de afspraak
+  prev_status    TEXT NOT NULL DEFAULT 'booked',
+  action         TEXT NOT NULL DEFAULT 'pending',  -- pending | warned | skipped | invoiced | logged | none
+  amount_cents   INTEGER NOT NULL DEFAULT 0,
+  invoice_id     INTEGER,
+  actor          TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_missed_customer ON missed_appointments(customer_id, date);
 CREATE TABLE IF NOT EXISTS open_tickets (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   data        TEXT NOT NULL,
@@ -607,13 +624,22 @@ export function setSettings(db, patch) {
 }
 
 /** Voer fn uit binnen een transactie. */
+const txDepth = new WeakMap();
 export function tx(db, fn) {
+  // Genest (een functie met eigen tx binnen een andere): gewoon meedoen met de buitenste transactie
+  if (txDepth.get(db)) {
+    txDepth.set(db, txDepth.get(db) + 1);
+    try { return fn(); } finally { txDepth.set(db, txDepth.get(db) - 1); }
+  }
   db.exec('BEGIN IMMEDIATE');
+  txDepth.set(db, 1);
   try {
     const r = fn();
+    txDepth.set(db, 0);
     db.exec('COMMIT');
     return r;
   } catch (e) {
+    txDepth.set(db, 0);
     db.exec('ROLLBACK');
     throw e;
   }

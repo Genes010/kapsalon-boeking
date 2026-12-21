@@ -392,6 +392,21 @@
           <p class="meta-line" style="margin-top:-.4rem">Deze tekst staat ook klaar als je bij een afspraak of klant op <em>Herinnering via WhatsApp</em> klikt.</p>
           <label class="radio"><input type="checkbox" name="reminders_manual"> Herinneringen die niet automatisch verstuurd kunnen worden klaarzetten om zelf te versturen (Agenda → Berichten)</label>
           </section>
+          <section class="msg-sec" data-msg="gemist">
+          <h3>Gemiste afspraak / te laat</h3>
+          <p class="meta-line" style="margin-top:0">Met de knop <strong>⚠️ Gemist / te laat</strong> in een afspraak leg je vast dat de klant te laat kwam, niet kwam of te laat afzegde. De 1e keer staat er een waarschuwing klaar, vanaf de 2e keer een factuur voor het volledige bedrag van de afspraak. Overmacht / coulance telt niet mee. Je bevestigt altijd zelf.</p>
+          <div class="row">
+            <label><span>Telt mee binnen (maanden)</span><input type="number" name="missed_window_months" min="1" max="36"></label>
+            <label><span>Te laat afgezegd: binnen (uur)</span><input type="number" name="missed_cancel_hours" min="1" max="168"></label>
+          </div>
+          <h4>Waarschuwing (1e keer)</h4>
+          <label><span>Onderwerp</span><input name="missed_warn_subject"></label>
+          <label><span>Bericht</span><textarea name="missed_warn_template" rows="8"></textarea></label>
+          <h4>Factuurmail (2e keer of vaker)</h4>
+          <label><span>Onderwerp</span><input name="missed_invoice_subject"></label>
+          <label><span>Bericht</span><textarea name="missed_invoice_template" rows="8"></textarea></label>
+          <p class="meta-line" style="margin-top:-.4rem">Extra woorden: {reden_zin} (wat er gebeurde, als zin), {reden}, {keer}, {periode}, {termijn}, {bedrag}; in de factuurmail ook {link}, {nummer} en {vervaldatum}.</p>
+          </section>
           <section class="msg-sec" data-msg="noshow">
           <h3>No-show</h3>
           <label><span>Onderwerp</span><input name="noshow_subject"></label>
@@ -559,6 +574,7 @@
   <script src="pauzes.js"></script>
   <script src="rapportage.js"></script>
   <script src="betalen.js"></script>
+  <script src="gemist.js"></script>
   <script src="instellingen.js"></script>
   <script src="accounts.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>

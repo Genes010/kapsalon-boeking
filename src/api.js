@@ -114,12 +114,16 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   const APPT_SELECT = `
     SELECT a.*, c.first_name, c.last_name, c.email, c.phone, c.rebook_weeks, c.blocked AS customer_blocked, c.blocked_reason AS customer_blocked_reason,
            s.name AS service_name, s.price_cents, st.name AS staff_name, st.color AS staff_color,
-           sa.number AS sale_number
+           sa.number AS sale_number,
+           ma.reason AS missed_reason, ma.strike AS missed_strike, ma.counts AS missed_counts, ma.action AS missed_action, ma.amount_cents AS missed_amount,
+           mi.number AS missed_invoice_number, mi.status AS missed_invoice_status
     FROM appointments a
     LEFT JOIN customers c ON c.id = a.customer_id
     LEFT JOIN services s ON s.id = a.service_id
     LEFT JOIN staff st ON st.id = a.staff_id
-    LEFT JOIN sales sa ON sa.id = a.sale_id`;
+    LEFT JOIN sales sa ON sa.id = a.sale_id
+    LEFT JOIN missed_appointments ma ON ma.appointment_id = a.id
+    LEFT JOIN invoices mi ON mi.id = ma.invoice_id`;
 
   const presentAppt = (a) =>
     a && {
@@ -133,6 +137,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       customer_blocked: !!a.customer_blocked, customer_blocked_reason: a.customer_blocked_reason || '',
       created_at: a.created_at, created_by: a.created_by ?? '', series_id: a.series_id ?? null, rebook_weeks: a.rebook_weeks ?? null, sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
       deposit_status: a.deposit_status || '', deposit_cents: a.deposit_cents || 0, deposit_due: a.deposit_due || null,
+      missed: a.missed_reason ? {
+        reason: a.missed_reason, strike: a.missed_strike, counts: !!a.missed_counts, action: a.missed_action, amount_cents: a.missed_amount,
+        invoice_number: a.missed_invoice_status && a.missed_invoice_status !== 'draft' ? a.missed_invoice_number : null,
+      } : null,
     };
 
   const getAppt = (id) => presentAppt(db.prepare(`${APPT_SELECT} WHERE a.id = ?`).get(Number(id)));
@@ -1201,6 +1209,193 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return getAppt(a.id);
   });
 
+  // ---------- Gemiste afspraak / te laat ----------
+  // Telt per klant binnen missed_window_months. 1e keer: waarschuwingsmail klaar (versturen of overslaan).
+  // 2e keer of vaker: conceptfactuur voor het volledige bedrag (versturen of alleen loggen).
+  const MISSED_REASONS = { late: 'Te laat gekomen', no_show: 'Niet gekomen (no-show)', late_cancel: 'Te laat afgezegd', courtesy: 'Overmacht / coulance' };
+  const missedRow = (apptId) => db.prepare('SELECT * FROM missed_appointments WHERE appointment_id = ?').get(Number(apptId));
+  const missedSettings = () => {
+    const s = getSettings(db);
+    const months = Number(s.missed_window_months) || 12, hours = Number(s.missed_cancel_hours) || 24;
+    return { s, months, hours, periode: months === 12 ? '12 maanden' : `${months} maanden` };
+  };
+  /** Aantal keren dat telt sinds (datum min de periode); ook latere keren tellen mee als je iets van eerder vastlegt */
+  function missedCount(customerId, date, excludeAppt = null) {
+    const { months } = missedSettings();
+    return db.prepare('SELECT COUNT(*) AS n FROM missed_appointments WHERE customer_id = ? AND counts = 1 AND date > ? AND appointment_id IS NOT ?')
+      .get(customerId, addMonthsIso(date, -months), excludeAppt).n;
+  }
+  const apptAmount = (a) => (a.service_id ? (service(a.service_id)?.price_cents ?? a.price_cents ?? 0) : 0);
+  /** Welke keuzes kunnen bij deze afspraak (en waarom niet) */
+  function missedOptions(a) {
+    const n = now();
+    const { hours } = missedSettings();
+    const started = a.date < n.date || (a.date === n.date && a.start_min <= n.minutes);
+    const minsUntil = started ? 0 : (Date.parse(`${a.date}T00:00:00Z`) - Date.parse(`${n.date}T00:00:00Z`)) / 60000 + a.start_min - n.minutes;
+    const shortNotice = started || minsUntil <= hours * 60;
+    const ok = { late: false, no_show: false, late_cancel: false, courtesy: false };
+    if (a.status === 'no_show' || (a.status === 'booked' && started)) ok.late = ok.no_show = true;
+    if (a.status === 'cancelled' || (a.status === 'booked' && shortNotice)) ok.late_cancel = true;
+    ok.courtesy = ok.late || ok.late_cancel;
+    return { ok, started, short_notice: shortNotice };
+  }
+  function missedText(reason, a, hours) {
+    const when = `${longNl(a.date)} om ${toHHMM(a.start_min)}`, what = a.service_name || 'je afspraak';
+    return {
+      late: { reden: 'te laat gekomen', zin: `Je kwam op ${when} zo laat binnen dat je afspraak voor ${what} niet meer door kon gaan.` },
+      no_show: { reden: 'niet gekomen', zin: `We hadden je verwacht op ${when} voor ${what}, maar je bent niet gekomen.` },
+      late_cancel: { reden: 'te laat afgezegd', zin: `Je hebt je afspraak van ${when} voor ${what} minder dan ${hours} uur van tevoren afgezegd.` },
+      courtesy: { reden: 'overmacht', zin: '' },
+    }[reason];
+  }
+  /** De mail die klaarstaat (waarschuwing of factuur), op basis van de sjablonen */
+  function missedMail(row, a) {
+    const { s, hours, periode } = missedSettings();
+    const c = a.customer_id ? customerRow(a.customer_id) : null;
+    const t = missedText(row.reason, a, hours);
+    const inv = row.invoice_id ? invoiceRow(row.invoice_id) : null;
+    const vars = msgVars(c, a, {
+      reden: t.reden, reden_zin: t.zin, keer: row.strike, periode, termijn: hours, bedrag: euroTxt(inv ? inv.total_cents : row.amount_cents),
+      ...(inv ? { nummer: inv.status === 'draft' ? '[factuurnummer]' : inv.number, link: inv.status === 'draft' ? '[link naar de factuur]' : invoiceUrl(inv), vervaldatum: dmy(inv.due_date) } : {}),
+    });
+    const kind = row.strike >= 2 ? 'invoice' : 'warn';
+    return {
+      kind, to: c?.email && isEmail(c.email) ? c.email : '', auto: !!channels.email,
+      subject: fillVars(kind === 'invoice' ? s.missed_invoice_subject : s.missed_warn_subject, vars),
+      body: fillVars(kind === 'invoice' ? s.missed_invoice_template : s.missed_warn_template, vars),
+    };
+  }
+  function missedOut(a) {
+    const row = missedRow(a.id);
+    const { months, hours, periode } = missedSettings();
+    const base = { appointment: getAppt(a.id), window_months: months, cancel_hours: hours, periode, reasons: MISSED_REASONS };
+    if (!row) {
+      const next = a.customer_id ? missedCount(a.customer_id, a.date) + 1 : 1;
+      return { ...base, missed: null, options: missedOptions(a).ok, next_strike: next, amount_cents: apptAmount(a), email: !!(a.email && isEmail(a.email)) };
+    }
+    const inv = row.invoice_id ? invoiceRow(row.invoice_id) : null;
+    return {
+      ...base, missed: { ...row, label: MISSED_REASONS[row.reason] },
+      invoice: inv ? invoiceOut(inv) : null,
+      mail: row.counts && (row.action === 'pending' || row.action === 'skipped' || row.action === 'logged') ? missedMail(row, a) : null,
+    };
+  }
+  admin('GET', 'appointments/(\\d+)/missed', ({ m }) => {
+    const a = getAppt(m[1]);
+    if (!a) throw notFound('Afspraak');
+    return missedOut(a);
+  });
+  admin('POST', 'appointments/(\\d+)/missed', ({ m, b, actor }) => {
+    const a = getAppt(m[1]);
+    if (!a) throw notFound('Afspraak');
+    if (!a.customer_id) throw bad('Een blokkade kan geen gemiste afspraak zijn');
+    if (a.sale_id) throw bad('Deze afspraak is al afgerekend');
+    if (missedRow(a.id)) throw bad('Deze afspraak is al als gemist vastgelegd');
+    const reason = String(b.reason || '');
+    if (!MISSED_REASONS[reason]) throw bad('Kies wat er gebeurd is');
+    const opt = missedOptions(a);
+    if (!opt.ok[reason]) {
+      if (reason === 'late_cancel') throw bad(`Te laat afzeggen kan alleen binnen ${missedSettings().hours} uur voor de afspraak`);
+      throw bad('Dit kan pas als de afspraak begonnen is');
+    }
+    tx(db, () => {
+      const counts = reason === 'courtesy' ? 0 : 1;
+      const strike = counts ? missedCount(a.customer_id, a.date) + 1 : 0;
+      const amount = apptAmount(a);
+      // Te laat / no-show blijft in de agenda (doorgestreept); afgezegd wordt geannuleerd en de plek komt vrij
+      const newStatus = reason === 'late_cancel' || (reason === 'courtesy' && !opt.started && a.status === 'booked') ? 'cancelled' : (a.status === 'cancelled' ? 'cancelled' : 'no_show');
+      db.prepare('UPDATE appointments SET status = ? WHERE id = ?').run(newStatus, a.id);
+      let action = counts ? 'pending' : 'none', invoiceId = null;
+      if (counts && strike >= 2 && amount > 0) {
+        const svc = a.service_id ? service(a.service_id) : null;
+        const reasonTxt = MISSED_REASONS[reason].toLowerCase();
+        invoiceId = createInvoice({
+          draft: true, customer_id: a.customer_id,
+          note: `Gemiste afspraak (${reasonTxt}) op ${apptWhen(a)}. Dit is de ${strike}e keer binnen ${missedSettings().periode}.`,
+          lines: [{ kind: 'custom', description: `Gemiste afspraak ${dmy(a.date)} ${toHHMM(a.start_min)}: ${a.service_name || 'afspraak'}`.slice(0, 120), qty: 1, unit_price_cents: amount, vat_rate: svc?.vat_rate ?? 21 }],
+        }, true, actor);
+      }
+      db.prepare(`INSERT INTO missed_appointments (appointment_id, customer_id, reason, counts, strike, date, prev_status, action, amount_cents, invoice_id, actor, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(a.id, a.customer_id, reason, counts, strike, a.date, a.status, action, amount, invoiceId, actor || '', stamp());
+      logEvent({
+        customer_id: a.customer_id, appointment_id: a.id, kind: 'no_show', actor,
+        text: `${MISSED_REASONS[reason]}: afspraak van ${apptWhen(a)}${counts ? ` (${strike}e keer binnen ${missedSettings().periode})` : ' (telt niet mee)'}`,
+      });
+      if (newStatus === 'cancelled' && a.status === 'booked') afterFreed(a);
+    });
+    return created(missedOut(getAppt(a.id)));
+  });
+  /** Afhandelen: send (mail of factuur versturen), skip (waarschuwing niet sturen), finalize (factuur zonder mail), log (geen factuur) */
+  admin('POST', 'appointments/(\\d+)/missed/resolve', ({ m, b, actor }) => {
+    const a = getAppt(m[1]);
+    if (!a) throw notFound('Afspraak');
+    const row = missedRow(a.id);
+    if (!row) throw bad('Deze afspraak is niet als gemist vastgelegd');
+    if (!row.counts) throw bad('Overmacht / coulance: er hoeft niets verstuurd te worden');
+    const what = String(b.action || '');
+    const c = customerRow(a.customer_id);
+    const to = str(b.to, 200) || c?.email || '';
+    const setAction = (x) => db.prepare('UPDATE missed_appointments SET action = ? WHERE id = ?').run(x, row.id);
+    let message = null;
+    tx(db, () => {
+      if (row.strike < 2 || !row.invoice_id) {
+        // Waarschuwing (of 2e keer zonder bedrag: dan ook alleen een mail)
+        if (what === 'skip' || what === 'log') {
+          setAction('skipped');
+          logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'no_show', text: 'Waarschuwingsmail gemiste afspraak overgeslagen', actor });
+          return;
+        }
+        if (what !== 'send') throw bad('Kies versturen of overslaan');
+        if (!to || !isEmail(to)) throw bad('Van deze klant is geen e-mailadres bekend');
+        const d = missedMail(row, a);
+        const body = b.body !== undefined ? str(b.body, 5000) : d.body;
+        if (!body) throw bad('Het bericht is leeg');
+        message = queueMessage({ customer_id: a.customer_id, appointment_id: a.id, kind: 'missed', channel: 'email', to, subject: b.subject !== undefined ? str(b.subject, 200) : d.subject, body });
+        setAction('warned');
+        logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'no_show', text: `Waarschuwingsmail gemiste afspraak ${message.status === 'pending' ? 'verstuurd' : 'klaargezet om zelf te versturen'}`, actor });
+        return;
+      }
+      let inv = invoiceRow(row.invoice_id);
+      if (what === 'log') {
+        if (inv.status !== 'draft') throw bad(`Factuur ${inv.number} is al definitief; maak zo nodig een creditfactuur`);
+        deleteDraft(inv, actor);
+        setAction('logged');
+        logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'no_show', text: 'Gemiste afspraak alleen gelogd (coulance, geen factuur)', actor });
+        return;
+      }
+      if (what !== 'send' && what !== 'finalize') throw bad('Kies factuur versturen of alleen loggen');
+      if (what === 'send' && (!to || !isEmail(to))) throw bad('Van deze klant is geen e-mailadres bekend');
+      if (inv.status === 'draft') { finalizeInvoice(inv.id, actor); inv = invoiceRow(inv.id); }
+      setAction('invoiced');
+      if (what === 'send') {
+        const d = missedMail({ ...row, action: 'invoiced' }, a);
+        const subject = b.subject !== undefined ? str(b.subject, 200) : d.subject;
+        // Het concept had nog geen nummer en link: die staan als [factuurnummer] en [link naar de factuur] in de tekst
+        const fill = (t) => String(t).replaceAll('[link naar de factuur]', invoiceUrl(inv)).replaceAll('{link}', invoiceUrl(inv)).replaceAll('[factuurnummer]', inv.number);
+        const body = fill(b.body !== undefined ? String(b.body).slice(0, 5000) : d.body);
+        if (!body.trim()) throw bad('Het bericht is leeg');
+        message = mailInvoice(inv, to, fill(subject), body, actor, a.id);
+      }
+    });
+    return { ...missedOut(getAppt(a.id)), message };
+  });
+  /** Ongedaan maken: afspraak terug naar hoe hij was; een concept gaat weg, een definitieve factuur niet */
+  admin('DELETE', 'appointments/(\\d+)/missed', ({ m, actor }) => {
+    const a = getAppt(m[1]);
+    if (!a) throw notFound('Afspraak');
+    const row = missedRow(a.id);
+    if (!row) throw bad('Deze afspraak is niet als gemist vastgelegd');
+    const inv = row.invoice_id ? invoiceRow(row.invoice_id) : null;
+    if (inv && inv.status !== 'draft' && !db.prepare('SELECT 1 FROM invoices WHERE credit_of = ?').get(inv.id)) throw bad(`Er is al factuur ${inv.number} gemaakt. Maak eerst een creditfactuur; daarna kun je dit ongedaan maken.`);
+    tx(db, () => {
+      if (inv?.status === 'draft') deleteDraft(inv, actor);
+      db.prepare('DELETE FROM missed_appointments WHERE id = ?').run(row.id);
+      db.prepare('UPDATE appointments SET status = ? WHERE id = ?').run(row.prev_status, a.id);
+      logEvent({ customer_id: a.customer_id, appointment_id: a.id, kind: 'no_show_undo', text: `${MISSED_REASONS[row.reason]} van ${apptWhen(a)} ongedaan gemaakt`, actor });
+    });
+    return missedOut(getAppt(a.id));
+  });
+
   // Klanten
   const CUST_WHERE = "WHERE (first_name || ' ' || last_name) LIKE ? OR email LIKE ? OR phone LIKE ?";
   admin('GET', 'customers/count', ({ q }) => {
@@ -1281,6 +1476,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     };
     return {
       ...c, stats, appointments: appts, sales, notes, recipes, events,
+      missed: {
+        count: missedCount(c.id, now().date), months: missedSettings().months,
+        list: db.prepare('SELECT appointment_id, reason, counts, strike, date, action FROM missed_appointments WHERE customer_id = ? ORDER BY date DESC').all(c.id)
+          .map((r) => ({ ...r, counts: !!r.counts, label: MISSED_REASONS[r.reason] })),
+      },
       invoices: db.prepare('SELECT * FROM invoices WHERE customer_id = ? ORDER BY date DESC, id DESC').all(c.id).map((x) => presentInvoice(x, false)),
       products: lines.filter((l) => l.kind === 'product'),
       services: lines.filter((l) => l.kind === 'service'),
@@ -2004,7 +2204,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if ('waitlist_template' in b) { patch.waitlist_template = str(b.waitlist_template, 1000); if (!patch.waitlist_template.includes('{link}')) throw bad('Zet {link} in het wachtlijstbericht, anders kan de klant niet boeken'); }
     if ('waitlist_subject' in b) patch.waitlist_subject = str(b.waitlist_subject, 200);
     for (const k of ['waitlist_enabled', 'waitlist_auto', 'reminders_manual', 'reminder_email_enabled', 'reminder_wa_enabled']) if (k in b) patch[k] = !!b[k];
-    for (const k of ['noshow_subject', 'reminder_email_subject', 'overview_subject', 'mailing_subject', 'confirm_subject', 'portal_subject', 'moved_subject']) if (k in b) patch[k] = str(b[k], 200);
+    for (const k of ['missed_warn_subject', 'missed_invoice_subject', 'noshow_subject', 'reminder_email_subject', 'overview_subject', 'mailing_subject', 'confirm_subject', 'portal_subject', 'moved_subject']) if (k in b) patch[k] = str(b[k], 200);
     if ('confirm_email_enabled' in b) patch.confirm_email_enabled = !!b.confirm_email_enabled;
     if ('receipt_auto_email' in b) patch.receipt_auto_email = !!b.receipt_auto_email;
     if ('intake_stop' in b) patch.intake_stop = !!b.intake_stop;
@@ -2027,7 +2227,14 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       patch[k] = String(b[k] ?? '').replace(/\r\n/g, '\n').slice(0, 5000);
       if (!patch[k].includes('{mijn_afspraken}')) throw bad('Zet {mijn_afspraken} in de mail, anders krijgt de klant de link niet');
     }
-    for (const k of ['noshow_template', 'reminder_email_template', 'delay_template', 'overview_template', 'mailing_template', 'moved_template']) {
+    for (const [k, lo, hi, msg] of [['missed_window_months', 1, 36, 'Periode voor gemiste afspraken: 1 tot 36 maanden'], ['missed_cancel_hours', 1, 168, 'Te laat afzeggen: 1 tot 168 uur van tevoren']]) {
+      if (!(k in b)) continue;
+      const n = Number(b[k]);
+      if (!Number.isInteger(n) || n < lo || n > hi) throw bad(msg);
+      patch[k] = n;
+    }
+    if ('missed_invoice_template' in b && !String(b.missed_invoice_template || '').includes('{link}')) throw bad('Zet {link} in de factuurmail voor een gemiste afspraak, anders kan de klant de factuur niet openen');
+    for (const k of ['missed_warn_template', 'missed_invoice_template', 'noshow_template', 'reminder_email_template', 'delay_template', 'overview_template', 'mailing_template', 'moved_template']) {
       if (!(k in b)) continue;
       patch[k] = String(b[k] ?? '').replace(/\r\n/g, '\n').slice(0, 5000);
       if (!patch[k].trim()) throw bad('Een berichttekst mag niet leeg zijn');
@@ -2693,7 +2900,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   // 'manual': de salon verstuurt het zelf met één klik (WhatsApp of het eigen mailprogramma).
   // =====================================================================
   const KIND_LABEL = {
-    confirm: 'Bevestiging', portal: 'Mijn afspraken', moved: 'Afspraak verplaatst', waitlist: 'Wachtlijst', noshow: 'No-show', reminder: 'Herinnering', delay: 'Uitloop', overview: 'Afsprakenoverzicht', mailing: 'Mailing', message: 'Bericht', payment: 'Betaalverzoek', invoice: 'Factuur',
+    confirm: 'Bevestiging', portal: 'Mijn afspraken', moved: 'Afspraak verplaatst', waitlist: 'Wachtlijst', noshow: 'No-show', missed: 'Gemiste afspraak', reminder: 'Herinnering', delay: 'Uitloop', overview: 'Afsprakenoverzicht', mailing: 'Mailing', message: 'Bericht', payment: 'Betaalverzoek', invoice: 'Factuur',
   };
   const chanNl = (ch) => (ch === 'email' ? 'e-mail' : 'WhatsApp');
   const siteBase = () => reqBase || getSettings(db).site_url || '';
@@ -3052,8 +3259,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   }
   const invoiceOut = (inv) => ({ ...invoiceView(inv), url: inv.status === 'draft' ? '' : invoiceUrl(inv) });
   /** Nieuwe factuur; met draft: true wordt het een concept (producten gaan wel meteen van de voorraad) */
-  admin('POST', 'invoices', ({ b, actor }) => {
-    const draft = b.draft === true;
+  admin('POST', 'invoices', ({ b, actor }) => created(invoiceOut(invoiceRow(createInvoice(b, b.draft === true, actor)))));
+  function createInvoice(b, draft, actor) {
     const v = readInvoice(b, draft);
     const id = tx(db, () => {
       const ts = stamp();
@@ -3073,8 +3280,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       }
       return iid;
     });
-    return created(invoiceOut(invoiceRow(id)));
-  });
+    return id;
+  }
   const draftRow = (id) => {
     const inv = invoiceRow(id);
     if (!inv) throw notFound('Factuur');
@@ -3110,14 +3317,18 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   /** Concept weggooien: de producten gaan terug op voorraad */
   admin('DELETE', 'invoices/(\\d+)', ({ m, actor }) => {
     const inv = draftRow(m[1]);
-    tx(db, () => {
+    tx(db, () => deleteDraft(inv, actor));
+    return { ok: true };
+  });
+  function deleteDraft(inv, actor) {
+    {
+      db.prepare('UPDATE missed_appointments SET invoice_id = NULL WHERE invoice_id = ?').run(inv.id);
       invoiceStock(invLines(inv.id), [], `Conceptfactuur${inv.to_name ? ` voor ${inv.to_name}` : ''} verwijderd`, stamp());
       db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').run(inv.id);
       db.prepare('DELETE FROM invoices WHERE id = ?').run(inv.id);
       logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Conceptfactuur van ${euroTxt(inv.total_cents)} verwijderd`, actor });
-    });
-    return { ok: true };
-  });
+    }
+  }
   function markInvoicePaid(inv, method, actor, date) {
     db.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, paid_method = ? WHERE id = ?").run(date || now().date, method, inv.id);
     const how = { bank: 'per bank', pin: 'met pin', cash: 'contant', online: 'online', link: 'via de betaallink' }[method] || '';
@@ -3182,11 +3393,14 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const s = getSettings(db);
     const c = inv.customer_id ? customerRow(inv.customer_id) : { first_name: inv.to_name.split(' ')[0], last_name: '' };
     const vars = msgVars(c, null, { nummer: inv.number, bedrag: euroTxt(inv.total_cents), link: invoiceUrl(inv), vervaldatum: dmy(inv.due_date), omschrijving: `factuur ${inv.number}` });
-    const msg = queueMessage({ customer_id: inv.customer_id, kind: 'invoice', channel: 'email', to, subject: fillVars(s.invoice_subject, vars), body: str(b.body, 5000) ? String(b.body) : fillVars(s.invoice_template, vars) });
+    return { message: mailInvoice(inv, to, fillVars(s.invoice_subject, vars), str(b.body, 5000) ? String(b.body) : fillVars(s.invoice_template, vars), actor) };
+  });
+  function mailInvoice(inv, to, subject, body, actor, appointment_id = null) {
+    const msg = queueMessage({ customer_id: inv.customer_id, appointment_id, kind: 'invoice', channel: 'email', to, subject, body });
     db.prepare('UPDATE invoices SET sent_at = ? WHERE id = ?').run(stamp(), inv.id);
     logEvent({ customer_id: inv.customer_id, kind: 'invoice', text: `Factuur ${inv.number} ${msg.status === 'pending' ? 'gemaild' : 'klaargezet om te mailen'} naar ${to}`, actor });
-    return { message: msg };
-  });
+    return msg;
+  }
   // Klant bekijkt de factuur via de link (en kan, met Mollie, meteen betalen)
   on('GET', 'invoice/([\\w-]+)', ({ m }) => {
     const inv = db.prepare('SELECT * FROM invoices WHERE token = ?').get(String(m[1]));

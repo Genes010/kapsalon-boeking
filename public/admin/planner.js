@@ -20,7 +20,12 @@ function planInfo(customerId) {
 function planSourceFromTicket(t) {
   const first = t.appts[0];
   const cust = t.customer?.id ? t.customer : first?.customer_id ? { id: first.customer_id, name: first.customer_name } : null;
-  if (!cust || !t.appts.length) return null;
+  if (!cust) return null;
+  if (!t.appts.length) {
+    // Zonder afspraak uit de agenda (alleen een behandeling op de bon): plannen met die behandeling(en)
+    const services = t.lines.filter((l) => l.kind === 'service' && l.ref_id).map((l) => ({ service_id: l.ref_id, staff_id: l.staff_id || null }));
+    return services.length ? { customer_id: cust.id, customer_name: cust.name || '', appt_ids: [], services, date: S.boot.today } : null;
+  }
   const ids = t.appts.filter((a) => !a.customer_id || a.customer_id === cust.id).map((a) => a.id);
   if (!ids.length) return null;
   return { customer_id: cust.id, customer_name: cust.name || first?.customer_name || '', appt_ids: ids, date: first.date };
@@ -72,8 +77,9 @@ async function startPlanMode(src, weeks) {
     const [r, i] = await Promise.all([api(`/api/admin/calendar?from=${src.date}&days=1`), planInfo(src.customer_id).catch(() => info)]);
     info = i;
     list = r.appointments.filter((a) => src.appt_ids.includes(a.id));
-    if (!list.length) list = r.appointments.filter((a) => a.customer_id === src.customer_id);
+    if (!list.length) list = r.appointments.filter((a) => a.customer_id === src.customer_id && a.status === 'booked');
   } catch (e) { return toast(e.message); }
+  if (!list.length && src.services?.length) list = apptsFromServices(src.services);
   if (!list.length) return toast('De afspraak van vandaag is niet gevonden');
   list.sort((a, b) => a.start_min - b.start_min);
   const first = list[0].start_min;
@@ -95,6 +101,21 @@ async function startPlanMode(src, weeks) {
   renderPlanBar();
   syncToolbar();
   switchTab('agenda');
+}
+
+/** Behandelingen van de bon als (denkbeeldige) afspraken achter elkaar, met hun duur en inwerktijd */
+function apptsFromServices(services) {
+  const staff = S.boot.staff.filter((x) => x.active !== 0);
+  let at = 9 * 60;
+  return services.map((x) => {
+    const svc = S.boot.services.find((s) => s.id === x.service_id);
+    if (!svc) return null;
+    const st = staff.find((m) => m.id === x.staff_id) || staff[0];
+    const a = { service_id: svc.id, service_name: svc.name, staff_id: st?.id, staff_name: st?.name || '', start_min: at, end_min: at + (svc.duration_min || 30),
+      gap_start: svc.process_min ? svc.apply_min : null, gap_min: svc.process_min || 0 };
+    at = a.end_min;
+    return a;
+  }).filter(Boolean);
 }
 
 function stopPlanMode() {
