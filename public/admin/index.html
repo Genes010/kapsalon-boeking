@@ -346,24 +346,34 @@
             <div class="set-pane" data-pane="berichten">
           <h2>Berichten aan klanten</h2>
           <p class="meta-line" id="msg-channels" style="margin-top:0"></p>
-          <h3>Mailen vanaf je eigen e-mailadres</h3>
-          <div id="own-mail" class="own-mail"></div>
-          <details class="tpl-help"><summary>Welke woorden tussen { } kan ik gebruiken?</summary>
+          <nav class="msg-tabs" id="msg-tabs" aria-label="Berichten"></nav>
+          <details class="tpl-help" id="msg-help"><summary>Welke woorden tussen { } kan ik gebruiken?</summary>
             <p class="meta-line">{voornaam} {achternaam} {naam} · {datum} {tijd} {behandeling} {medewerker} · {salon} {telefoon} · {link} (afspraak bekijken, verzetten of annuleren) · {mijn_afspraken} (alle afspraken van de klant) · {boeken} (de boekingspagina).
             Bij uitloop ook {minuten} en {nieuwe_tijd}; bij het afsprakenoverzicht {afspraken} (de lijst) en {aantal}.</p></details>
+          <section class="msg-sec" data-msg="eigen-mail">
+          <h3>Mailen vanaf je eigen e-mailadres</h3>
+          <div id="own-mail" class="own-mail"></div>
+          </section>
+          <section class="msg-sec" data-msg="bevestiging">
           <h3>Bevestiging per e-mail</h3>
           <label class="radio"><input type="checkbox" name="confirm_email_enabled"> Na het boeken (online, of in de agenda met het vinkje) een bevestiging mailen</label>
           <label><span>Onderwerp</span><input name="confirm_subject"></label>
           <label><span>Bericht</span><textarea name="confirm_template" rows="7"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">{mijn_afspraken} wordt de persoonlijke link naar Mijn afspraken; {annuleren_uren} het aantal uur dat klanten zelf mogen annuleren. Wordt ook gestuurd als een klant zelf verzet.</p>
+          </section>
+          <section class="msg-sec" data-msg="verplaatst">
           <h3>Afspraak verplaatst</h3>
           <label><span>Onderwerp</span><input name="moved_subject"></label>
           <label><span>Bericht</span><textarea name="moved_template" rows="7"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Verplaats je een afspraak in de agenda, dan vraagt de site of de klant dit bericht krijgt (eerst te bekijken en aan te passen). {oude_datum} en {oude_tijd} zijn de oude dag en tijd.</p>
+          </section>
+          <section class="msg-sec" data-msg="mijn-afspraken">
           <h3>Link naar Mijn afspraken</h3>
           <label><span>Onderwerp</span><input name="portal_subject"></label>
           <label><span>Bericht</span><textarea name="portal_template" rows="5"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Deze mail krijgt een klant die op <em>Mijn afspraken</em> zijn e-mailadres invult.</p>
+          </section>
+          <section class="msg-sec" data-msg="herinnering-mail">
           <h3>Herinnering per e-mail</h3>
           <div class="row-inline">
             <label class="radio"><input type="checkbox" name="reminder_email_enabled"> Automatisch een herinnering mailen</label>
@@ -371,6 +381,8 @@
           </div>
           <label><span>Onderwerp</span><input name="reminder_email_subject"></label>
           <label><span>Bericht</span><textarea name="reminder_email_template" rows="5"></textarea></label>
+          </section>
+          <section class="msg-sec" data-msg="herinnering-wa">
           <h3>Herinnering via WhatsApp</h3>
           <div class="row-inline">
             <label class="radio"><input type="checkbox" name="reminder_wa_enabled"> Automatisch een WhatsApp-herinnering</label>
@@ -379,19 +391,28 @@
           <label><span>Bericht</span><textarea name="whatsapp_template" rows="3"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Deze tekst staat ook klaar als je bij een afspraak of klant op <em>Herinnering via WhatsApp</em> klikt.</p>
           <label class="radio"><input type="checkbox" name="reminders_manual"> Herinneringen die niet automatisch verstuurd kunnen worden klaarzetten om zelf te versturen (Agenda → Berichten)</label>
+          </section>
+          <section class="msg-sec" data-msg="noshow">
           <h3>No-show</h3>
           <label><span>Onderwerp</span><input name="noshow_subject"></label>
           <label><span>Bericht</span><textarea name="noshow_template" rows="5"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Deze mail kun je sturen als je een afspraak op no-show zet. Je ziet hem eerst en kunt hem dan nog aanpassen.</p>
+          </section>
+          <section class="msg-sec" data-msg="uitloop">
           <h3>Uitloop</h3>
           <label><span>WhatsApp-bericht</span><textarea name="delay_template" rows="3"></textarea></label>
+          </section>
+          <section class="msg-sec" data-msg="overzicht">
           <h3>Afsprakenoverzicht</h3>
           <label><span>Onderwerp</span><input name="overview_subject"></label>
           <label><span>Bericht</span><textarea name="overview_template" rows="5"></textarea></label>
+          </section>
+          <section class="msg-sec" data-msg="mailing">
           <h3>Mailing</h3>
           <label><span>Onderwerp</span><input name="mailing_subject"></label>
           <label><span>Bericht</span><textarea name="mailing_template" rows="5"></textarea></label>
           <p class="meta-line" style="margin-top:-.4rem">Standaardtekst voor een mailing vanuit Klanten → Mailing. Je kunt hem per mailing nog aanpassen.</p>
+          </section>
             </div>
             <div class="set-pane" data-pane="wachtlijst">
           <h2>Wachtlijst</h2>

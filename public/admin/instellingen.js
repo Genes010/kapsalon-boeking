@@ -15,7 +15,7 @@ function showSettingsTab(tab = SET.tab) {
   if (tab === 'privacy') renderPrivacy();
   if (tab === 'agenda') renderEmbedCodes();
   if (tab === 'klantenstop') renderIntakeStop();
-  if (tab === 'berichten') renderOwnMail();
+  if (tab === 'berichten') { renderOwnMail(); renderMsgTabs(); }
   if (tab === 'beheer') renderBackups();
   if (tab === 'betalen') renderMollieKey();
   if (tab === 'export') initExport();
@@ -250,4 +250,25 @@ function renderEmbedCodes() {
     try { await navigator.clipboard.writeText(inp.value); } catch { document.execCommand('copy'); }
     toast('Gekopieerd');
   }));
+}
+
+/** Berichten: elk bericht een eigen tabblad, zodat je er één tegelijk ziet (alle velden blijven in het formulier) */
+const MSG_LABELS = { 'eigen-mail': 'Eigen e-mailadres', bevestiging: 'Bevestiging', verplaatst: 'Verplaatst', 'mijn-afspraken': 'Mijn afspraken', 'herinnering-mail': 'Herinnering e-mail', 'herinnering-wa': 'Herinnering WhatsApp', noshow: 'No-show', uitloop: 'Uitloop', overzicht: 'Afsprakenoverzicht', mailing: 'Mailing' };
+function renderMsgTabs() {
+  const nav = $('#msg-tabs');
+  if (!nav) return;
+  let cur = 'bevestiging';
+  try { cur = sessionStorage.getItem('msg-tab') || cur; } catch { /* */ }
+  const secs = $$('#settings-form .msg-sec');
+  if (!secs.some((x) => x.dataset.msg === cur)) cur = secs[0].dataset.msg;
+  nav.innerHTML = secs.map((x) => `<button type="button" data-msg="${x.dataset.msg}">${esc(MSG_LABELS[x.dataset.msg] || $('h3', x)?.textContent || x.dataset.msg)}</button>`).join('');
+  const show = (k) => {
+    cur = k;
+    try { sessionStorage.setItem('msg-tab', k); } catch { /* */ }
+    $$('button', nav).forEach((b) => b.classList.toggle('on', b.dataset.msg === k));
+    secs.forEach((x) => x.classList.toggle('hidden', x.dataset.msg !== k));
+    $('#msg-help').classList.toggle('hidden', k === 'eigen-mail');
+  };
+  $$('button', nav).forEach((b) => (b.onclick = () => show(b.dataset.msg)));
+  show(cur);
 }

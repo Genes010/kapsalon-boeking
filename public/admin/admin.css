@@ -1071,3 +1071,10 @@ body.rg-dragging, body.rg-dragging * { cursor: grabbing !important; user-select:
 .pc-scroll { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 .pc-scroll .pc-tbl { margin: 0; }
 .pc-scroll .pc-sec th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+/* Instellingen, Berichten: één bericht tegelijk */
+.msg-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: .2rem 0 .9rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
+.msg-tabs button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: .32rem .8rem; cursor: pointer; font: inherit; font-size: .88rem; }
+.msg-tabs button:hover { border-color: var(--accent); }
+.msg-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.msg-sec > h3:first-child { margin-top: .4rem; }
+#msg-help { margin-bottom: .6rem; }
