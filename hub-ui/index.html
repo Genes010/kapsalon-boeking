@@ -16,7 +16,8 @@
     .hub-slug { display: flex; align-items: center; gap: .3rem; }
     .hub-slug input { flex: 1; min-width: 0; }
     .hub-slug .suffix { opacity: .7; white-space: nowrap; font-size: .9rem; }
-    .hub-hint { font-size: .82rem; margin-top: .25rem; min-height: 1.1em; }
+    .hub-slug .suffix:empty { display: none; }
+    .hub-hint { font-size: .82rem; margin-top: .25rem; min-height: 1.1em; color: var(--muted); }
     .hub-hint.ok { color: var(--ok, #2e7d32); } .hub-hint.err { color: var(--danger, #c62828); }
     .hub-agree { display: flex !important; gap: .5rem; align-items: flex-start; font-size: .9rem; }
     .hub-agree input { width: auto; margin-top: .2rem; }

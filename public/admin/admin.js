@@ -44,6 +44,13 @@ function bindApp() {
   $('#more-btn').addEventListener('click', (e) => { e.stopPropagation(); setMoreOpen(!document.body.classList.contains('more-open')); });
   document.addEventListener('click', (e) => { if (!e.target.closest('#tabs-more')) setMoreOpen(false); });
   $('#tabs-more a').addEventListener('click', () => setMoreOpen(false));
+  // Tabbladen in een schuifbare rij (telefoon): het gekozen tabblad schuift in beeld
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.seg button, .set-tabs button'); const row = b?.parentElement;
+    if (!row || row.scrollWidth <= row.clientWidth) return;
+    const r = b.getBoundingClientRect(), pr = row.getBoundingClientRect();
+    if (r.left < pr.left + 24 || r.right > pr.right - 24) row.scrollBy({ left: r.left - pr.left - (pr.width - r.width) / 2, behavior: 'smooth' });
+  });
   $('#today').onclick = () => { S.date = S.boot.today; syncToolbar(); loadCalendar(); };
   $('#prev').onclick = () => step(-1);
   $('#next').onclick = () => step(1);

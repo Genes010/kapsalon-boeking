@@ -832,3 +832,150 @@ a.btn { text-decoration: none; }
 
 /* Aanraakscherm: afspraak vastgehouden, nu te slepen */
 .appt.drag-armed { box-shadow: 0 0 0 3px var(--accent), 0 8px 20px rgba(0,0,0,.25); transform: scale(1.03); z-index: 9; transition: transform .12s, box-shadow .12s; }
+
+/* ================= Visuele review (december 2026): alleen vormgeving, geen functies ================= */
+
+/* De achtergrond van het beheer loopt door tot onderaan het scherm (geen tweede tint onder korte pagina's) */
+body.admin { min-height: 100vh; min-height: 100dvh; }
+
+/* Eén paginabreedte en één linkerlijn: titels, knoppen en kaarten beginnen en eindigen op dezelfde plek */
+.page, .page-wide { max-width: 1400px; }
+.page .toolbar { padding-left: 0; padding-right: 0; }
+.set-layout { margin-top: .75rem; }
+
+/* Schuifbare stroken (tabbladen, brede tabellen): een zachte schaduw laat zien dat er opzij meer staat */
+.seg, .set-tabs, .cust-tabs { scrollbar-width: none; }
+.seg::-webkit-scrollbar, .set-tabs::-webkit-scrollbar, .cust-tabs::-webkit-scrollbar, .topbar .tabs::-webkit-scrollbar { display: none; }
+:root { --edge: rgba(60, 40, 30, .22); }
+:root[data-theme="dark"] { --edge: rgba(0, 0, 0, .55); }
+
+/* Afspraakblokken: alleen hele regels tonen; wat niet past valt weg in plaats van half zichtbaar te zijn */
+.appt:not(.has-gap), .appt.has-gap .part { container-type: size; }
+@container (max-height: 51px) { .appt .s { display: none; } }
+@container (max-width: 118px) {
+  .appt .t, .appt .t2 { white-space: nowrap; overflow: hidden; }
+  .appt .badge { margin-left: .15rem; }
+}
+/* Het label van de inwerktijd blijft binnen de breedte van de afspraak (liep in de weekweergave over andere afspraken heen) */
+.appt.has-gap .gap-link { right: 0; width: auto; overflow: hidden; }
+.appt.has-gap .gap-link span { max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Computer en tablet: bovenbalk en agendabalk op één rij ---------- */
+@media (min-width: 701px) {
+  .topbar { gap: 1rem; }
+  .topbar #brand { flex: 0 1 auto; min-width: 2.5rem; max-width: 15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .tabs { flex: 0 1 auto; min-width: 0; scrollbar-width: none; }
+  .topbar .tabs button { padding: .42rem .6rem; font-size: .93rem; }
+  .topbar .right { gap: .6rem; flex: none; }
+  /* Agendabalk */
+  [data-view="agenda"] > .toolbar { gap: .4rem; }
+  [data-view="agenda"] > .toolbar .btn.small { padding: .45rem .6rem; }
+  [data-view="agenda"] > .toolbar .seg button { padding: .4rem .6rem; }
+  #range-label { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .98rem; }
+  [data-view="agenda"] > .toolbar #date-pick { width: 8.6rem; }
+}
+@media (min-width: 1340px) { [data-view="agenda"] > .toolbar { flex-wrap: nowrap; gap: .3rem; } #range-label { font-size: .95rem; } [data-view="agenda"] > .toolbar > :not(#range-label):not(.grow) { flex: none; } }
+/* Smaller dan 1500 px: de link naar de boekingspagina wordt een rond knopje, zodat alle tabbladen passen */
+@media (min-width: 701px) and (max-width: 1500px) {
+  .topbar .right > a { font-size: 0; width: 2rem; height: 2rem; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; display: inline-grid; place-items: center; text-decoration: none; }
+  .topbar .right > a:hover { background: rgba(255,255,255,.12); }
+  .topbar .right > a::before { content: "↗"; font-size: 1rem; line-height: 1; }
+}
+/* Smaller dan 1320 px: de laatste tabbladen staan in een uitklapmenu "Meer" (zelfde menu als op de telefoon) */
+@media (min-width: 701px) and (max-width: 1320px) {
+  .topbar .tabs { overflow: visible; position: relative; flex: none; }
+  .topbar .tabs > .more-btn { display: block; }
+  .topbar .tabs > .more-btn::after { content: " ▾"; font-size: .8em; }
+  .topbar .tabs:has(.tabs-more .on) .more-btn, body.more-open .topbar .more-btn { background: rgba(255,255,255,.12); color: #fff; }
+  .topbar .tabs-more { display: none; position: absolute; top: calc(100% + 9px); right: 0; z-index: 41; min-width: 210px; flex-direction: column; gap: 2px;
+    background: var(--bar); border-radius: 0 0 12px 12px; padding: 6px; box-shadow: 0 12px 28px rgba(0,0,0,.3); }
+  body.more-open .topbar .tabs-more { display: flex; }
+  .topbar .tabs-more > button { text-align: left; padding: .6rem .8rem; font-size: .95rem; }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  .topbar #brand { display: none; }
+  .topbar .tabs > .no-mob { display: none; }
+  .topbar .tabs-more > button.more-only { display: block; }
+  .topbar .actor-select { max-width: 6.5rem; }
+}
+
+/* ---------- Telefoon ---------- */
+@media (max-width: 700px) {
+  /* Menubalk onderin: rustige lijniconen in de kleur van de tekst */
+  .topbar .tabs > button::before { content: "" !important; width: 22px; height: 22px; background: currentColor;
+    -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+  .topbar .tabs > [data-tab="agenda"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='3'%20y='5'%20width='18'%20height='16'%20rx='2'/%3E%3Cpath%20d='M3%2010h18M8%203v4M16%203v4'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='3'%20y='5'%20width='18'%20height='16'%20rx='2'/%3E%3Cpath%20d='M3%2010h18M8%203v4M16%203v4'/%3E%3C/svg%3E"); }
+  .topbar .tabs > [data-tab="kassa"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%203h12v18l-3-2-3%202-3-2-3%202z'/%3E%3Cpath%20d='M9%208h6M9%2012h6'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%203h12v18l-3-2-3%202-3-2-3%202z'/%3E%3Cpath%20d='M9%208h6M9%2012h6'/%3E%3C/svg%3E"); }
+  .topbar .tabs > [data-tab="klanten"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='9'%20cy='8'%20r='3.5'/%3E%3Cpath%20d='M2.5%2020c0-3.6%202.9-6%206.5-6s6.5%202.4%206.5%206'/%3E%3Cpath%20d='M16%204.6a3.5%203.5%200%200%201%200%206.8M18%2014.3c2.1.8%203.5%202.8%203.5%205.7'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='9'%20cy='8'%20r='3.5'/%3E%3Cpath%20d='M2.5%2020c0-3.6%202.9-6%206.5-6s6.5%202.4%206.5%206'/%3E%3Cpath%20d='M16%204.6a3.5%203.5%200%200%201%200%206.8M18%2014.3c2.1.8%203.5%202.8%203.5%205.7'/%3E%3C/svg%3E"); }
+  .topbar .tabs > [data-tab="producten"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M10%203h4v4h-4z'/%3E%3Cpath%20d='M8%2011a4%204%200%200%201%208%200v8a2%202%200%200%201-2%202h-4a2%202%200%200%201-2-2z'/%3E%3Cpath%20d='M8%2014.5h8'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M10%203h4v4h-4z'/%3E%3Cpath%20d='M8%2011a4%204%200%200%201%208%200v8a2%202%200%200%201-2%202h-4a2%202%200%200%201-2-2z'/%3E%3Cpath%20d='M8%2014.5h8'/%3E%3C/svg%3E"); }
+  .topbar .tabs > .more-btn::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M4%207h16M4%2012h16M4%2017h16'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M4%207h16M4%2012h16M4%2017h16'/%3E%3C/svg%3E"); }
+
+  /* Agendabalk: drie korte rijen in plaats van vijf; "+ Afspraak" zweeft rechtsonder */
+  [data-view="agenda"] > .toolbar { gap: .4rem; padding: .6rem; font-size: .92rem; }
+  [data-view="agenda"] > .toolbar::before, [data-view="agenda"] > .toolbar::after { content: ""; flex: 0 0 100%; height: 0; }
+  [data-view="agenda"] > .toolbar > .grow { display: none; }
+  #prev { order: 1; } #next { order: 2; }
+  #date-pick { order: 3; flex: 1 1 6rem; min-width: 0; }
+  #jump { order: 4; } #today { order: 5; }
+  [data-view="agenda"] > .toolbar::before { order: 6; }
+  #range-label { order: 7; flex: 1 1 8rem; min-width: 0; margin-left: .15rem; font-size: .95rem; line-height: 1.2; }
+  #wl-btn { order: 8; flex: none; }
+  [data-view="agenda"] > .toolbar::after { order: 9; }
+  [data-view="agenda"] > .toolbar > .seg { order: 10; flex: none; }
+  #staff-filter { order: 11; flex: 1 1 5rem; min-width: 0; }
+  #delay-btn { order: 12; flex: none; }
+  [data-view="agenda"] > .toolbar .btn.small { padding: .45rem .6rem; font-size: .86rem; }
+  [data-view="agenda"] > .toolbar .seg button { padding: .42rem .55rem; font-size: .9rem; }
+  #new-appt { position: fixed; right: 14px; bottom: calc(64px + 14px + env(safe-area-inset-bottom)); z-index: 15; border-radius: 999px;
+    padding: .8rem 1.15rem !important; font-size: 1rem; box-shadow: 0 6px 18px rgba(0,0,0,.28); }
+  body.admin [data-view="agenda"] .calendar { margin: 0 .5rem .75rem; height: calc(100vh - 52px - 64px - 150px); height: calc(100dvh - 52px - 64px - 150px); min-height: 320px; }
+
+  /* Tabbladen: één rij die je opzij veegt, in plaats van twee regels */
+  .seg { flex-wrap: nowrap; overflow-x: auto; }
+  .seg button { flex: none; white-space: nowrap; }
+  .set-tabs { flex-wrap: nowrap; overflow-x: auto; gap: .3rem; margin: 0 -1rem; padding: 0 1rem .2rem; }
+  .set-tabs button { flex: none; white-space: nowrap; border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: .45rem .9rem; }
+  .set-tabs button.on { border-color: var(--accent); }
+  .set-layout { gap: .8rem; }
+  .pos-qrow .btn { padding: .6rem .8rem; font-size: .92rem; }
+
+  /* Brede tabellen: minder witrand, regels op één lijn, de naam blijft staan terwijl je opzij veegt */
+  body.admin .card { padding: 1rem; }
+  body.admin .card:has(> table.tbl), .rp-table-wrap {
+    padding: .35rem .5rem;
+    background:
+      linear-gradient(to right, var(--card) 40%, transparent) left / 2rem 100% no-repeat local,
+      linear-gradient(to left, var(--card) 40%, transparent) right / 2rem 100% no-repeat local,
+      linear-gradient(to right, var(--edge), transparent) left / .7rem 100% no-repeat scroll,
+      linear-gradient(to left, var(--edge), transparent) right / .7rem 100% no-repeat scroll,
+      var(--card); }
+  #cust-table td, #cust-table th, #prod-table td, #prod-table th, #staff-table td, #staff-table th { white-space: nowrap; }
+  #cust-table td:nth-child(2), #cust-table th:nth-child(2), #prod-table td:nth-child(2), #prod-table th:nth-child(2), .rp-rev td:first-child, .rp-rev th:first-child {
+    position: sticky; left: 0; z-index: 1; background: var(--card); box-shadow: 6px 0 6px -6px var(--edge); }
+  #prod-table td:nth-child(2), #cust-table td:nth-child(2) { max-width: 10.5rem; overflow: hidden; text-overflow: ellipsis; }
+  .prod-summary { gap: .25rem 1.2rem; padding: .7rem .9rem; }
+
+  /* Rooster: de naam van de medewerker blijft staan */
+  .roster-grid { grid-template-columns: minmax(118px, 1fr) repeat(7, minmax(124px, 1fr)); min-width: 990px; }
+  .rg-name { position: sticky; left: 0; z-index: 1; background: var(--card); box-shadow: 6px 0 6px -6px var(--edge); }
+
+  /* Maandweergave: teller naast de datum, medewerkers als kleurstippen */
+  .month-grid { gap: 2px; padding: 2px; }
+  .mg-day { flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 4px 3px; padding: .3rem 3px; min-height: 74px; }
+  .mg-day::before { content: ""; flex: 0 0 100%; height: 0; order: 2; margin-top: -3px; }
+  .mg-date { flex: 1 1 auto; font-size: .8rem; order: 1; }
+  .mg-count { position: static; font-size: .6rem; padding: 0 .28rem; order: 1; }
+  .mg-staff, .mg-closed, .mg-off, .mg-abs { order: 3; }
+  .mg-staff { font-size: 0; background: none; padding: 0; gap: 0; overflow: visible; }
+  .mg-staff i { width: 9px; height: 9px; }
+  .mg-closed, .mg-off, .mg-abs { flex: 0 0 100%; min-width: 0; font-size: .58rem; line-height: 1.15; overflow: hidden; text-align: left; }
+  .mg-closed { white-space: nowrap; }
+}
+
+/* Telefoon, agenda: het scherm zelf schuift niet meer mee; alleen de agenda schuift, en die eindigt boven de menubalk */
+@media (max-width: 700px) and (min-height: 560px) {
+  body.admin:has(#app:not(.hidden) > [data-view="agenda"]:not(.hidden)) { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  body.admin:has(#app:not(.hidden) > [data-view="agenda"]:not(.hidden)) #app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.admin:has(#app:not(.hidden) > [data-view="agenda"]:not(.hidden)) [data-view="agenda"] { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.admin:has(#app:not(.hidden) > [data-view="agenda"]:not(.hidden)) [data-view="agenda"] .calendar { flex: 1; min-height: 0; height: auto; margin-bottom: .5rem; }
+}

@@ -31,6 +31,7 @@
     css.textContent =
       '.demo-bar{background:#fff3c4;color:#5c4a00;font-size:.85rem;padding:.4rem 1rem;text-align:center;position:relative;z-index:30}' +
       '.demo-bar button{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0;margin-left:.25rem}' +
+      '[data-theme="dark"] .demo-bar{background:#3f3416;color:#f0dc8f}' +
       'body.admin .calendar{height:calc(100vh - 52px - 64px - 1rem - 30px)}';
     document.head.appendChild(css);
   });
