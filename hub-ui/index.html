@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inloggen</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/brand/brand.css">
+  <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/brand/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/brand/site.webmanifest">
+  <meta name="theme-color" content="#33354D">
   <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t})()</script>
   <style>
     .hub { max-width: 440px; margin: 2.5rem auto; }
@@ -28,7 +34,7 @@
 <body>
   <header class="site-header">
     <div class="wrap">
-      <h1 id="hub-name">Inloggen</h1>
+      <h1><a class="brand" href="/"><img src="/brand/logo-mark.svg" alt=""><span class="brand-name" id="hub-name">Inloggen</span></a></h1>
       <div class="meta">Agenda, kassa en klanten van je salon</div>
       <button class="theme-toggle" data-theme-toggle></button>
     </div>

@@ -277,6 +277,10 @@ Op een telefoon staat het menu van de agenda **onderin**: *Agenda, Kassa, Klante
 
 **Afspraken verplaatsen op een aanraakscherm**: vegen over een afspraak scrolt gewoon door de agenda en verplaatst niets. Om te slepen houd je de afspraak even vast (± een halve seconde) tot hij oplicht en "loskomt"; daarna sleep je hem naar de nieuwe tijd of medewerker. Bij loslaten volgt nog de vraag *Afspraak naar deze tijd verplaatsen?*. Kort tikken opent de afspraak. Met de muis sleep je direct, zoals altijd.
 
+## Logo en huisstijl van het platform
+
+Het logo van HaarHub (het hh-monogram) staat in `brand/`: `logo-mark.svg` (het teken), `logo.svg` en `logo-licht.svg` (teken met naam, voor lichte en donkere achtergrond), `logo-mail.png` (voor e-mails), de favicons, app-iconen en `site.webmanifest`. De server biedt ze op elk adres aan onder `/brand/`. Het hoofdadres (inloggen, aanmelden) en platformbeheer gebruiken de HaarHub-kleuren uit `brand/brand.css` (donker blauwgrijs `#33354D`, lila `#B5B9EC`, violet `#5D60A8`, licht `#F3F4F9`); de pagina's van de salons houden hun eigen kleuren en logo.
+
 ## Online zetten (Render, Frankfurt)
 
 De repo bevat `render.yaml`: daarin staat hoe Render de site bouwt (met het `Dockerfile`), in welke regio (Frankfurt) en met welke blijvende schijf (`/app/data`, voor alle databases).

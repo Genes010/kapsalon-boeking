@@ -64,6 +64,8 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
     next();
   });
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
+  // Logo en iconen van het platform (HaarHub), op elk adres
+  app.use('/brand', express.static(path.join(ROOT, 'brand'), { maxAge: '7d' }));
 
   const baseOf = (req) => (process.env.PUBLIC_URL && !req.salon?.multi
     ? process.env.PUBLIC_URL.replace(/\/?$/, '/')
