@@ -255,7 +255,7 @@
     <section data-view="instellingen" class="view hidden">
       <div class="page">
         <div class="set-layout">
-          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="klantenstop">Klantenstop</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button><button type="button" data-set="privacy">Privacy</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
+          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="uiterlijk">Uiterlijk</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="klantenstop">Klantenstop</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button><button type="button" data-set="privacy">Privacy</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
           <form class="card" id="settings-form">
             <div class="set-pane" data-pane="salon">
           <h2>Salon</h2>
@@ -270,6 +270,17 @@
             <div><button type="button" class="btn small ghost" id="logo-pick">Logo kiezen</button> <button type="button" class="btn small ghost danger-ghost hidden" id="logo-del">Verwijderen</button>
             <input type="file" id="logo-file" accept="image/*" hidden>
             <p class="meta-line">Komt bovenaan de e-mails aan klanten en op de boekingspagina. PNG of JPG; wordt verkleind tot max. 480×160 px.</p></div></div>
+            </div>
+            <div class="set-pane" data-pane="uiterlijk">
+          <h2>Uiterlijk</h2>
+          <h3 style="margin-top:0">Kleur van de menubalk</h3>
+          <div class="look-prev" id="look-prev" aria-hidden="true"></div>
+          <div class="look-row">
+            <input type="color" id="look-color" aria-label="Kleur van de menubalk">
+            <div class="look-sw" id="look-sw"></div>
+            <button type="button" class="btn small ghost" id="look-reset">Standaardkleur</button>
+          </div>
+          <p class="meta-line" style="margin-top:0">Kies een kleur met de kleurkiezer of klik op een voorbeeld. Bij een donkere kleur wordt de tekst vanzelf wit. De kleur geldt voor de balk met tabbladen van iedereen in de salon, in de lichte modus; klik op Opslaan om hem te bewaren.</p>
             </div>
             <div class="set-pane" data-pane="agenda">
           <h2>Openingstijden</h2>

@@ -32,6 +32,7 @@ async function start() {
 async function loadBoot() {
   S.boot = await api('/api/admin/bootstrap');
   $('#brand').textContent = S.boot.settings.salon_name;
+  applyBarColor(S.boot.settings.bar_color);
   document.title = `Agenda – ${S.boot.settings.salon_name}`;
 }
 
@@ -84,6 +85,17 @@ function bindApp() {
   $('#settings-form').onsubmit = saveSettings;
   $('#delay-btn').onclick = openDelay;
   bindKassa();
+}
+
+/** Eigen kleur van de menubalk (Instellingen, Uiterlijk); leeg = de standaardkleur. Bij een donkere kleur wordt de tekst wit. */
+function applyBarColor(hex) {
+  const root = document.documentElement;
+  const ok = /^#[0-9a-f]{6}$/i.test(hex || '');
+  root.classList.toggle('ubar', ok);
+  if (!ok) { root.classList.remove('ubar-dark'); root.style.removeProperty('--ubar'); return; }
+  root.style.setProperty('--ubar', hex);
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  root.classList.toggle('ubar-dark', 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.32);
 }
 
 const saveView = () => localStorage.setItem('agenda-view', JSON.stringify({ mode: S.mode, staffFilter: S.staffFilter }));

@@ -2025,6 +2025,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       patch.invoice_due_days = n;
     }
     if ('agenda_color' in b) patch.agenda_color = b.agenda_color === 'staff' ? 'staff' : 'service';
+    if ('bar_color' in b) {
+      const v = String(b.bar_color || '').toLowerCase();
+      if (v && !/^#[0-9a-f]{6}$/.test(v)) throw bad('Kies een geldige kleur voor de menubalk');
+      patch.bar_color = v;
+    }
     if ('deposit_enabled' in b) patch.deposit_enabled = !!b.deposit_enabled;
     if ('deposit_who' in b) patch.deposit_who = b.deposit_who === 'all' ? 'all' : 'new';
     if ('deposit_type' in b) patch.deposit_type = b.deposit_type === 'percent' ? 'percent' : 'fixed';

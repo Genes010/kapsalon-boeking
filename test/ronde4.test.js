@@ -132,6 +132,9 @@ test('kleur per behandeling en agenda-instelling', () => {
   assert.equal(svc.color, '#3fa7d6');
   assert.equal(h('POST', 'admin/services', { name: 'X', duration_min: 30, price_cents: 100, color: 'rood' }).body.color ?? '', '');
   assert.equal(h('PUT', 'admin/settings', { agenda_color: 'staff' }).body.agenda_color, 'staff');
+  assert.equal(h('PUT', 'admin/settings', { bar_color: '#F6C5D8' }).body.bar_color, '#f6c5d8');
+  assert.equal(h('PUT', 'admin/settings', { bar_color: 'roze' }).status, 400);
+  assert.equal(h('PUT', 'admin/settings', { bar_color: '' }).body.bar_color, '');
   assert.equal(h('PUT', 'admin/settings', { iban: 'geen iban' }).status, 400);
   assert.equal(h('PUT', 'admin/settings', { invoice_template: 'zonder link' }).status, 400);
 });

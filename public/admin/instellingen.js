@@ -1,7 +1,9 @@
 // Instellingen in tabbladen: logo, online betalen (aanbetaling en betaalverzoek), categorieën en de export
 // voor de boekhouder. De gewone velden laadt en bewaart admin.js (loadSettings / saveSettings).
 
-const SET = { tab: 'salon', logo: undefined };
+const SET = { tab: 'salon', logo: undefined, bar: '' };
+const BAR_DEFAULT = '#cdc5f6';
+const BAR_PRESETS = ['#cdc5f6', '#f6c5d8', '#f9d3b4', '#f3e3a6', '#bfe6cf', '#b9e2ec', '#c3d6f7', '#e1e1ea', '#3b2a5e', '#23223a'];
 
 function showSettingsTab(tab = SET.tab) {
   SET.tab = tab;
@@ -25,6 +27,7 @@ function fillSettingsExtra(s) {
   $$('#set-tabs [data-set]').forEach((b) => (b.onclick = () => showSettingsTab(b.dataset.set)));
   SET.logo = undefined;
   drawLogo(s.logo);
+  fillLook(s);
   fillIntakeStop(s);
   f.deposit_enabled.checked = !!s.deposit_enabled;
   f.deposit_who.value = s.deposit_who || 'new';
@@ -58,12 +61,29 @@ function fillSettingsExtra(s) {
   showSettingsTab();
 }
 
+/** Uiterlijk: kleur van de menubalk kiezen; je ziet hem meteen, Opslaan bewaart hem */
+function fillLook(s) {
+  const set = (hex) => {
+    SET.bar = hex;
+    applyBarColor(hex);
+    $('#look-color').value = hex || BAR_DEFAULT;
+    $$('#look-sw button').forEach((b) => b.classList.toggle('on', b.dataset.c === (hex || BAR_DEFAULT)));
+  };
+  $('#look-prev').innerHTML = `${esc(s.salon_name)} ${$$('.topbar .tabs > [data-tab]').slice(0, 3).map((b, i) => `<span data-tab="${b.dataset.tab}" class="${i ? '' : 'on'}">${esc(b.textContent)}</span>`).join('')}`;
+  $('#look-sw').innerHTML = BAR_PRESETS.map((c) => `<button type="button" data-c="${c}" style="--c:${c}" aria-label="${c}"></button>`).join('');
+  $$('#look-sw button').forEach((b) => (b.onclick = () => set(b.dataset.c === BAR_DEFAULT ? '' : b.dataset.c)));
+  $('#look-color').oninput = (e) => set(e.target.value);
+  $('#look-reset').onclick = () => set('');
+  set(/^#[0-9a-f]{6}$/i.test(s.bar_color || '') ? s.bar_color : '');
+}
+
 /** Bij opslaan: de extra velden meesturen */
 function gatherSettingsExtra(f) {
   const pct = f.deposit_type.value === 'percent';
   const v = f.deposit_value.value.trim();
   return {
     ...(SET.logo !== undefined ? { logo: SET.logo } : {}),
+    bar_color: SET.bar,
     deposit_enabled: f.deposit_enabled.checked, deposit_who: f.deposit_who.value, deposit_type: f.deposit_type.value,
     ...(pct ? { deposit_percent: Number(v.replace(',', '.')) } : { deposit_amount_cents: parseEuro(v) }),
     deposit_minutes: Number(f.deposit_minutes.value), deposit_text: f.deposit_text.value,
