@@ -119,21 +119,30 @@ function tr(s) {
       }
     }
   }
-  if (t == null) return s;
+  // Niets te vertalen (alleen spaties anders, bv. "{0} no-show" met een lege {0}): laten zoals het is
+  if (t == null || (pre + t + post).trim() === core.trim()) return s;
   return s.match(/^\s*/)[0] + pre + t + post + s.match(/\s*$/)[0];
 }
 const I18N_ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
 const I18N_SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT']);
+// Wat de vertaler zelf heeft neergezet: dat niet nog eens vertalen (anders kan een tekst eindeloos blijven veranderen)
+const I18N_SET = new WeakMap();
 function i18nText(n) {
   const p = n.parentElement;
   if (!p || I18N_SKIP.has(p.nodeName) || p.closest('[translate="no"], .notranslate, [contenteditable="true"]')) return;
-  const v = n.nodeValue, t = tr(v);
-  if (t !== v) n.nodeValue = t;
+  const v = n.nodeValue;
+  if (I18N_SET.get(n) === v) return;
+  const t = tr(v);
+  if (t !== v) { I18N_SET.set(n, t); n.nodeValue = t; }
 }
 function i18nAttrs(el) {
   for (const a of I18N_ATTRS) {
     const v = el.getAttribute(a);
-    if (v) { const t = tr(v); if (t !== v) el.setAttribute(a, t); }
+    if (!v) continue;
+    let done = I18N_SET.get(el);
+    if (done?.[a] === v) continue;
+    const t = tr(v);
+    if (t !== v) { if (!done || typeof done !== 'object') I18N_SET.set(el, (done = {})); done[a] = t; el.setAttribute(a, t); }
   }
   if (el.nodeName === 'INPUT' && /^(button|submit)$/i.test(el.type) && el.value) { const t = tr(el.value); if (t !== el.value) el.value = t; }
 }
