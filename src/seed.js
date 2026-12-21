@@ -4,6 +4,8 @@ export const DEFAULT_SETTINGS = {
   salon_name: 'Anouk Sahner',
   address: 'Dorpsstraat 1, 1234 AB Ergens',
   phone: '010-123 45 67',
+  salon_email: '', // antwoordadres voor e-mails aan klanten
+  privacy_url: '', // link naar de privacyverklaring van de salon
   kvk_number: '',
   vat_number: '',
   receipt_footer: 'Bedankt voor je bezoek!',

@@ -8,7 +8,10 @@ function showSettingsTab(tab = SET.tab) {
   $$('#set-tabs [data-set]').forEach((b) => b.classList.toggle('on', b.dataset.set === tab));
   $$('#settings-form .set-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
   // Categorieën en export hebben eigen knoppen; daar is Opslaan niet nodig
-  $('#settings-form .set-save').classList.toggle('hidden', ['prijzen', 'export'].includes(tab));
+  $('#settings-form .set-save').classList.toggle('hidden', ['prijzen', 'export', 'accounts', 'beheer'].includes(tab));
+  if (tab === 'accounts') renderAccounts();
+  if (tab === 'beheer') renderBackups();
+  if (tab === 'betalen') renderMollieKey();
   if (tab === 'export') initExport();
   if (tab === 'prijzen') { $('#set-prices').onclick = openPriceChange; renderPricesCard(); }
 }

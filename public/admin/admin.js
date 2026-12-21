@@ -4,8 +4,10 @@ const S = { boot: null, mode: 'day', date: null, staffFilter: '', appts: [], tab
 
 // ---------- Opstart en inloggen ----------
 async function start() {
-  const { logged_in } = await api('/api/admin/me');
-  if (!logged_in) return showLogin();
+  const invite = new URLSearchParams(location.search).get('invite');
+  if (invite) return showInvite(invite);
+  const me = await api('/api/admin/me');
+  if (!me.logged_in) return showLogin(me.mode);
   await loadBoot();
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
@@ -14,25 +16,12 @@ async function start() {
   if (saved.mode) S.mode = saved.mode;
   if (saved.staffFilter !== undefined) S.staffFilter = saved.staffFilter;
   bindApp();
+  applyRole();
   renderStaffFilter();
   renderActor();
   syncToolbar();
   loadCalendar();
-  setInterval(() => S.tab === 'agenda' && loadCalendar(true), 60_000); // nieuwe online boekingen ophalen
-}
-
-function showLogin() {
-  $('#login').classList.remove('hidden');
-  $('#app').classList.add('hidden');
-  $('#login-form').onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await api('/api/admin/login', { method: 'POST', body: { password: e.target.password.value } });
-      start();
-    } catch (err) {
-      $('#login-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
-    }
-  };
+  if (!start.timer) start.timer = setInterval(() => S.tab === 'agenda' && loadCalendar(true), 60_000); // nieuwe online boekingen ophalen
 }
 
 async function loadBoot() {
@@ -46,7 +35,6 @@ function bindApp() {
   if (bound) return;
   bound = true;
   $$('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-  $('#logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); location.reload(); };
   $('#today').onclick = () => { S.date = S.boot.today; syncToolbar(); loadCalendar(); };
   $('#prev').onclick = () => step(-1);
   $('#next').onclick = () => step(1);
@@ -127,7 +115,9 @@ function syncToolbar() {
 function renderActor() {
   const sel = $('#actor');
   const names = S.boot.staff.filter((s) => s.active).map((s) => s.name);
-  const cur = localStorage.getItem('actor') || '';
+  // Met een eigen account: standaard de medewerker die bij het account hoort
+  const mine = S.boot.staff.find((s) => s.id === S.boot.me?.staff_id)?.name || '';
+  const cur = localStorage.getItem('actor') || mine;
   sel.innerHTML = `<option value="">Wie werkt er?</option>${[...new Set([...names, cur].filter(Boolean))].map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}`;
   sel.classList.toggle('unset', !cur);
   sel.onchange = () => { localStorage.setItem('actor', sel.value); sel.classList.toggle('unset', !sel.value); };
@@ -1081,7 +1071,7 @@ function openStaff(s) {
 function renderSettings() {
   const s = S.boot.settings;
   const f = $('#settings-form');
-  for (const k of ['salon_name', 'address', 'phone', 'min_notice_min', 'max_days_ahead', 'cancel_hours', 'kvk_number', 'vat_number', 'receipt_footer', ...MSG_TEXT_KEYS]) f[k].value = s[k] ?? '';
+  for (const k of ['salon_name', 'address', 'phone', 'salon_email', 'privacy_url', 'min_notice_min', 'max_days_ahead', 'cancel_hours', 'kvk_number', 'vat_number', 'receipt_footer', ...MSG_TEXT_KEYS]) f[k].value = s[k] ?? '';
   for (const k of MSG_BOOL_KEYS) f[k].checked = !!s[k];
   const chs = S.boot.channels || {};
   $('#msg-channels').innerHTML = `Automatisch versturen: e-mail <strong>${chs.email ? 'ingesteld' : 'niet ingesteld'}</strong>, WhatsApp <strong>${chs.whatsapp ? 'ingesteld' : 'niet ingesteld'}</strong>. ${chs.email && chs.whatsapp ? '' : 'Wat niet ingesteld is, zet de site klaar onder Agenda → Wachtlijst → Berichten; daar verstuur je het met één klik zelf.'}`;
@@ -1134,7 +1124,7 @@ async function saveSettings(e) {
     await api('/api/admin/settings', {
       method: 'PUT',
       body: {
-        salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value,
+        salon_name: f.salon_name.value, address: f.address.value, phone: f.phone.value, salon_email: f.salon_email.value, privacy_url: f.privacy_url.value,
         slot_step_min: Number(f.slot_step_min.value), min_notice_min: Number(f.min_notice_min.value), agenda_color: f.agenda_color.value,
         max_days_ahead: Number(f.max_days_ahead.value), cancel_hours: Number(f.cancel_hours.value), opening_hours,
         slot_mode: f.slot_mode.value, slot_slim_min: Number(f.slot_slim_min.value || 3), slot_min_gap: Number(f.slot_min_gap.value || 0), slot_afternoon: f.slot_afternoon.value || '13:00', slot_empty_day: f.slot_empty_day.checked,

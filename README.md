@@ -117,7 +117,7 @@ Kopieer `.env.example` naar `.env` en vul in:
 
 | Variabele | Betekenis |
 |---|---|
-| `ADMIN_PASSWORD` | Wachtwoord voor `/admin` (verplicht als `NODE_ENV=production`) |
+| `ADMIN_PASSWORD` | Gedeeld wachtwoord voor `/admin`, alleen zolang de salon nog geen accounts heeft (zie *Accounts*) |
 | `SESSION_SECRET` | Lange willekeurige tekst voor de inlogcookie (verplicht in productie) |
 | `PORT` | Poort, standaard 3000 |
 | `DB_PATH` | Pad naar de database, standaard `./data/salon.db` |
@@ -125,7 +125,26 @@ Kopieer `.env.example` naar `.env` en vul in:
 | `PUBLIC_URL` | Adres van de site voor links in berichten, bv. `https://afspraak.jouwsalon.nl` (anders het adres waarmee de agenda geopend is) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Berichten (wachtlijst, herinneringen, no-show, mailing) automatisch per e-mail versturen (zie hieronder) |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_LANG` | Berichten (wachtlijst, herinneringen, uitloop) automatisch via WhatsApp versturen (zie hieronder) |
-| `MOLLIE_API_KEY` | Online betalen via Mollie: aanbetaling bij online boeken en betaalverzoeken (zie hieronder) |
+| `MOLLIE_API_KEY` | Online betalen via Mollie voor de eerste salon (andere salons: sleutel bij *Instellingen → Online betalen*) |
+| `PLATFORM_PASSWORD` | Wachtwoord voor het platformbeheer op `/platform/` (meerdere salons, zie hieronder) |
+| `PLATFORM_DOMAIN` | Hoofddomein voor salons op een subdomein, bv. `kapperagenda.nl` → `bella.kapperagenda.nl` |
+| `BACKUP_KEY` | Wachtwoordzin om back-ups te versleutelen. Bewaar hem ook buiten de server: zonder deze zin is een back-up niet terug te zetten |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`, `BACKUP_S3_REGION`, `BACKUP_S3_PREFIX` | Back-ups ook naar externe opslag (zie *Back-ups*) |
+| `BACKUP_HOUR`, `BACKUP_KEEP_LOCAL`, `BACKUP_KEEP_DAYS` | Uur van de nachtelijke back-up (3), aantal kopieën op de server (14), dagen extern bewaren (30) |
+
+### Accounts
+
+Iedereen logt in met een eigen e-mailadres en wachtwoord. Bij *Instellingen → Accounts* maak je accounts aan en kies je de rol:
+
+- **Eigenaar**: alles.
+- **Medewerker**: agenda, kassa, klanten, producten en rooster. Geen rapportage, instellingen, export, accounts, en geen wijzigingen aan medewerkers, behandelingen en prijzen. Dat wordt ook door de server afgedwongen.
+
+Een nieuw account krijgt een link om zelf een wachtwoord te kiezen (7 dagen geldig, één keer te gebruiken). Met e-mail ingesteld gaat die link per mail; anders kopieer je hem en stuur je hem zelf, bijvoorbeeld via WhatsApp. Koppel een account aan een medewerker, dan staat die vooraf ingevuld bij *Wie werkt er?*. *Wachtwoord vergeten?* op het inlogscherm stuurt een link die 2 uur werkt. Na 10 foute pogingen moet je een kwartier wachten.
+
+**Overstappen:** zolang er geen accounts zijn, log je in met `ADMIN_PASSWORD`. Maak dan eerst een account voor jezelf (het eerste account is altijd eigenaar) en kies via de link je wachtwoord. Vanaf dat moment werkt het gedeelde wachtwoord niet meer.
+
+Antwoordt een klant op een e-mail, dan gaat het antwoord naar het *E-mailadres van de salon* (Instellingen → Salon). De afzender is `MAIL_FROM` met de naam van de salon ervoor.
+
 
 ### Berichten instellen (wachtlijst, herinneringen, mailing)
 
@@ -191,14 +210,41 @@ Elke push naar `main` zet automatisch een nieuwe versie online.
 
 Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.io, Render met een betaalde disk, een eigen VPS). Zorg daar ook voor een blijvende schijf op `/app/data`.
 
-**Back-up:** de hele database is één bestand, `/app/data/salon.db`. Railway kan van volumes back-ups maken (Volume → Backups).
+## Back-ups
+
+Elke nacht (standaard om 3:00) maakt de server van elke salon een back-up: een samenhangende kopie van de database, ingepakt en met `BACKUP_KEY` versleuteld (AES-256). De laatste 14 blijven op de server in `data/backups/<salon>/`. Met externe opslag gaat er ook een kopie naar buiten; daar blijven ze 30 dagen, en van elke maand de eerste een jaar lang.
+
+**Externe opslag** (aanrader: een back-up bij dezelfde partij helpt niet als die partij een probleem heeft). Elke S3-compatibele opslag werkt, bijvoorbeeld:
+
+- *Cloudflare R2*: maak een bucket en een API-token met *Object Read & Write* voor die bucket. `BACKUP_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, `BACKUP_S3_REGION=auto`. Kies bij de bucket de EU-jurisdictie.
+- *Backblaze B2*: maak een bucket in de regio EU Central en een application key voor die bucket. `BACKUP_S3_ENDPOINT=https://s3.eu-central-003.backblazeb2.com`, `BACKUP_S3_REGION=eu-central-003`.
+
+Zet daarnaast `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY` en `BACKUP_S3_SECRET_KEY`. Het log meldt bij het starten waar de back-ups heen gaan.
+
+**In de salon:** bij *Instellingen → Beheer* (alleen de eigenaar) zie je wanneer de laatste back-up gelukt is, of hij versleuteld is en of externe opslag werkt. Je kunt er een back-up maken, alle gegevens als databasebestand downloaden en een back-up terugzetten (ook vanaf een gedownload bestand). Bij terugzetten wordt de huidige stand eerst zelf nog bewaard, en je moet de naam van de salon overtypen.
+
+Railway kan daarnaast zelf back-ups van het volume maken (Volume → Backups).
+
+## Meerdere salons
+
+Eén server kan meerdere salons bedienen, elk met een eigen database (klanten, agenda, kassa, producten, accounts) en een eigen adres. De bestaande salon wordt automatisch de eerste (korte naam `salon`).
+
+1. Zet `PLATFORM_PASSWORD` en open `/platform/`. Daar maak je een salon aan met naam, korte naam en de eigenaar. De eigenaar krijgt een link om een wachtwoord te kiezen. Een nieuwe salon begint met de standaardbehandelingen en de eigenaar als medewerker, zonder producten.
+2. **Adres van de salon**, één van beide:
+   - *Subdomein*: zet `PLATFORM_DOMAIN` (bv. `kapperagenda.nl`) en maak bij je domein een wildcard-record `*.kapperagenda.nl` naar de server. De salon staat dan op `bella.kapperagenda.nl`.
+   - *Eigen domein van de salon*: de salon maakt bij de eigen domeinprovider een CNAME-record (bv. `afspraak.salonbella.nl`) naar het adres van de server. Vul dat adres in bij de salon in `/platform/` en voeg het bij Railway toe als *Custom Domain*.
+3. De agenda staat op `/admin` van dat adres. Inloggen gebeurt per salon: een account van de ene salon werkt niet bij een andere.
+
+In `/platform/` zie je per salon het aantal klanten, komende afspraken, accounts en de laatste back-up. Je kunt er een salon blokkeren (site en agenda niet bereikbaar), een nieuwe link voor de eigenaar maken, de Mollie-sleutel invullen en back-ups maken of downloaden.
+
+Per salon apart: Mollie-sleutel (de eigenaar vult hem zelf in bij *Instellingen → Online betalen*), naam en antwoordadres in e-mails. Gedeeld: de e-mailserver (`SMTP_...`, `MAIL_FROM`) en WhatsApp (`WHATSAPP_...`). Lokaal proberen kan met `http://<korte naam>.localhost:3000`.
+
+Zolang er maar één salon is, werkt elk adres zoals voorheen.
 
 ## Nog niet gebouwd
 
 - Sms (berichten gaan via e-mail of WhatsApp)
 - Afmeldlink in mailings (nu zet je zelf *Geen mailings sturen* aan bij de klant)
-- Meerdere salons op één installatie, elk met een eigen database (klanten, producten, kassa) en eigen inlogaccounts per medewerker met rollen (nu één salon met één gedeeld wachtwoord)
-- Tabblad *Beheer* in Instellingen: automatische nachtelijke back-up naar externe opslag (Cloudflare R2 / Backblaze B2), overzicht van de laatste back-ups, back-up downloaden en terugzetten
 - AVG: gegevens van een klant exporteren (inzageverzoek), klanten automatisch anonimiseren na een in te stellen termijn, logboek van wie wat bekeek of wijzigde, privacyverklaring-link op de boekingspagina
 - Welke medewerker welke behandeling doet (nu doet iedereen alles)
 - Pinautomaat koppelen (nu registreer je alleen dat er gepind is)
@@ -218,7 +264,13 @@ src/roster.js          rooster: herhalingen, afwezigheden, feestdagen
 src/checkout.js        kassa-rekenregels: korting, btw, wisselgeld
 src/api.js             alle API-logica (server en demo)
 src/app.js             Express: inloggen, API en statische bestanden
-src/auth.js            inloggen voor de salon
+src/auth.js            inlogcookie en rem op raden
+src/passwords.js       wachtwoorden opslaan (scrypt)
+src/platform.js        meerdere salons: register, database per salon, salon kiezen op adres
+src/platform-routes.js back-ups en Mollie-sleutel per salon, platformbeheer
+src/backup.js          nachtelijke versleutelde back-ups, terugzetten
+src/s3.js              S3-compatibele opslag (R2, B2) zonder extra pakket
+platform-ui/           pagina /platform/ voor het beheer van alle salons
 src/notify.js          berichten versturen (e-mail met logo, WhatsApp)
 src/mollie.js          online betalen via Mollie
 public/                boekingspagina (index.html, book.js), afspraak-, betaal- en factuurpagina

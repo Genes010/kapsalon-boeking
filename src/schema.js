@@ -361,6 +361,22 @@ CREATE TABLE IF NOT EXISTS online_payments (
   paid_at        TEXT,
   used_sale_id   INTEGER                          -- verrekend op deze bon
 );
+CREATE TABLE IF NOT EXISTS users (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  name           TEXT NOT NULL,
+  email          TEXT NOT NULL UNIQUE,              -- altijd in kleine letters
+  role           TEXT NOT NULL DEFAULT 'medewerker', -- eigenaar | medewerker
+  staff_id       INTEGER REFERENCES staff(id) ON DELETE SET NULL,
+  password_hash  TEXT NOT NULL DEFAULT '',          -- leeg = nog niet ingesteld (uitnodiging)
+  pw_version     INTEGER NOT NULL DEFAULT 1,        -- omhoog bij nieuw wachtwoord: oude sessies vervallen
+  active         INTEGER NOT NULL DEFAULT 1,
+  invite_token   TEXT,                              -- link om (opnieuw) een wachtwoord te kiezen
+  invite_expires TEXT,
+  created_at     TEXT NOT NULL,
+  last_login_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS users_invite ON users(invite_token);
+
 `;
 
 const hasColumn = (db, table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);

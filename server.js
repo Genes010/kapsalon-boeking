@@ -1,7 +1,10 @@
 import fs from 'node:fs';
-import { openDb } from './src/db.js';
-import { createApp } from './src/app.js';
+import path from 'node:path';
+import { buildApp, makeSalon } from './src/app.js';
 import { channelsFromEnv, startNotifier } from './src/notify.js';
+import { openPlatform } from './src/platform.js';
+import { platformRoutes, salonRoutes } from './src/platform-routes.js';
+import { startBackups } from './src/backup.js';
 
 // .env inlezen als die er is (zonder extra pakket)
 if (fs.existsSync('.env')) {
@@ -14,19 +17,48 @@ if (fs.existsSync('.env')) {
 const isProd = process.env.NODE_ENV === 'production';
 const password = process.env.ADMIN_PASSWORD || (isProd ? null : 'admin');
 const secret = process.env.SESSION_SECRET || (isProd ? null : 'dev-secret');
-if (!password || !secret) {
-  console.error('Zet ADMIN_PASSWORD en SESSION_SECRET in productie.');
+if (!secret) {
+  console.error('Zet SESSION_SECRET in productie.');
   process.exit(1);
 }
 
-const db = openDb();
 const channels = channelsFromEnv();
-const app = createApp(db, { password, secret, channels });
-startNotifier(db, { before: app.locals.queueReminders });
+const dataDir = path.dirname(process.env.DB_PATH || './data/salon.db');
+const platform = openPlatform({
+  dir: dataDir,
+  legacyDb: process.env.DB_PATH || path.join(dataDir, 'salon.db'),
+  domain: process.env.PLATFORM_DOMAIN || '',
+  makeSalon: ({ row, db }) => {
+    // Het oude salonwachtwoord (ADMIN_PASSWORD) geldt alleen voor de eerste salon, tot die accounts heeft
+    const salon = makeSalon({
+      slug: row.slug, db, channels,
+      password: row.slug === 'salon' ? password : null,
+    });
+    salon.setMollieKey(row.mollie_key || (row.slug === 'salon' ? process.env.MOLLIE_API_KEY || '' : ''));
+    salon.stop = startNotifier(db, { before: () => salon.api.queueReminders() });
+    return salon;
+  },
+});
+platform.openAll();
+// Productie: er moet een manier zijn om binnen te komen
+if (isProd && !process.env.ADMIN_PASSWORD && !process.env.PLATFORM_PASSWORD && !platform.get('salon')?.api.accounts.count()) {
+  console.error('Zet ADMIN_PASSWORD (gedeeld salonwachtwoord, tot er accounts zijn) of PLATFORM_PASSWORD (platformbeheer).');
+  process.exit(1);
+}
+const backups = startBackups(platform, { env: process.env });
+
+const app = buildApp({
+  resolve: (host) => platform.resolve(host),
+  secret,
+  extra: (a, helpers) => platformRoutes(a, { ...helpers, platform, backups, env: process.env }),
+  salonExtra: (a, helpers) => salonRoutes(a, { ...helpers, platform, backups }),
+});
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, () => {
-  console.log(`Kapsalon draait op http://localhost:${port}`);
-  console.log(`Salon-agenda: http://localhost:${port}/admin${isProd ? '' : '  (wachtwoord: admin)'}`);
+  const salons = platform.list();
+  console.log(`Kapsalon draait op http://localhost:${port} (${salons.length} salon${salons.length === 1 ? '' : 's'})`);
+  console.log(`Salon-agenda: http://localhost:${port}/admin${isProd ? '' : '  (zonder accounts: wachtwoord admin)'}`);
+  if (process.env.PLATFORM_PASSWORD) console.log(`Platformbeheer: http://localhost:${port}/platform/`);
   console.log(`Berichten automatisch versturen: e-mail ${channels.email ? 'aan' : 'uit (SMTP_HOST, MAIL_FROM)'}, WhatsApp ${channels.whatsapp ? 'aan' : 'uit (WHATSAPP_TOKEN, WHATSAPP_PHONE_ID)'}`);
-console.log(`Online betalen (Mollie): ${process.env.MOLLIE_API_KEY ? (process.env.MOLLIE_API_KEY.startsWith('test_') ? 'aan (testmodus)' : 'aan') : 'uit (MOLLIE_API_KEY)'}`);
+  console.log(`Back-ups: ${backups.describe()}`);
 });

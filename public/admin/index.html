@@ -13,10 +13,30 @@
   <!-- Inloggen -->
   <div id="login" class="login hidden">
     <form class="card" id="login-form">
-      <h2>Salon-agenda</h2>
-      <label><span>Wachtwoord</span><input type="password" name="password" autocomplete="current-password" autofocus></label>
+      <h2 id="login-title">Salon-agenda</h2>
+      <label id="login-email-row" class="hidden"><span>E-mailadres</span><input type="email" name="email" autocomplete="username"></label>
+      <label><span>Wachtwoord</span><input type="password" name="password" autocomplete="current-password"></label>
       <div id="login-msg"></div>
       <button class="btn" style="width:100%">Inloggen</button>
+      <p class="meta-line login-links hidden" id="login-forgot-row"><button type="button" class="linkbtn" id="login-forgot">Wachtwoord vergeten?</button></p>
+    </form>
+    <form class="card hidden" id="forgot-form">
+      <h2>Wachtwoord vergeten</h2>
+      <p class="meta-line" style="margin-top:0">Vul je e-mailadres in. Je krijgt een mail met een link om een nieuw wachtwoord te kiezen.</p>
+      <label><span>E-mailadres</span><input type="email" name="email" autocomplete="username" required></label>
+      <div id="forgot-msg"></div>
+      <button class="btn" style="width:100%">Link sturen</button>
+      <p class="meta-line login-links"><button type="button" class="linkbtn" data-back-login>Terug naar inloggen</button></p>
+    </form>
+    <form class="card hidden" id="invite-form">
+      <h2 id="invite-title">Wachtwoord kiezen</h2>
+      <p class="meta-line" id="invite-intro" style="margin-top:0"></p>
+      <input type="email" name="email" autocomplete="username" hidden>
+      <label><span>Nieuw wachtwoord (minstens 8 tekens)</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+      <label><span>Nog een keer</span><input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
+      <div id="invite-msg"></div>
+      <button class="btn" style="width:100%">Opslaan en inloggen</button>
+      <p class="meta-line login-links"><button type="button" class="linkbtn" data-back-login>Naar inloggen</button></p>
     </form>
   </div>
 
@@ -38,7 +58,7 @@
         <a href="../" target="_blank">Boekingspagina ↗</a>
         <select id="actor" class="actor-select" title="Wie werkt er? Dit komt in de klantgeschiedenis bij wat je doet."></select>
         <button class="theme-toggle" data-theme-toggle></button>
-        <button class="linkbtn" id="logout">Uitloggen</button>
+        <button class="linkbtn notranslate-name" id="me-btn" title="Je account: wachtwoord wijzigen of uitloggen">Uitloggen</button>
       </div>
     </nav>
 
@@ -229,13 +249,17 @@
     <section data-view="instellingen" class="view hidden">
       <div class="page">
         <div class="set-layout">
-          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button></nav>
+          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
           <form class="card" id="settings-form">
             <div class="set-pane" data-pane="salon">
           <h2>Salon</h2>
           <label><span>Naam</span><input name="salon_name"></label>
           <label><span>Adres</span><input name="address"></label>
           <label><span>Telefoon</span><input name="phone"></label>
+          <label><span>E-mailadres van de salon</span><input name="salon_email" type="email" placeholder="info@jouwsalon.nl"></label>
+          <p class="meta-line" style="margin-top:-.4rem">Antwoordt een klant op een e-mail van de site, dan komt het antwoord hier.</p>
+          <label><span>Link naar je privacyverklaring</span><input name="privacy_url" type="url" placeholder="https://www.jouwsalon.nl/privacy"></label>
+          <p class="meta-line" style="margin-top:-.4rem">Staat onderaan de boekingspagina. Nog geen privacyverklaring? Zie de README voor een voorbeeld.</p>
           <h3>Logo</h3>
           <div class="logo-row"><div class="logo-prev" id="logo-prev"></div>
             <div><button type="button" class="btn small ghost" id="logo-pick">Logo kiezen</button> <button type="button" class="btn small ghost danger-ghost hidden" id="logo-del">Verwijderen</button>
@@ -355,6 +379,7 @@
             <div class="set-pane" data-pane="betalen">
           <h2>Online betalen</h2>
           <p class="meta-line" id="pay-status" style="margin-top:0"></p>
+          <div id="mollie-key-box"></div>
           <h3>Aanbetaling bij online boeken</h3>
           <label class="radio"><input type="checkbox" name="deposit_enabled"> Een aanbetaling vragen bij online boeken</label>
           <div class="row3">
@@ -395,6 +420,23 @@
           <div id="exp-sum" class="meta-line"></div>
           <div class="set-actions"><button type="button" class="btn" id="exp-xlsx">Download Excel</button> <button type="button" class="btn ghost" id="exp-csv">Bonnen als CSV</button></div>
             </div>
+            <div class="set-pane" data-pane="accounts">
+          <h2>Accounts</h2>
+          <p class="meta-line" style="margin-top:0">Iedereen logt in met een eigen e-mailadres en wachtwoord. Een <strong>eigenaar</strong> mag alles; een <strong>medewerker</strong> werkt met de agenda, kassa, klanten, producten en het rooster, maar ziet geen rapportage en instellingen en kan geen medewerkers, behandelingen of prijzen wijzigen.</p>
+          <div id="acc-legacy"></div>
+          <div id="acc-list"></div>
+          <div class="set-actions"><button type="button" class="btn" id="acc-add">+ Account</button></div>
+            </div>
+            <div class="set-pane" data-pane="beheer">
+          <h2>Back-ups</h2>
+          <div id="bk-status"></div>
+          <div class="set-actions"><button type="button" class="btn" id="bk-run">Nu een back-up maken</button> <button type="button" class="btn ghost" id="bk-download">Alle gegevens downloaden</button></div>
+          <h3>Eerdere back-ups</h3>
+          <div id="bk-list"></div>
+          <h3>Back-up terugzetten vanaf een bestand</h3>
+          <p class="meta-line" style="margin-top:0">Een eerder gedownload bestand (.db) of een back-up van de server (.db.gz of .db.gz.enc). Alles wat er nu in staat, wordt vervangen. De huidige stand wordt eerst zelf nog als back-up bewaard.</p>
+          <div class="set-actions"><input type="file" id="bk-file" accept=".db,.gz,.enc,application/octet-stream"> <button type="button" class="btn ghost" id="bk-upload">Terugzetten</button></div>
+            </div>
             <div class="set-save"><div id="settings-msg"></div><button class="btn">Opslaan</button></div>
           </form>
         </div>
@@ -428,6 +470,7 @@
   <script src="rapportage.js"></script>
   <script src="betalen.js"></script>
   <script src="instellingen.js"></script>
+  <script src="accounts.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>
   <script src="admin.js"></script>
 </body>

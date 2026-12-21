@@ -1,87 +1,193 @@
 // Express-server: statische bestanden, inloggen, en de API uit src/api.js.
+// Eén server kan meerdere salons bedienen (src/platform.js); per verzoek wordt de salon gekozen op het adres.
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAuth } from './auth.js';
+import { createAuth, createLimiter } from './auth.js';
 import { createApi } from './api.js';
 import { nowLocal } from './availability.js';
 import { localStamp } from './checkout.js';
 import { mollieFromEnv } from './mollie.js';
+import { passwords } from './passwords.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Naam van wie iets doet (kop X-Actor), veilig gedecodeerd */
-const safeDecode = (v) => { try { return decodeURIComponent(v || ""); } catch { return ""; } };
+const safeDecode = (v) => { try { return decodeURIComponent(v || ''); } catch { return ''; } };
 
-export function createApp(db, { password, secret, now = () => nowLocal(), stamp = () => localStamp(), channels = {}, mollie = mollieFromEnv() } = {}) {
+/**
+ * Eén salon: database, API en (eventueel) Mollie-koppeling.
+ * @param opts.password  oud gedeeld salonwachtwoord; werkt alleen zolang de salon nog geen accounts heeft
+ */
+export function makeSalon({ slug = 'salon', db, password = null, channels = {}, mollie = null, now = () => nowLocal(), stamp = () => localStamp() }) {
+  const salon = { slug, db, password, channels, mollie, now, stamp };
+  salon.rebuild = () => {
+    salon.api = createApi(db, {
+      now, stamp, passwords,
+      channels: { ...channels, mollie: !!salon.mollie, mollie_test: !!salon.mollie?.test },
+    });
+  };
+  salon.setMollieKey = (key) => { salon.mollie = key ? mollieFromEnv({ MOLLIE_API_KEY: key }) : null; salon.rebuild(); };
+  salon.rebuild();
+  return salon;
+}
+
+/** Eén salon zonder platform (zoals in de tests en bij één salon per server) */
+export function createApp(db, { password, secret, now, stamp, channels = {}, mollie = mollieFromEnv() } = {}) {
+  const salon = makeSalon({ db, password, channels, mollie, now, stamp });
+  const app = buildApp({ resolve: () => ({ salon }), secret });
+  app.locals.queueReminders = () => salon.api.queueReminders();
+  app.locals.salon = salon;
+  return app;
+}
+
+/**
+ * @param resolve  (host) => { salon } | { blocked } | null
+ * @param extra       (app, helpers) => void: routes vóór het kiezen van de salon (platformbeheer)
+ * @param salonExtra  (app, helpers) => void: routes per salon (req.salon is bekend), zoals back-ups
+ */
+export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
   const app = express();
-  const auth = createAuth({ password, secret });
-  const api = createApi(db, { now, stamp, channels: { ...channels, mollie: !!mollie, mollie_test: !!mollie?.test } });
-  app.locals.queueReminders = api.queueReminders;
+  const auth = createAuth({ secret });
+  const limiter = createLimiter();
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' })); // ruim voor een productimport
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
-  // Inloggen voor de salon
-  app.post('/api/admin/login', (req, res) => {
-    if (!auth.checkPassword(req.body?.password)) return res.status(401).json({ error: 'Onjuist wachtwoord' });
-    auth.login(res, req.secure);
-    res.json({ ok: true });
-  });
-  app.post('/api/admin/logout', (_req, res) => {
-    auth.logout(res);
-    res.json({ ok: true });
-  });
-  app.get('/api/admin/me', (req, res) => res.json({ logged_in: auth.isLoggedIn(req) }));
+  const baseOf = (req) => (process.env.PUBLIC_URL && !req.salon?.multi
+    ? process.env.PUBLIC_URL.replace(/\/?$/, '/')
+    : `${req.protocol}://${req.get('host')}/`);
 
-  const baseOf = (req) => (process.env.PUBLIC_URL ? process.env.PUBLIC_URL.replace(/\/?$/, '/') : `${req.protocol}://${req.get('host')}/`);
-
-  // Online betalen via Mollie: betaling aanmaken, status ophalen en de webhook
-  if (mollie) {
-    const pay = api.payments;
-    const fail = (res, e) => res.status(502).json({ error: `Online betalen lukt nu niet: ${e.message}` });
-    app.post('/api/pay/:token/start', async (req, res) => {
-      pay.expire();
-      const p = pay.byToken(req.params.token);
-      if (!p) return res.status(404).json({ error: 'Betaling niet gevonden' });
-      if (!pay.publicView(p).can_pay) return res.status(400).json({ error: p.status === 'paid' ? 'Deze betaling is al betaald' : 'Deze betaling kan niet meer worden betaald' });
-      try {
-        const base = baseOf(req);
-        const m = await mollie.create({
-          amount_cents: p.amount_cents, description: p.description, token: p.token,
-          redirectUrl: `${base}betalen.html?t=${p.token}&terug=1`, webhookUrl: `${base}api/mollie/webhook`,
-        });
-        pay.setProvider(p, m.id, m.checkout_url);
-        res.json({ checkout_url: m.checkout_url });
-      } catch (e) { fail(res, e); }
-    });
-    // Na terugkomen van Mollie (en als de webhook niet bereikbaar is): status zelf ophalen
-    app.post('/api/pay/:token/refresh', async (req, res) => {
-      const p = pay.byToken(req.params.token);
-      if (!p) return res.status(404).json({ error: 'Betaling niet gevonden' });
-      try {
-        if (p.provider_id && p.status !== 'paid') pay.applyStatus(p, await mollie.status(p.provider_id));
-        res.json(pay.publicView(pay.byToken(p.token)));
-      } catch (e) { fail(res, e); }
-    });
-    app.post('/api/mollie/webhook', express.urlencoded({ extended: false }), async (req, res) => {
-      const p = req.body?.id ? pay.byProviderId(req.body.id) : null;
-      if (!p) return res.status(200).end(); // onbekend: Mollie niet blijven laten proberen
-      try {
-        pay.applyStatus(p, await mollie.status(p.provider_id));
-        res.status(200).end();
-      } catch { res.status(500).end(); }
-    });
+  /** Ingelogd account bij dit verzoek, of null. Account 0 = oud salonwachtwoord. */
+  function sessionUser(req) {
+    const c = auth.read(req);
+    const salon = req.salon;
+    if (!c || !salon || c.slug !== salon.slug) return null;
+    if (c.uid === 0) {
+      return salon.password && salon.api.accounts.count() === 0 ? { id: 0, name: '', role: 'eigenaar', staff_id: null } : null;
+    }
+    return salon.api.accounts.session(c.uid, c.ver);
   }
+  const helpers = { auth, sessionUser, baseOf, ROOT, secret };
+
+  // Platformbeheer en andere extra routes komen vóór de salonroutes
+  if (extra) extra(app, helpers);
+
+  // Salon kiezen bij elk verzoek
+  app.use((req, res, next) => {
+    const r = resolve(req.get('host'));
+    if (r?.salon) { req.salon = r.salon; return next(); }
+    const msg = r?.blocked ? `${r.name} is op dit moment niet bereikbaar.` : 'Op dit adres staat (nog) geen salon.';
+    if (req.path.startsWith('/api/')) return res.status(404).json({ error: msg });
+    res.status(404).type('html').send(`<!doctype html><meta charset="utf-8"><title>Niet gevonden</title><body style="font-family:system-ui;padding:3rem;color:#333"><h1>Niet gevonden</h1><p>${msg}</p>`);
+  });
+
+  // Extra salonroutes (back-ups, Mollie-sleutel), vóór de algemene API
+  if (salonExtra) salonExtra(app, helpers);
+
+  // ---------- Inloggen voor de salon ----------
+  const ipKey = (req, extraKey = '') => `${req.salon.slug}|${req.ip}|${extraKey}`;
+  app.post('/api/admin/login', (req, res) => {
+    const salon = req.salon;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const key = ipKey(req, email);
+    if (limiter.blocked(key)) return res.status(429).json({ error: 'Te vaak geprobeerd. Wacht een kwartier en probeer het opnieuw.' });
+    const hasAccounts = salon.api.accounts.count() > 0;
+    if (!email) {
+      // Oud gedeeld wachtwoord, alleen zolang er nog geen accounts zijn
+      const pw = String(req.body?.password || '');
+      if (!hasAccounts && salon.password && auth.safeEqual(pw, salon.password)) {
+        limiter.reset(key);
+        auth.issue(res, { slug: salon.slug, uid: 0, ver: 0 }, req.secure);
+        return res.json({ ok: true });
+      }
+      limiter.fail(key);
+      return res.status(401).json({ error: hasAccounts ? 'Vul je e-mailadres en wachtwoord in' : 'Onjuist wachtwoord' });
+    }
+    const r = salon.api.handle('POST', 'auth/login', new URLSearchParams(), req.body, { base: baseOf(req) });
+    if (r.status !== 200) { limiter.fail(key); return res.status(r.status).json(r.body); }
+    limiter.reset(key);
+    auth.issue(res, { slug: salon.slug, uid: r.body.user.id, ver: r.body.pw_version }, req.secure);
+    res.json({ ok: true, user: r.body.user });
+  });
+  app.post('/api/admin/logout', (_req, res) => { auth.clear(res); res.json({ ok: true }); });
+  app.get('/api/admin/me', (req, res) => {
+    const user = sessionUser(req);
+    res.json({ logged_in: !!user, user, mode: req.salon.api.accounts.count() > 0 || !req.salon.password ? 'accounts' : 'password' });
+  });
+  // Uitnodiging of "wachtwoord vergeten": wachtwoord kiezen en meteen ingelogd
+  app.post('/api/auth/invite/:token', (req, res) => {
+    const key = ipKey(req, 'invite');
+    if (limiter.blocked(key)) return res.status(429).json({ error: 'Te vaak geprobeerd. Wacht een kwartier.' });
+    const r = req.salon.api.handle('POST', `auth/invite/${req.params.token}`, new URLSearchParams(), req.body, { base: baseOf(req) });
+    if (r.status !== 200) { limiter.fail(key); return res.status(r.status).json(r.body); }
+    auth.issue(res, { slug: req.salon.slug, uid: r.body.user.id, ver: r.body.pw_version }, req.secure);
+    res.json({ ok: true, user: r.body.user });
+  });
+  app.post('/api/auth/forgot', (req, res) => {
+    const key = ipKey(req, 'forgot');
+    if (limiter.blocked(key)) return res.status(429).json({ error: 'Te vaak geprobeerd. Wacht een kwartier.' });
+    limiter.fail(key); // elke aanvraag telt mee
+    const r = req.salon.api.handle('POST', 'auth/forgot', new URLSearchParams(), req.body, { base: baseOf(req) });
+    res.status(r.status).json(r.body);
+  });
+  app.post('/api/auth/login', (_req, res) => res.status(404).json({ error: 'Niet gevonden' }));
+
+  // ---------- Online betalen via Mollie (per salon) ----------
+  const needMollie = (req, res, next) => (req.salon.mollie ? next() : res.status(404).json({ error: 'Niet gevonden' }));
+  const fail = (res, e) => res.status(502).json({ error: `Online betalen lukt nu niet: ${e.message}` });
+  app.post('/api/pay/:token/start', needMollie, async (req, res) => {
+    const { mollie, api } = req.salon;
+    const pay = api.payments;
+    pay.expire();
+    const p = pay.byToken(req.params.token);
+    if (!p) return res.status(404).json({ error: 'Betaling niet gevonden' });
+    if (!pay.publicView(p).can_pay) return res.status(400).json({ error: p.status === 'paid' ? 'Deze betaling is al betaald' : 'Deze betaling kan niet meer worden betaald' });
+    try {
+      const base = baseOf(req);
+      const m = await mollie.create({
+        amount_cents: p.amount_cents, description: p.description, token: p.token,
+        redirectUrl: `${base}betalen.html?t=${p.token}&terug=1`, webhookUrl: `${base}api/mollie/webhook`,
+      });
+      pay.setProvider(p, m.id, m.checkout_url);
+      res.json({ checkout_url: m.checkout_url });
+    } catch (e) { fail(res, e); }
+  });
+  // Na terugkomen van Mollie (en als de webhook niet bereikbaar is): status zelf ophalen
+  app.post('/api/pay/:token/refresh', needMollie, async (req, res) => {
+    const { mollie, api } = req.salon;
+    const pay = api.payments;
+    const p = pay.byToken(req.params.token);
+    if (!p) return res.status(404).json({ error: 'Betaling niet gevonden' });
+    try {
+      if (p.provider_id && p.status !== 'paid') pay.applyStatus(p, await mollie.status(p.provider_id));
+      res.json(pay.publicView(pay.byToken(p.token)));
+    } catch (e) { fail(res, e); }
+  });
+  app.post('/api/mollie/webhook', express.urlencoded({ extended: false }), async (req, res) => {
+    const { mollie, api } = req.salon;
+    const p = mollie && req.body?.id ? api.payments.byProviderId(req.body.id) : null;
+    if (!p) return res.status(200).end(); // onbekend: Mollie niet blijven laten proberen
+    try {
+      api.payments.applyStatus(p, await mollie.status(p.provider_id));
+      res.status(200).end();
+    } catch { res.status(500).end(); }
+  });
 
   // Alle andere API-verzoeken
   app.use('/api', (req, res) => {
     const url = new URL(req.originalUrl, 'http://x');
     const p = url.pathname.replace(/^\/api\//, '');
-    const base = baseOf(req);
-    const r = api.handle(req.method, p, url.searchParams, req.body, { admin: auth.isLoggedIn(req), actor: safeDecode(req.get('x-actor')), base });
+    const user = p.startsWith('admin/') ? sessionUser(req) : null;
+    const r = req.salon.api.handle(req.method, p, url.searchParams, req.body, {
+      admin: !!user, user, actor: safeDecode(req.get('x-actor')), base: baseOf(req),
+    });
+    // Eigen wachtwoord gewijzigd: nieuwe cookie, de andere sessies vervallen
+    if (p === 'admin/account/password' && r.status === 200 && user?.id) {
+      auth.issue(res, { slug: req.salon.slug, uid: user.id, ver: r.body.pw_version }, req.secure);
+    }
     res.status(r.status).json(r.body);
   });
 

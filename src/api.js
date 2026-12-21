@@ -35,7 +35,7 @@ const isCents = (n) => Number.isInteger(n) && Math.abs(n) <= 100_000_00;
  * @param opts.now  () => {date, minutes}  (voor tests)
  * @param opts.stamp () => 'YYYY-MM-DD HH:MM:SS'
  */
-export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp(), channels = {}, demo = false } = {}) {
+export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp(), channels = {}, demo = false, passwords = null } = {}) {
   const routes = [];
   let reqBase = ''; // adres van de site (voor links in berichten), per verzoek gezet
   let knownBase = '';
@@ -732,7 +732,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { ok: true, deleted: db.prepare('DELETE FROM price_changes WHERE applied_at IS NULL AND start_date = ?').run(date).changes };
   });
 
-  admin('GET', 'bootstrap', () => ({
+  admin('GET', 'bootstrap', ({ user }) => ({
+    me: user ? { id: user.id, name: user.name, role: user.role, staff_id: user.staff_id } : { id: 0, name: '', role: 'eigenaar', staff_id: null },
+    accounts: db.prepare('SELECT COUNT(*) AS n FROM users WHERE active = 1').get().n,
     price_changes: pendingPrices(),
     settings: getSettings(db),
     channels: { email: !!channels.email, whatsapp: !!channels.whatsapp, mollie: !!channels.mollie, mollie_test: !!channels.mollie_test, demo },
@@ -1816,6 +1818,14 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     for (const k of ['salon_name', 'address', 'phone', 'kvk_number', 'vat_number', 'receipt_footer']) {
       if (k in b) patch[k] = str(b[k], 300);
     }
+    if ('salon_email' in b) {
+      patch.salon_email = str(b.salon_email, 200).toLowerCase();
+      if (patch.salon_email && !isEmail(patch.salon_email)) throw bad('Vul een geldig e-mailadres van de salon in');
+    }
+    if ('privacy_url' in b) {
+      patch.privacy_url = str(b.privacy_url, 500);
+      if (patch.privacy_url && !/^https?:\/\/\S+$/.test(patch.privacy_url)) throw bad('De link naar de privacyverklaring moet met https:// beginnen');
+    }
     if ('whatsapp_template' in b) patch.whatsapp_template = String(b.whatsapp_template ?? '').replace(/\r\n/g, '\n').slice(0, 1000);
     if ('waitlist_template' in b) { patch.waitlist_template = str(b.waitlist_template, 1000); if (!patch.waitlist_template.includes('{link}')) throw bad('Zet {link} in het wachtlijstbericht, anders kan de klant niet boeken'); }
     if ('waitlist_subject' in b) patch.waitlist_subject = str(b.waitlist_subject, 200);
@@ -2455,7 +2465,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const st = q.get('status');
     const rows = db.prepare(
       `SELECT m.*, trim(c.first_name || ' ' || c.last_name) AS customer_name FROM messages m LEFT JOIN customers c ON c.id = m.customer_id
-       ${st ? 'WHERE m.status = ?' : ''} ORDER BY m.id DESC LIMIT 200`
+       WHERE m.kind != 'account' ${st ? 'AND m.status = ?' : ''} ORDER BY m.id DESC LIMIT 200`
     ).all(...(st ? [st] : []));
     return rows;
   });
@@ -3516,6 +3526,158 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   // =====================================================================
+  // Accounts: inloggen per medewerker, met rol eigenaar of medewerker
+  // =====================================================================
+  const ROLES = ['eigenaar', 'medewerker'];
+  const userView = (u) => u && ({
+    id: u.id, name: u.name, email: u.email, role: u.role, staff_id: u.staff_id, active: !!u.active,
+    has_password: !!u.password_hash, invite_pending: !!u.invite_token && !u.password_hash,
+    created_at: u.created_at, last_login_at: u.last_login_at,
+  });
+  const userById = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(Number(id));
+  const activeOwners = (exceptId = 0) => db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'eigenaar' AND active = 1 AND id != ?").get(Number(exceptId)).n;
+  const laterStamp = (hours) => {
+    const t = stamp();
+    const total = toMin(t.slice(11, 16)) + hours * 60;
+    return `${addDays(t.slice(0, 10), Math.floor(total / 1440))} ${toHHMM(total % 1440)}${t.slice(16)}`;
+  };
+  const checkPassword = (pw) => {
+    if (typeof pw !== 'string' || pw.length < 8) throw bad('Kies een wachtwoord van minstens 8 tekens');
+    if (pw.length > 200) throw bad('Dat wachtwoord is te lang');
+  };
+  const needHash = () => { if (!passwords) throw bad('Accounts werken alleen op de echte server'); };
+  /** Nieuwe link om een wachtwoord te kiezen (uitnodiging of wachtwoord vergeten) */
+  function newInvite(u, hours) {
+    const token = randomToken(24);
+    db.prepare('UPDATE users SET invite_token = ?, invite_expires = ? WHERE id = ?').run(token, laterStamp(hours), u.id);
+    return `${reqBase || getSettings(db).site_url || '/'}admin/?invite=${encodeURIComponent(token)}`;
+  }
+  function mailAccount(u, subject, body) {
+    if (!channels.email) return false;
+    db.prepare("INSERT INTO messages (kind, channel, to_addr, subject, body, status, created_at) VALUES ('account', 'email', ?, ?, ?, 'pending', ?)")
+      .run(u.email, subject, body, stamp());
+    return true;
+  }
+  const inviteByToken = (token) => {
+    const u = token ? db.prepare('SELECT * FROM users WHERE invite_token = ? AND active = 1').get(String(token)) : null;
+    return u && u.invite_expires >= stamp() ? u : null;
+  };
+  function readUser(b, existing) {
+    const name = str(b.name ?? existing?.name, 80);
+    const email = str(b.email ?? existing?.email, 200).toLowerCase();
+    const role = b.role ?? existing?.role ?? 'medewerker';
+    const staffId = b.staff_id === undefined ? existing?.staff_id ?? null : int(b.staff_id);
+    if (!name) throw bad('Vul een naam in');
+    if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
+    if (!ROLES.includes(role)) throw bad('Kies eigenaar of medewerker');
+    if (staffId !== null && !db.prepare('SELECT 1 FROM staff WHERE id = ?').get(staffId)) throw bad('Onbekende medewerker');
+    const dup = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email, existing?.id ?? 0);
+    if (dup) throw bad('Er is al een account met dit e-mailadres');
+    return { name, email, role, staff_id: staffId };
+  }
+
+  on('POST', 'auth/login', ({ b }) => {
+    const email = str(b.email, 200).toLowerCase();
+    const u = email ? db.prepare('SELECT * FROM users WHERE email = ?').get(email) : null;
+    // Altijd een controle doen, ook zonder account: dan duurt een fout even lang
+    const ok = !!passwords && passwords.verify(String(b.password || ''), u?.password_hash || '');
+    if (!u || !ok || !u.active || !u.password_hash) throw new HttpError(401, 'E-mailadres of wachtwoord klopt niet');
+    db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(stamp(), u.id);
+    return { user: userView(u), pw_version: u.pw_version };
+  });
+  on('POST', 'auth/forgot', ({ b }) => {
+    const email = str(b.email, 200).toLowerCase();
+    const u = email ? db.prepare('SELECT * FROM users WHERE email = ? AND active = 1').get(email) : null;
+    if (u && channels.email) {
+      const link = newInvite(u, 2);
+      mailAccount(u, `Nieuw wachtwoord voor ${getSettings(db).salon_name}`,
+        `Hoi ${u.name},\n\nJe hebt gevraagd om een nieuw wachtwoord. Kies het hier (de link werkt 2 uur):\n${link}\n\nHeb je dit niet zelf gevraagd? Dan kun je deze mail negeren.`);
+    }
+    // Nooit laten merken of een e-mailadres bekend is
+    return { ok: true, email: !!channels.email };
+  });
+  on('GET', 'auth/invite/([^/]+)', ({ m }) => {
+    const u = inviteByToken(m[1]);
+    if (!u) throw new HttpError(404, 'Deze link is verlopen of al gebruikt. Vraag de eigenaar van de salon om een nieuwe.');
+    return { name: u.name, email: u.email, salon: getSettings(db).salon_name, new_account: !u.password_hash };
+  });
+  on('POST', 'auth/invite/([^/]+)', ({ m, b }) => {
+    needHash();
+    const u = inviteByToken(m[1]);
+    if (!u) throw new HttpError(404, 'Deze link is verlopen of al gebruikt. Vraag de eigenaar van de salon om een nieuwe.');
+    checkPassword(b.password);
+    db.prepare('UPDATE users SET password_hash = ?, pw_version = pw_version + 1, invite_token = NULL, invite_expires = NULL, last_login_at = ? WHERE id = ?')
+      .run(passwords.hash(b.password), stamp(), u.id);
+    const fresh = userById(u.id);
+    return { user: userView(fresh), pw_version: fresh.pw_version };
+  });
+
+  admin('GET', 'users', () => ({
+    users: db.prepare('SELECT * FROM users ORDER BY active DESC, role, name').all().map(userView),
+    email: !!channels.email,
+    accounts: !!passwords,
+  }));
+  admin('POST', 'users', ({ b }) => {
+    const v = readUser(b);
+    if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) v.role = 'eigenaar'; // het eerste account is altijd eigenaar
+    const id = Number(db.prepare('INSERT INTO users (name, email, role, staff_id, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(v.name, v.email, v.role, v.staff_id, stamp()).lastInsertRowid);
+    const u = userById(id);
+    const link = newInvite(u, 24 * 7);
+    const mailed = b.send !== false && mailAccount(u, `Je account voor ${getSettings(db).salon_name}`,
+      `Hoi ${u.name},\n\nJe hebt een account gekregen voor de agenda van ${getSettings(db).salon_name}. Kies hier je wachtwoord (de link werkt 7 dagen):\n${link}\n\nDaarna log je in met dit e-mailadres.`);
+    return created({ user: userView(userById(id)), link, mailed });
+  });
+  admin('PUT', 'users/(\\d+)', ({ m, b }) => {
+    const u = userById(m[1]);
+    if (!u) throw notFound('Account');
+    const v = readUser(b, u);
+    const active = b.active === undefined ? !!u.active : !!b.active;
+    if (u.role === 'eigenaar' && u.active && (v.role !== 'eigenaar' || !active) && !activeOwners(u.id)) {
+      throw bad('Er moet minstens één eigenaar overblijven');
+    }
+    // Uitzetten of ander e-mailadres: bestaande sessies vervallen
+    const bump = (!active && u.active) || v.email !== u.email || v.role !== u.role ? 1 : 0;
+    db.prepare('UPDATE users SET name = ?, email = ?, role = ?, staff_id = ?, active = ?, pw_version = pw_version + ? WHERE id = ?')
+      .run(v.name, v.email, v.role, v.staff_id, active ? 1 : 0, bump, u.id);
+    return userView(userById(u.id));
+  });
+  admin('POST', 'users/(\\d+)/invite', ({ m, b }) => {
+    const u = userById(m[1]);
+    if (!u || !u.active) throw notFound('Account');
+    const link = newInvite(u, 24 * 7);
+    const mailed = b.send !== false && mailAccount(u, `Wachtwoord kiezen voor ${getSettings(db).salon_name}`,
+      `Hoi ${u.name},\n\nKies hier ${u.password_hash ? 'een nieuw' : 'je'} wachtwoord voor de agenda van ${getSettings(db).salon_name} (de link werkt 7 dagen):\n${link}`);
+    return { link, mailed };
+  });
+  admin('DELETE', 'users/(\\d+)', ({ m }) => {
+    const u = userById(m[1]);
+    if (!u) throw notFound('Account');
+    if (u.role === 'eigenaar' && u.active && !activeOwners(u.id)) throw bad('Er moet minstens één eigenaar overblijven');
+    db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
+    return { ok: true };
+  });
+  admin('POST', 'account/password', ({ b, user }) => {
+    needHash();
+    const u = user?.id ? userById(user.id) : null;
+    if (!u) throw bad('Je bent ingelogd met het oude salonwachtwoord. Maak eerst een account aan bij Instellingen → Accounts.');
+    if (!passwords.verify(String(b.current || ''), u.password_hash)) throw bad('Je huidige wachtwoord klopt niet');
+    checkPassword(b.password);
+    db.prepare('UPDATE users SET password_hash = ?, pw_version = pw_version + 1 WHERE id = ?').run(passwords.hash(b.password), u.id);
+    return { ok: true, pw_version: userById(u.id).pw_version };
+  });
+
+  // Wat alleen de eigenaar mag (medewerkers zien agenda, kassa, klanten, producten en rooster)
+  const OWNER_ONLY = [
+    [/^(POST|PUT|DELETE)$/, /^admin\/(staff|services|categories|price-changes|users)(\/.*)?$/],
+    [/^PUT$/, /^admin\/settings$/],
+    [/^GET$/, /^admin\/(users|reports\/.*|export)$/],
+    [/^POST$/, /^admin\/(mailing\/send|customers\/import)$/],
+    [/^DELETE$/, /^admin\/customers\/\d+$/],
+  ];
+  const ownerOnly = (method, path) => OWNER_ONLY.some(([mm, pp]) => mm.test(method) && pp.test(path));
+
+  // =====================================================================
   // Afhandeling
   // =====================================================================
   /**
@@ -3534,6 +3696,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       matchedPath = true;
       if (r.method !== method) continue;
       if (r.admin && !ctx.admin) return { status: 401, body: { error: 'Niet ingelogd' } };
+      if (r.admin && ctx.user?.role === 'medewerker' && ownerOnly(method, path)) {
+        return { status: 403, body: { error: 'Dit kan alleen de eigenaar van de salon' } };
+      }
       reqBase = ctx.base || '';
       if (reqBase && reqBase !== knownBase) {
         knownBase = reqBase;
@@ -3542,7 +3707,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       try {
         applyPriceChanges();
         expireDeposits();
-        const out = r.fn({ q, b: body && typeof body === 'object' ? body : {}, m, actor: str(ctx.actor, 60) });
+        const out = r.fn({ q, b: body && typeof body === 'object' ? body : {}, m, actor: str(ctx.actor, 60) || str(ctx.user?.name, 60), user: ctx.user || null });
         return out instanceof Created ? { status: 201, body: out.body } : { status: 200, body: out };
       } catch (e) {
         if (e instanceof HttpError) return { status: e.status, body: { error: e.message } };
@@ -3554,6 +3719,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   return {
     handle, queueReminders,
+    // Voor de server (app.js): sessie bij een cookie opzoeken
+    accounts: {
+      count: () => db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
+      session(id, version) {
+        const u = userById(id);
+        return u && u.active && u.password_hash && u.pw_version === Number(version) ? userView(u) : null;
+      },
+      byId: (id) => userView(userById(id)),
+    },
     // Voor de server (app.js): betalingen bij Mollie aanmaken en bijwerken
     payments: {
       byToken: paymentByToken,

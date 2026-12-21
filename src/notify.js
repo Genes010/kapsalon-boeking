@@ -41,6 +41,13 @@ async function sendWhatsApp(env, to, text, fetchFn) {
   }
 }
 
+/** Afzender met de naam van de salon ervoor, als MAIL_FROM alleen een adres is */
+export function fromFor(mailFrom, salonName) {
+  const addr = String(mailFrom || '').trim();
+  if (!addr || /</.test(addr) || !salonName) return addr;
+  return `"${String(salonName).replace(/["\\\r\n]/g, '')}" <${addr}>`;
+}
+
 const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
@@ -77,7 +84,11 @@ export async function sendPending(db, { env = process.env, fetchFn = fetch, tran
     try {
       if (!ch[m.channel]) throw new Error('Kanaal niet ingesteld');
       if (m.channel === 'email') {
-        await (transport || (transport = mailer(env))).sendMail({ from: env.MAIL_FROM, to: m.to_addr, subject: m.subject, ...mailParts(m.body, getSettings(db)) });
+        const st = getSettings(db);
+        await (transport || (transport = mailer(env))).sendMail({
+          from: fromFor(env.MAIL_FROM, st.salon_name), replyTo: st.salon_email || undefined,
+          to: m.to_addr, subject: m.subject, ...mailParts(m.body, st),
+        });
       } else {
         await sendWhatsApp(env, m.to_addr, m.body, fetchFn);
       }
