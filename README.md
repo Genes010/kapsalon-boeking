@@ -197,7 +197,9 @@ Een andere host kan ook. Het `Dockerfile` werkt overal waar Docker draait (Fly.i
 
 - Sms (berichten gaan via e-mail of WhatsApp)
 - Afmeldlink in mailings (nu zet je zelf *Geen mailings sturen* aan bij de klant)
-- Meerdere inlogaccounts (nu één gedeeld wachtwoord)
+- Meerdere salons op één installatie, elk met een eigen database (klanten, producten, kassa) en eigen inlogaccounts per medewerker met rollen (nu één salon met één gedeeld wachtwoord)
+- Tabblad *Beheer* in Instellingen: automatische nachtelijke back-up naar externe opslag (Cloudflare R2 / Backblaze B2), overzicht van de laatste back-ups, back-up downloaden en terugzetten
+- AVG: gegevens van een klant exporteren (inzageverzoek), klanten automatisch anonimiseren na een in te stellen termijn, logboek van wie wat bekeek of wijzigde, privacyverklaring-link op de boekingspagina
 - Welke medewerker welke behandeling doet (nu doet iedereen alles)
 - Pinautomaat koppelen (nu registreer je alleen dat er gepind is)
 - Bonnen automatisch e-mailen (nu via je eigen mailprogramma)
