@@ -1859,16 +1859,20 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const scope = recurring && b.scope === 'future' ? 'future' : 'one';
     const dayNum = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5;
     const shiftDays = dayNum(toDate) - dayNum(date);
+    // Om terug te draaien: de roosterregel zoals hij was, en de regel die erbij kwam
+    const before = db.prepare('SELECT * FROM shifts WHERE id = ?').get(s.id);
+    const withUndo = (row, createdId) => ({ ...presentShift(row), undo: { created: createdId ?? null, original: before } });
     return tx(db, () => {
       if (scope === 'one') {
         if (!copy) {
           if (recurring) skipDate(s, date);
           else {
             db.prepare('UPDATE shifts SET staff_id = ?, start_date = ? WHERE id = ?').run(st.id, toDate, s.id);
-            return presentShift(shiftById(s.id));
+            return withUndo(shiftById(s.id));
           }
         }
-        return presentShift(shiftById(insertShift(st.id, toDate, { times: s.times, repeat: 'none', end_date: null })));
+        const nid = insertShift(st.id, toDate, { times: s.times, repeat: 'none', end_date: null });
+        return withUndo(shiftById(nid), nid);
       }
       // De reeks vanaf deze dag, verschoven naar de nieuwe dag
       let end = s.end_date ? addDays(s.end_date, shiftDays) : null;
@@ -1880,7 +1884,21 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       }
       const id = insertShift(st.id, toDate, { times: s.times, repeat: s.repeat, end_date: end });
       if (skips.length) db.prepare('UPDATE shifts SET skip_dates = ? WHERE id = ?').run(skips.join(','), id);
-      return presentShift(shiftById(id));
+      return withUndo(shiftById(id), id);
+    });
+  });
+  /** Slepen terugdraaien: de nieuwe regel weg, de oude regel terug zoals hij was */
+  admin('POST', 'shifts/undo-move', ({ b }) => {
+    const o = b.original || {};
+    if (!Number.isInteger(o.id) || !staffMember(o.staff_id) || !isValidDate(o.start_date) || !(o.repeat in REPEATS)
+      || (o.end_date != null && !isValidDate(o.end_date)) || typeof o.times !== 'string' || typeof (o.skip_dates ?? '') !== 'string') throw bad('Kan dit niet terugdraaien');
+    return tx(db, () => {
+      if (Number.isInteger(b.created) && b.created !== o.id) db.prepare('DELETE FROM shifts WHERE id = ?').run(b.created);
+      db.prepare(`INSERT INTO shifts (id, staff_id, start_date, repeat, end_date, times, skip_dates) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET staff_id = excluded.staff_id, start_date = excluded.start_date, repeat = excluded.repeat,
+        end_date = excluded.end_date, times = excluded.times, skip_dates = excluded.skip_dates`)
+        .run(o.id, o.staff_id, o.start_date, o.repeat, o.end_date ?? null, o.times, o.skip_dates ?? '');
+      return { ok: true };
     });
   });
 

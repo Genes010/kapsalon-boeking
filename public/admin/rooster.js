@@ -212,58 +212,40 @@ function startShiftDrag(e, el) {
   window.addEventListener('pointercancel', up);
 }
 
-function askShiftMove(el, cell, copyFirst) {
+/** Loslaten = meteen verplaatsen (met Alt of Ctrl: kopiëren). Een herhalend rooster gaat met hetzelfde ritme mee
+    vanaf die dag. Daarna een melding met Ongedaan maken (en Kopiëren, voor als je wilde kopiëren). */
+async function askShiftMove(el, cell, copy) {
   const sh = allShifts().find((x) => x.id === Number(el.dataset.shift));
   if (!sh) return;
   const from = { date: el.dataset.date, staff: Number(el.dataset.staff) };
   const to = { date: cell.dataset.date, staff: Number(cell.dataset.staff) };
-  const who = (id) => S.boot.staff.find((s) => s.id === id)?.name || '';
-  const recurring = sh.repeat !== 'none';
-  openModal('Werktijden verplaatsen of kopiëren', `
-    <form id="mv-form" class="shift-form">
-      <p style="margin-top:0"><strong>${esc(sh.times.map((t) => `${t.start}–${t.end}`).join(', '))}</strong></p>
-      <p class="muted-txt">Van: ${esc(longDate(from.date))} · ${esc(who(from.staff))}</p>
-      <p class="muted-txt" style="margin-bottom:1rem">Naar: <strong>${esc(longDate(to.date))} · ${esc(who(to.staff))}</strong></p>
-      <label><span>Wat wil je doen?</span></label>
-      <div class="seg-radio" style="margin-bottom:.8rem">
-        <label><input type="radio" name="act" value="move" ${copyFirst ? '' : 'checked'}><span>Verplaatsen</span></label>
-        <label><input type="radio" name="act" value="copy" ${copyFirst ? 'checked' : ''}><span>Kopiëren</span></label>
-      </div>
-      ${recurring ? `<label><span>Dit rooster herhaalt (${esc(REPEAT_OPTS[sh.repeat].toLowerCase())}). Geldt voor</span></label>
-      <div class="seg-radio">
-        <label><input type="radio" name="scope" value="one" checked><span>Alleen deze dag</span></label>
-        <label><input type="radio" name="scope" value="future"><span>Deze en volgende</span></label>
-      </div>` : ''}
-      <p class="hint" id="mv-hint"></p>
-      <div id="mv-msg"></div>
-      <div class="actions">
-        <button type="button" class="btn ghost" id="mv-cancel">Annuleren</button>
-        <button class="btn" id="mv-ok">Verplaatsen</button>
-      </div>
-    </form>`);
-  const f = $('#mv-form');
-  const sync = () => {
-    const copy = f.act.value === 'copy', future = f.scope?.value === 'future';
-    $('#mv-ok').textContent = copy ? 'Kopiëren' : 'Verplaatsen';
-    $('#mv-hint').textContent = !recurring
-      ? (copy ? 'Dezelfde tijden komen ook op de nieuwe dag.' : 'De tijden gaan naar de nieuwe dag.')
-      : future
-        ? (copy ? 'Er komt een tweede reeks bij, met hetzelfde ritme, vanaf de nieuwe dag.' : 'De reeks gaat vanaf de nieuwe dag verder, met hetzelfde ritme. Eerdere weken blijven zoals ze zijn.')
-        : (copy ? 'Dezelfde tijden komen eenmalig op de nieuwe dag; de reeks blijft zoals hij is.' : 'De reeks slaat deze dag over; op de nieuwe dag komen dezelfde tijden, eenmalig.');
-  };
-  f.addEventListener('change', sync);
-  sync();
-  $('#mv-cancel').onclick = () => closeModal();
-  f.onsubmit = async (e) => {
-    e.preventDefault();
-    const copy = f.act.value === 'copy';
-    try {
-      await api(`/api/admin/shifts/${sh.id}/move`, { method: 'POST', body: { date: from.date, to_date: to.date, to_staff: to.staff, copy, scope: f.scope?.value || 'one' } });
-      closeModal();
-      toast(copy ? 'Werktijden gekopieerd' : 'Werktijden verplaatst');
-      refreshAfterRoster();
-    } catch (err) { $('#mv-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
-  };
+  const body = { date: from.date, to_date: to.date, to_staff: to.staff, copy, scope: sh.repeat !== 'none' ? 'future' : 'one' };
+  let r;
+  try { r = await api(`/api/admin/shifts/${sh.id}/move`, { method: 'POST', body }); } catch (e) { toast(e.message); return; }
+  refreshAfterRoster();
+  const who = S.boot.staff.find((s) => s.id === to.staff)?.name || '';
+  const ritme = sh.repeat !== 'none' ? ` (${REPEAT_OPTS[sh.repeat].toLowerCase()})` : '';
+  const undo = () => api('/api/admin/shifts/undo-move', { method: 'POST', body: r.undo });
+  actionToast(`${copy ? 'Gekopieerd' : 'Verplaatst'} naar ${shortDate(to.date)}${to.staff !== from.staff ? ` · ${who}` : ''}${ritme}`, [
+    ['Ongedaan maken', async () => { try { await undo(); toast('Ongedaan gemaakt'); refreshAfterRoster(); } catch (e) { toast(e.message); } }],
+    ...(copy ? [] : [['Kopiëren', async () => {
+      try { await undo(); r = await api(`/api/admin/shifts/${sh.id}/move`, { method: 'POST', body: { ...body, copy: true } }); toast('Gekopieerd'); refreshAfterRoster(); } catch (e) { toast(e.message); }
+    }]]),
+  ]);
+}
+
+/** Melding met knoppen, blijft wat langer staan */
+function actionToast(msg, actions) {
+  $$('.toast').forEach((t) => t.remove());
+  const el = document.createElement('div');
+  el.className = 'toast toast-act';
+  el.innerHTML = `<span>${esc(msg)}</span>${actions.map(([l], i) => `<button type="button" data-a="${i}">${esc(l)}</button>`).join('')}`;
+  const hide = () => el.remove();
+  let timer = setTimeout(hide, 7000);
+  $$('[data-a]', el).forEach((b) => (b.onclick = () => { clearTimeout(timer); hide(); actions[Number(b.dataset.a)][1](); }));
+  el.onpointerenter = () => clearTimeout(timer);
+  el.onpointerleave = () => { timer = setTimeout(hide, 3000); };
+  document.body.appendChild(el);
 }
 
 // ---------- Rooster bewerken ----------

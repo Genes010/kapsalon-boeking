@@ -1062,3 +1062,6 @@ body.admin { min-height: 100vh; min-height: 100dvh; }
 .shift-ghost { position: fixed; z-index: 1000; pointer-events: none; opacity: .92; transform: rotate(-1.5deg); box-shadow: 0 8px 22px rgba(0, 0, 0, .18); }
 .rg-cell.drop-over { outline: 2px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft, #efedfb); }
 body.rg-dragging, body.rg-dragging * { cursor: grabbing !important; user-select: none; }
+.toast.toast-act { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; justify-content: center; pointer-events: auto; }
+.toast.toast-act button { background: none; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); color: inherit; border-radius: 999px; padding: .2rem .7rem; font: inherit; font-weight: 600; cursor: pointer; }
+.toast.toast-act button:hover { background: color-mix(in srgb, currentColor 15%, transparent); }

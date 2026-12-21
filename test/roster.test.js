@@ -210,6 +210,17 @@ test('werktijden slepen: verplaatsen en kopiëren, losse dag of hele reeks', asy
   assert.equal(t(await cell(R, '2027-05-13')), '08:00-12:00');
   assert.equal(t(await cell(R, '2027-05-06')), ''); // om de week
 
+  // Terugdraaien: de reeks staat weer op maandag, donderdag is leeg
+  const und = await call('POST', 'admin/shifts/undo-move', fut.body.undo);
+  assert.equal(und.status, 200, JSON.stringify(und.body));
+  assert.equal(t(await cell(R, '2027-04-26')), '08:00-12:00');
+  assert.equal(t(await cell(R, '2027-04-29')), '');
+  assert.equal(t(await cell(R, '2027-05-10')), '08:00-12:00');
+  // en opnieuw, zodat de rest van de test klopt
+  const fut2 = await mv({ date: '2027-04-26', to_date: '2027-04-29', scope: 'future' });
+  assert.equal(fut2.status, 200);
+  assert.equal((await call('POST', 'admin/shifts/undo-move', { original: { id: 'x' } })).status, 400);
+
   // Een losse dag verplaatsen: wordt gewoon verplaatst
   const once = await call('POST', 'admin/shifts', { staff_id: R, date: '2027-06-01', times: [{ start: '13:00', end: '17:00' }], repeat: 'none' });
   assert.equal((await call('POST', `admin/shifts/${once.body.id}/move`, { to_date: '2027-06-02' })).body.start_date, '2027-06-02');

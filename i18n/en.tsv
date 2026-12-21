@@ -1521,7 +1521,7 @@ Komend	Upcoming
 Verleden	Past
 Feestdagen toevoegen	Add public holidays
 + Afwezigheid toevoegen	+ Add absence
-Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Sleep een tijd naar een andere dag of medewerker om hem te verplaatsen of te kopiëren (op een telefoon: eerst even vasthouden). Pauzes (☕) zie je hier ook; die zet je in de agenda via	Click a day to add working hours, or a time to change it. Drag a time to another day or staff member to move or copy it (on a phone: press and hold first). Breaks (☕) are shown here too; you put them in the calendar via
+Klik op een dag om werktijden toe te voegen, of op een tijd om die te wijzigen. Sleep een tijd naar een andere dag of medewerker om hem te verplaatsen, met hetzelfde ritme (bv. om de week); met Alt of Ctrl ingedrukt kopieer je hem. Daarna kun je het ongedaan maken of toch kopiëren. Op een telefoon eerst even vasthouden. Pauzes (☕) zie je hier ook; die zet je in de agenda via	Click a day to add working hours, or a time to change it. Drag a time to another day or staff member to move it, keeping its rhythm (e.g. every other week); hold Alt or Ctrl to copy it. Afterwards you can undo it or copy instead. On a phone, press and hold first. Breaks (☕) are shown here too; you put them in the calendar via
 Behandelingen → Pauzes	Treatments → Breaks
 + Medewerker	+ Staff member
 Inzichten	Insights
@@ -2166,3 +2166,9 @@ Deze bon is net op een ander apparaat gewijzigd; je ziet nu die versie	This rece
 Deze bon is op een ander apparaat afgerekend of verwijderd	This receipt was paid or removed on another device
 Bon is te groot	Receipt is too large
 Open bon	Open receipt
+Deze en volgende ({0})	This and following ({0})
+Alleen deze dag (eenmalig)	Only this day (once)
+
+Ongedaan gemaakt	Undone
+Gekopieerd naar {0}	Copied to {0}
+Kan dit niet terugdraaien	This cannot be undone
