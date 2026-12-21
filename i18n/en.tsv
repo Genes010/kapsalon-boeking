@@ -2155,3 +2155,7 @@ Er komt een tweede reeks bij, met hetzelfde ritme, vanaf de nieuwe dag.	A second
 De reeks gaat vanaf de nieuwe dag verder, met hetzelfde ritme. Eerdere weken blijven zoals ze zijn.	The series continues from the new day, with the same rhythm. Earlier weeks stay as they are.
 Dezelfde tijden komen eenmalig op de nieuwe dag; de reeks blijft zoals hij is.	The same times are added once on the new day; the series stays as it is.
 De reeks slaat deze dag over; op de nieuwe dag komen dezelfde tijden, eenmalig.	The series skips this day; the same times are added once on the new day.
+✓ Kassa gevonden: {0}	✓ Till found: {0}
+⚠ Geen kassa gevonden. Open op de laptop (op hetzelfde adres) Kassa → Afrekenen en laat dat scherm openstaan.	⚠ No till found. On the laptop (same address) open Till → Check out and leave that screen open.
+Er staat een kassa open op: {0}. Kies Naar de kassa om daar te scannen.	A till is open on: {0}. Choose To the till to scan to it.
+{0} → klaar voor de kassa (er staat nog geen kassa open)	{0} → ready for the till (no till is open yet)

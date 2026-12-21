@@ -3422,12 +3422,21 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const qty = Math.min(Math.max(int(b.qty) || 1, 1), 99);
     const id = Number(db.prepare('INSERT INTO pos_scans (at, product_id, qty, device, actor) VALUES (?, ?, ?, ?, ?)')
       .run(stamp(), p.id, qty, str(b.device, 40), str(actor, 60)).lastInsertRowid);
-    return created({ id, product: p, qty });
+    return created({ id, product: p, qty, tills: activeTills(str(b.device, 40)).length });
   });
+  /** Kassa's die nu openstaan (ze halen elke paar seconden scans op); alleen in het geheugen */
+  const tills = new Map();
+  const activeTills = (except) => {
+    const t = Date.now();
+    for (const [d, v] of tills) if (t - v.at > 12000) tills.delete(d);
+    return [...tills].filter(([d]) => d !== except).map(([, v]) => ({ label: v.label }));
+  };
+  admin('GET', 'pos/tills', ({ q }) => activeTills(str(q.get('device'), 40)));
   /** Kassa: scans van andere apparaten ophalen (elke scan komt maar op één kassa) */
   admin('POST', 'pos/scans/claim', ({ b }) => {
     const device = str(b.device, 40);
     if (!device) throw bad('Geen apparaat');
+    tills.set(device, { at: Date.now(), label: str(b.label, 40) });
     const today = now().date;
     return tx(db, () => {
       db.prepare('DELETE FROM pos_scans WHERE at < ?').run(addDays(today, -2));

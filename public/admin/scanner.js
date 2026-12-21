@@ -15,7 +15,42 @@ const POS_DEVICE = (() => {
   if (!d) { d = Math.random().toString(36).slice(2, 10); try { localStorage.setItem('pos-device', d); } catch { /* */ } }
   return d;
 })();
-const scanMode = () => { try { return localStorage.getItem('scan-mode') || 'here'; } catch { return 'here'; } };
+const scanModeSet = () => { try { return localStorage.getItem('scan-mode'); } catch { return null; } };
+// Nog niet zelf gekozen: wat de scanner deze sessie vanzelf koos (bv. "Naar de kassa" omdat er een kassa openstond)
+const autoMode = () => { try { return sessionStorage.getItem('scan-mode-auto') || 'here'; } catch { return 'here'; } };
+const scanMode = () => scanModeSet() || autoMode();
+/** Soort apparaat, zodat de telefoon kan laten zien welke kassa hij gevonden heeft */
+const POS_LABEL = (() => {
+  const u = navigator.userAgent;
+  if (/iPad|Macintosh/.test(u) && navigator.maxTouchPoints > 1) return 'iPad';
+  if (/iPhone/.test(u)) return 'iPhone';
+  if (/Android/.test(u)) return /Mobile/.test(u) ? 'Android-telefoon' : 'Android-tablet';
+  if (/Windows/.test(u)) return 'Windows-computer';
+  if (/Macintosh/.test(u)) return 'Mac';
+  return 'computer';
+})();
+const isPhone = () => matchMedia('(max-width: 700px)').matches && navigator.maxTouchPoints > 0;
+
+/** Telefoon op "Naar de kassa": laten zien of er een kassa openstaat die de scans ophaalt */
+async function checkTills() {
+  const box = document.getElementById('scan-tills');
+  if (!box) return;
+  try {
+    const list = await api(`/api/admin/pos/tills?device=${encodeURIComponent(POS_DEVICE)}`);
+    const names = [...new Set(list.map((x) => x.label || 'computer'))].join(', ');
+    if (scanMode() !== 'remote') {
+      // Op deze bon, terwijl er elders een kassa openstaat: even zeggen hoe het daar komt
+      box.className = `scan-tills ${list.length ? 'warn' : ''}`;
+      box.textContent = list.length ? `Er staat een kassa open op: ${names}. Kies Naar de kassa om daar te scannen.` : '';
+      return;
+    }
+    SCAN.tills = list.length;
+    box.className = `scan-tills ${list.length ? 'ok' : 'warn'}`;
+    box.textContent = list.length
+      ? `✓ Kassa gevonden: ${names}`
+      : '⚠ Geen kassa gevonden. Open op de laptop (op hetzelfde adres) Kassa → Afrekenen en laat dat scherm openstaan.';
+  } catch { /* volgende keer opnieuw */ }
+}
 
 async function openScanner() {
   if (K.sub !== 'verkoop') showKassaSub('verkoop');
@@ -36,19 +71,28 @@ async function openScanner() {
     </div>
     <div class="scan-bottom">
       <div class="scan-hint" id="scan-hint">Richt de camera op de barcode</div>
+      <div class="scan-tills" id="scan-tills" aria-live="polite"></div>
       <div class="scan-log" id="scan-log"></div>
       <div class="scan-manual"><input id="scan-code" inputmode="numeric" placeholder="Of typ de barcode"><button type="button" class="btn small" id="scan-code-go">OK</button></div>
     </div>`;
   document.body.appendChild(el);
-  const setMode = (m) => {
-    try { localStorage.setItem('scan-mode', m); } catch { /* */ }
+  const chosen = scanModeSet();
+  const setMode = (m, keep = true) => {
+    if (keep) try { localStorage.setItem('scan-mode', m); } catch { /* */ }
+    else try { sessionStorage.setItem('scan-mode-auto', m); } catch { /* */ }
     $$('[data-mode]', el).forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
     $('#scan-hint').textContent = m === 'remote'
       ? 'Gescande producten gaan naar de kassa op het andere apparaat'
       : 'Gescande producten komen op de bon op dit apparaat';
+    checkTills();
   };
   $$('[data-mode]', el).forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
-  setMode(scanMode());
+  setMode(chosen || autoMode(), !!chosen);
+  // Telefoon die nog nooit gekozen heeft: staat er een kassa open op een ander apparaat, dan meteen "Naar de kassa"
+  if (!chosen && isPhone()) {
+    api(`/api/admin/pos/tills?device=${encodeURIComponent(POS_DEVICE)}`).then((l) => { if (l.length && document.getElementById('scan-over')) setMode('remote', false); }).catch(() => {});
+  }
+  SCAN.tillTimer = setInterval(checkTills, 4000);
   $('.scan-x', el).onclick = closeScanner;
   $('.scan-mirror', el).onclick = () => {
     const on = !el.classList.contains('mirror');
@@ -85,6 +129,7 @@ async function openScanner() {
 function closeScanner() {
   clearTimeout(SCAN.timer);
   SCAN.timer = null;
+  clearInterval(SCAN.tillTimer);
   if (SCAN.stream) SCAN.stream.getTracks().forEach((t) => t.stop());
   SCAN.stream = null;
   document.getElementById('scan-over')?.remove();
@@ -185,8 +230,9 @@ async function onBarcode(code, typed = false) {
     const ov = document.getElementById('scan-over');
     if (ov) { ov.classList.add('hit'); setTimeout(() => ov.classList.remove('hit'), 500); }
     if (scanMode() === 'remote') {
-      await api('/api/admin/pos/scans', { method: 'POST', body: { product_id: p.id, device: POS_DEVICE } });
-      scanLog(`${p.name} → naar de kassa`, p);
+      const r = await api('/api/admin/pos/scans', { method: 'POST', body: { product_id: p.id, device: POS_DEVICE } });
+      scanLog(r.tills ? `${p.name} → naar de kassa` : `${p.name} → klaar voor de kassa (er staat nog geen kassa open)`, p);
+      if (!r.tills) checkTills();
     } else {
       addLine(lineFrom('product', p, defaultStaffForLine()));
       scanLog(`${p.name} op de bon`, p);
@@ -307,7 +353,7 @@ async function pollScans() {
   if (document.getElementById('scan-over') && scanMode() === 'remote') return; // dit is de telefoon die scant
   scanPollBusy = true;
   try {
-    const rows = await api('/api/admin/pos/scans/claim', { method: 'POST', body: { device: POS_DEVICE } });
+    const rows = await api('/api/admin/pos/scans/claim', { method: 'POST', body: { device: POS_DEVICE, label: POS_LABEL } });
     if (rows.length) {
       let missing = false;
       for (const r of rows) {

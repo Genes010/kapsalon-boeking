@@ -733,6 +733,10 @@ body.moving .cal-col .appt { opacity: .55; }
 .scan-x { font-size: 2rem; line-height: 1; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; cursor: pointer; }
 .scan-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 1rem .75rem max(1rem, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.75) 30%); }
 .scan-hint { text-align: center; font-size: .9rem; opacity: .9; margin-bottom: .5rem; }
+.scan-tills { text-align: center; font-size: .85rem; margin: -.2rem auto .5rem; max-width: 34rem; border-radius: 8px; }
+.scan-tills.ok, .scan-tills.warn { padding: .3rem .6rem; }
+.scan-tills.ok { background: rgba(40, 160, 90, .85); color: #fff; }
+.scan-tills.warn { background: rgba(230, 160, 30, .92); color: #1b1a2b; }
 .scan-log { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .6rem; font-size: .95rem; }
 .scan-log div { background: rgba(255,255,255,.14); border-radius: 8px; padding: .4rem .6rem; }
 .scan-log div.old { opacity: .6; font-size: .85rem; }

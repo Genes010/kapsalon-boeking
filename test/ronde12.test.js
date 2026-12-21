@@ -26,6 +26,11 @@ test('telefoon scant, kassa haalt het op (één keer)', () => {
   assert.equal(got[0].actor, 'Mo');
   assert.deepEqual(h('POST', 'admin/pos/scans/claim', { device: 'surface2' }).body, []);
   assert.equal(db.prepare('SELECT stock FROM products WHERE id = ?').get(p.id).stock, 5); // voorraad pas bij afrekenen
+  // de telefoon ziet welke kassa's openstaan (apparaten die net scans ophaalden), niet zichzelf
+  h('POST', 'admin/pos/scans/claim', { device: 'surface', label: 'Windows-computer' });
+  assert.deepEqual(h('GET', 'admin/pos/tills?device=tel').body.map((t) => t.label).sort(), ['', 'Windows-computer']);
+  assert.equal(h('GET', 'admin/pos/tills?device=surface').body.length, 2);
+  assert.equal(h('POST', 'admin/pos/scans', { product_id: p.id, device: 'tel' }).body.tills, 2);
 });
 
 test('volgende afspraak: voorkeur van de klant en handige tijden in een week', () => {
