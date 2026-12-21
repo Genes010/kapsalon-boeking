@@ -5,7 +5,7 @@ const WL = { tab: 'list', counts: { waiting: 0, manual: 0 } };
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const PART_LABEL = { morning: 'Ochtend (tot 12:00)', afternoon: 'Middag (12:00–17:00)', evening: 'Avond (vanaf 17:00)' };
 const CHANNEL_LABEL = { email: 'E-mail', whatsapp: 'WhatsApp', both: 'E-mail en WhatsApp' };
-const MSG_KIND = { waitlist: 'Wachtlijst', reminder: 'Herinnering', noshow: 'No-show', delay: 'Uitloop', overview: 'Overzicht', mailing: 'Mailing' };
+const MSG_KIND = { waitlist: 'Wachtlijst', reminder: 'Herinnering', noshow: 'No-show', delay: 'Uitloop', overview: 'Overzicht', mailing: 'Mailing', receipt: 'Bon' };
 const MSG_STATUS = { pending: 'wordt verstuurd', sent: 'verstuurd', failed: 'mislukt', manual: 'zelf versturen', skipped: 'overgeslagen' };
 
 function updateWlBadge(c) {

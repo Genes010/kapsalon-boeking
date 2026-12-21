@@ -19,6 +19,8 @@ const fakeMollie = {
   test: true,
   async create(p) { const id = `tr_${molliePays.size + 1}`; molliePays.set(id, 'open'); mollieCalls.push(p); return { id, status: 'open', checkout_url: `https://mollie.test/checkout/${id}` }; },
   async status(id) { return molliePays.get(id); },
+  refunds: [],
+  async refund(id, amount_cents) { this.refunds.push({ id, amount_cents }); return { id: `re_${this.refunds.length}`, status: 'pending' }; },
 };
 
 before(async () => {
@@ -178,6 +180,33 @@ test('aanbetaling niet op tijd betaald: afspraak vervalt en plek komt vrij', asy
   const slots = (await pub('GET', `slots?date=${TUE}&service_id=1&staff_id=2`)).body.slots.map((s) => s.time);
   assert.ok(slots.includes('16:00'));
   NOW = { date: '2026-12-21', minutes: 600 };
+});
+
+test('aanbetaling terugstorten via Mollie: deels, dan de rest, niet meer dan betaald', async () => {
+  const b = await pub('POST', 'bookings', { service_id: 1, date: TUE, time: '11:00', staff_id: 2, first_name: 'Terug', email: 'terug@example.nl', phone: '0612340003' });
+  const t = new URL(b.body.payment_url).searchParams.get('t');
+  await pub('POST', `pay/${t}/start`);
+  const mid = [...molliePays.keys()].pop();
+  molliePays.set(mid, 'paid');
+  await pub('POST', `pay/${t}/refresh`);
+  const cust = (await call('GET', 'admin/customers?q=terug')).body;
+  const c = (cust.customers || cust)[0];
+  const dep = (await call('GET', `admin/payments?customer_id=${c.id}`)).body.find((p) => p.kind === 'deposit');
+  const url = `admin/appointments/${dep.appointment_id}/refund-deposit`;
+  assert.equal((await call('POST', url, { amount_cents: 1500 })).status, 400); // meer dan betaald
+  const r1 = await call('POST', url, { amount_cents: 400 });
+  assert.equal(r1.status, 200, r1.body.error);
+  assert.deepEqual(fakeMollie.refunds.at(-1), { id: mid, amount_cents: 400 });
+  assert.equal((await pub('GET', `bookings/${b.body.token}`)).body.appointment.deposit_status, 'paid');
+  const r2 = await call('POST', url, {}); // de rest
+  assert.equal(r2.status, 200);
+  assert.equal(fakeMollie.refunds.at(-1).amount_cents, 600);
+  assert.equal((await pub('GET', `bookings/${b.body.token}`)).body.appointment.deposit_status, 'refunded');
+  assert.equal((await call('POST', url, {})).status, 400); // al teruggestort
+  const hist = (await call('GET', `admin/customers/${c.id}`)).body.events.map((e) => e.text).join(' | ');
+  assert.match(hist, /teruggestort via Mollie/);
+  // niet ingelogd: nee
+  assert.equal((await pub('POST', url, {})).status, 401);
 });
 
 test('kassa: online betaalde aanbetaling verrekenen, maar maar één keer', async () => {

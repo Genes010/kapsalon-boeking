@@ -8,7 +8,7 @@ Website voor een kapsalon met twee delen:
 - **Kassa** (`/admin` → Kassa): afrekenen vanuit een afspraak of los, met behandelingen, producten, cadeaubonnen en vrije regels. Korting per regel of op de hele bon, als bedrag of als percentage (typ bij een regel bv. `10%`, of kies bij de bon 5–25%). Betalen met pin, contant (met wisselgeld) of cadeaubon, ook gecombineerd. Pinnen gebeurt op je eigen pinautomaat; de kassa registreert alleen dat er gepind is.
   - **Samen afrekenen**: komen twee (of meer) klanten samen, elk met een eigen afspraak en klantprofiel? Kies bij *Afrekenen* de andere afspraak bij *Samen afrekenen met* (afspraken rond dezelfde tijd worden voorgesteld) of via *+ Afspraak toevoegen*. Alles komt op één bon en wordt één keer betaald. Elke regel blijft bij de juiste klant: in de klantpagina ziet iedere klant zijn eigen behandeling, en de bon staat bij beiden.
   - **Fooi**: vul bij het afrekenen de fooi in (of +€ 1 / +€ 2 / +€ 5 / *afronden*) en kies voor wie hij is. De klant betaalt totaal plus fooi in één keer. Fooi telt niet mee als omzet of btw, maar zit wel in de kas en in het pintotaal, zodat de dagafsluiting klopt; in de dagafsluiting staat de fooi per medewerker apart. Laat je boekhouder even meekijken hoe je fooi verdeelt en verwerkt.
-  - **Bonnen**: doorlopend genummerd per jaar (2026-00001, ...), met btw per tarief. Printen (ook op een bonprinter van 80 mm) of mailen naar de klant via je eigen mailprogramma.
+  - **Bonnen**: doorlopend genummerd per jaar (2026-00001, ...), met btw per tarief. Printen (ook op een bonprinter van 80 mm) of mailen naar de klant: met e-mail ingesteld verstuurt de site de bon zelf (en desgewenst vanzelf na elk afrekenen: *Instellingen → Kassa → Bon na het afrekenen vanzelf mailen*), anders via je eigen mailprogramma.
   - **Creditbon**: een bon wordt nooit gewijzigd of verwijderd. Een fout herstel je met een creditbon. Het geld gaat terug via dezelfde betaalwijze en de producten komen terug op voorraad.
   - **Dagafsluiting**: omzet per betaalwijze, btw per tarief en omzet per medewerker. Controle van de kas (geteld versus verwacht) en van de pin (dagtotaal van de pinautomaat versus wat in de kassa als pin is afgerekend), elk met het verschil.
   - **Cadeaubonnen**: verkopen met een unieke code, inwisselen (ook gedeeltelijk) en het saldo bekijken. Btw wordt pas berekend bij het inwisselen.
@@ -48,7 +48,7 @@ Website voor een kapsalon met twee delen:
   - **Uitloop**: met **⏱ Uitloop** in de agenda kies je de dag, de medewerker (of iedereen), vanaf welke tijd en hoeveel minuten later. Je ziet wie er nog komt en hoe laat ongeveer; vink aan wie bericht krijgt. Met de WhatsApp-koppeling gaat het in één keer; zonder koppeling open je de berichten één voor één in WhatsApp (één klik per klant). Bij één bericht aan iedereen tegelijk via de gewone WhatsApp-app helpt een *verzendlijst* in WhatsApp zelf.
   - **Afsprakenoverzicht**: op de klantpagina en in het afspraakvenster staat *📋 Afsprakenoverzicht*: alle komende afspraken van de klant in één bericht, via e-mail of WhatsApp.
   - Alles wat verstuurd of klaargezet is, staat onder *Wachtlijst → Berichten* (met het soort bericht), en in de geschiedenis van de klant.
-- **Mailing** (*Klanten → ✉ Mailing*): kies wie de mail krijgt, bijvoorbeeld: laatste bezoek langer geleden dan 8 weken, minimaal een aantal bezoeken, een behandeling gehad, en alleen klanten zonder geplande afspraak. Je ziet meteen hoeveel klanten en wie. Het onderwerp en de tekst komen uit de instellingen en kun je per mailing aanpassen. Met e-mail ingesteld gaat de mailing automatisch, elke klant een eigen mail met naam. Zonder e-mail kun je de adressen kopiëren of je mailprogramma openen met iedereen in BCC (dan zonder naam in de tekst), of per klant een mail klaarzetten. Bij een klant kun je *Geen mailings sturen* aanvinken (Gegevens). Stuur mailings alleen aan klanten die daar toestemming voor gaven (AVG); zet in de mail hoe ze zich kunnen afmelden.
+- **Mailing** (*Klanten → ✉ Mailing*): kies wie de mail krijgt, bijvoorbeeld: laatste bezoek langer geleden dan 8 weken, minimaal een aantal bezoeken, een behandeling gehad, en alleen klanten zonder geplande afspraak. Je ziet meteen hoeveel klanten en wie. Het onderwerp en de tekst komen uit de instellingen en kun je per mailing aanpassen. Met e-mail ingesteld gaat de mailing automatisch, elke klant een eigen mail met naam. Zonder e-mail kun je de adressen kopiëren of je mailprogramma openen met iedereen in BCC (dan zonder naam in de tekst), of per klant een mail klaarzetten. Bij een klant kun je *Geen mailings sturen* aanvinken (Gegevens). Stuur mailings alleen aan klanten die daar toestemming voor gaven (AVG). Onder elke mailing staat automatisch een afmeldlink.
 - **Zwarte lijst**: op de klantpagina *🚫 Op de zwarte lijst* (met een reden, alleen voor de salon). Die klant kan dan niet meer online boeken of zich op de wachtlijst zetten (herkend aan het e-mailadres of het mobiele nummer) en krijgt de melding om de salon te bellen. In de klantenlijst en bij het kiezen van een klant staat *zwarte lijst*; maak je zelf een afspraak voor zo'n klant, dan krijg je een waarschuwing. Opheffen kan op de klantpagina.
 - **Slepen in de weekweergave**: een afspraak kun je over de hele week slepen, naar elke dag.
 - **Verplaatsen door een plek in de agenda te kiezen**: open een afspraak en kies *↔ Verplaatsen: kies een nieuwe plek in de agenda*. Bovenin verschijnt een gele balk en de agenda gaat naar de weekweergave. Beweeg over de agenda: een stippelblok laat zien waar de afspraak komt (met de duur). Ga met ‹ › of *>>* naar een andere week, en klik op de nieuwe plek (ook bij een andere medewerker in de dagweergave). Bevestig bij *Afspraak naar deze tijd verplaatsen?*. Met *Stoppen* of Esc breek je af. Liever een lijst met vrije tijden? Kies in de balk *Vrije tijden in een lijst*.
@@ -73,7 +73,7 @@ Website voor een kapsalon met twee delen:
   - **Verrekenen in de kassa**: reken je af voor een klant met een betaalde aanbetaling (of betaalverzoek), dan staat er een knop *Online betaald € 10,00*. Die zet het bedrag op de bon; de rest betaalt de klant met pin of contant. Een online betaling kan maar op één bon. In de dagafsluiting en de export staat het als *online*.
   - **Betaalverzoek**: op de klantpagina *💶 Betaalverzoek sturen*: bedrag en omschrijving, per e-mail of WhatsApp. De klant krijgt een betaallink. Je ziet de status (open, betaald, …) in hetzelfde venster en in de geschiedenis van de klant; een open verzoek kun je intrekken of de link kopiëren.
   - **Eigen betaallink (bank-app, zonder Mollie)**: maak in je bank-app een betaalverzoek of paylink (bijvoorbeeld *Rabo Smart Pay* of *Tikkie*) en plak die bij het betaalverzoek in *Eigen betaallink*. De klant krijgt dan jouw link. Of er betaald is, ziet de site niet: dat zie je in je bank-app; klik dan op *betaald*. Daarna kun je het bedrag in de kassa verrekenen. Dit werkt ook zonder Mollie.
-  - Een aanbetaling **terugstorten** (bij op tijd annuleren) doe je in je Mollie-dashboard.
+  - Een aanbetaling **terugstorten** (bijvoorbeeld als de klant op tijd annuleert): open de afspraak in de agenda en kies *Terugstorten* bij de aanbetaling. Een deel mag ook; de rest kan later. Alleen de eigenaar kan dit, het gaat via Mollie terug naar de rekening van de klant en het staat in de klantgeschiedenis en het logboek. Is de aanbetaling al op een bon verrekend, doe dan een retour in de kassa. Betaald via je eigen betaallink? Dan stort je zelf terug via je bank.
 
 - **Facturen** (*Kassa → Facturen*): maak een factuur voor een behandeling, product of een vrije regel, voor een klant uit het bestand of voor iemand anders (bedrijf, naam, adres, e-mail, kenmerk of btw-nummer). Aantal, prijs, korting en btw per regel; nummering per jaar (F2026-0001, …); betaaltermijn (standaard 14 dagen). Een product op een factuur gaat van de voorraad af.
   - **Concept (tussentijds opslaan)**: met *Concept opslaan* bewaar je een factuur die nog niet af is. Een concept heeft nog geen factuurnummer, telt niet mee in de omzet en kan nog niet gemaild of betaald worden; de klant ziet hem ook niet via de link. Je vindt concepten onder *Facturen → Concepten* (en bij de klant); klik erop om verder te gaan. Je kunt alles nog aanpassen, het concept verwijderen, of met *Factuur maken* definitief maken: dan krijgt hij het volgende nummer (en de datum van vandaag als het concept ouder is) en kun je hem versturen. **Producten op een concept gaan meteen van de voorraad** (zo raakt de salon ze niet kwijt aan een andere klant). Pas je het aantal aan, dan schuift de voorraad mee; verwijder je het concept, dan komen ze terug.
@@ -180,6 +180,33 @@ Bij *Instellingen → Privacy* (alleen de eigenaar):
 
 Wie dit aan meerdere salons aanbiedt: zie [docs/avg-checklist.md](docs/avg-checklist.md) (verwerkersovereenkomst, subverwerkers, datalekken).
 
+### Welke medewerker doet welke behandeling
+
+Bij *Behandelingen* open je een behandeling en vink je bij **Wie doet deze behandeling?** aan wie hem doet (standaard iedereen). Online kan de klant dan alleen die medewerkers kiezen, *Geen voorkeur* zoekt alleen bij hen, en de vrije tijden en de wachtlijst houden er rekening mee. Variaties volgen de behandeling erboven. In de agenda kun je zelf nog steeds iedereen inplannen.
+
+### Boeken op je eigen website (inbouwcode)
+
+Bij *Instellingen → Agenda en online boeken → Op je eigen website* staan de codes om te kopiëren. Plak er een op je eigen site: bij WordPress in een blok *Eigen HTML*, bij Wix via *Insluiten → Code insluiten*, bij Squarespace in een *Code*-blok.
+
+```html
+<!-- De boekingspagina op de plek van de code -->
+<script src="https://JOUW-ADRES/embed.js" async></script>
+
+<!-- Of: een knop rechtsonder die het boeken in een venster opent -->
+<script src="https://JOUW-ADRES/embed.js" data-button="Afspraak maken" async></script>
+```
+
+| Optie | Wat |
+|---|---|
+| `data-page="mijn-afspraken"` | *Mijn afspraken* (zien, verzetten, annuleren); ook `wachtlijst` |
+| `data-button="Afspraak maken"` | knop met venster in plaats van een ingebouwde pagina |
+| `data-target="#boeken"` | in dit element in plaats van op de plek van de code (bij een knop: de knop staat daar, niet zwevend) |
+| `data-theme="light"` | `light` of `dark`; standaard zoals de bezoeker het heeft ingesteld |
+| `data-lang="en"` | `nl` of `en`; standaard de taal van de browser |
+| `data-color="#9c5f4a"` | kleur van de knop |
+
+Het kader groeit mee met de inhoud, dus geen tweede schuifbalk. De balk met de salonnaam wordt in het kader rustig (de site heeft al een eigen kop). Online betalen opent in het hele venster, want betaalpagina's mogen niet in een kader; na het betalen komt de klant op de betaalpagina van het boeksysteem. Kan je site geen scripts aan, gebruik dan gewoon een link of knop naar het adres van de boekingspagina. De beheerpagina's kunnen niet in een andere site worden ingebouwd (beveiliging).
+
 ### Engelse versie (NL/EN-knop)
 
 Zowel de boekingssite als de salonkant (agenda, kassa, instellingen…) zijn er ook in het Engels. Rechtsboven staat een knop **EN** / **NL** naast de knop voor donker/licht; de keuze wordt per browser onthouden. Wie nog niets gekozen heeft, krijgt Nederlands als de browser Nederlands als taal heeft, anders Engels.
@@ -256,11 +283,8 @@ Zolang er maar één salon is, werkt elk adres zoals voorheen.
 ## Nog niet gebouwd
 
 - Sms (berichten gaan via e-mail of WhatsApp)
-- Welke medewerker welke behandeling doet (nu doet iedereen alles)
 - Pinautomaat koppelen (nu registreer je alleen dat er gepind is)
-- Bonnen automatisch e-mailen (nu via je eigen mailprogramma)
 - Rechtstreekse koppeling met een boekhoudpakket (nu via de Excel/CSV-export)
-- Aanbetaling terugstorten vanuit de site (nu in het Mollie-dashboard)
 - Andere betaaldiensten dan Mollie. Een rechtstreekse bankkoppeling (bv. de *Rabo Betaalverzoek API* of *Rabo Smart Pay API*) vraagt een aanmelding en contract bij de bank; tot die tijd gebruik je de *eigen betaallink* uit je bank-app
 
 ## Opbouw
@@ -284,6 +308,7 @@ platform-ui/           pagina /platform/ voor het beheer van alle salons
 src/notify.js          berichten versturen (e-mail met logo, WhatsApp)
 src/mollie.js          online betalen via Mollie
 public/                boekingspagina (index.html, book.js), afspraak-, betaal-, factuur- en afmeldpagina
+public/embed.js        inbouwcode voor de website van de salon
 docs/                  voorbeeld-privacyverklaring en AVG-checklist
 public/admin/          agenda, kassa, rooster en beheer
 public/admin/xlsx.js   Excel (.xlsx) en CSV lezen en schrijven, zonder externe bibliotheek

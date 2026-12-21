@@ -121,7 +121,8 @@ function bookAgain(r) {
   const svc = r.svc;
   state.service = svc;
   markService();
-  const st = r.staff_id && state.info.staff.find((s) => s.id === r.staff_id);
+  renderStaff();
+  const st = r.staff_id && staffForService().find((s) => s.id === r.staff_id);
   state.staffId = st ? st.id : null;
   $$('[data-staff]').forEach((x) => x.classList.toggle('selected', (x.dataset.staff ? Number(x.dataset.staff) : null) === state.staffId));
   state.date = null;
@@ -151,6 +152,7 @@ async function openFromWaitlist(token, date) {
   if (!svc) return;
   state.service = svc;
   state.staffId = w.staff_id && state.info.staff.some((s) => s.id === w.staff_id) ? w.staff_id : null;
+  renderStaff();
   if (w.status === 'waiting') state.wlToken = token;
   $('#welcome').innerHTML = w.status === 'waiting'
     ? `<div class="msg ok">Hoi ${esc(r.first_name)}, er is een plek vrijgekomen voor <strong>${esc(svc.name)}</strong>. Kies hieronder een tijd. Is hij al weg? Dan blijf je gewoon op de wachtlijst.</div>`
@@ -226,6 +228,7 @@ function renderServices() {
     b.addEventListener('click', () => {
       state.service = all.find((s) => s.id === Number(b.dataset.service));
       markService();
+      renderStaff();
       show(2);
     })
   );
@@ -249,9 +252,17 @@ function markService() {
   if (state.service?.parent_id) openGroup(state.service.parent_id);
 }
 
+/** Medewerkers die de gekozen behandeling doen (variatie: zoals de behandeling erboven) */
+const staffForService = () => {
+  const ids = state.service?.staff_ids;
+  return ids ? state.info.staff.filter((s) => ids.includes(s.id)) : state.info.staff;
+};
+
 function renderStaff() {
-  const opts = [{ id: '', name: 'Geen voorkeur', sub: 'Eerste beschikbare medewerker', color: '#a89a90' }]
-    .concat(state.info.staff.map((s) => ({ ...s, sub: workDaysText(s.work_days) })));
+  const list = staffForService();
+  if (state.staffId && !list.some((s) => s.id === state.staffId)) state.staffId = null;
+  const opts = (list.length > 1 ? [{ id: '', name: 'Geen voorkeur', sub: 'Eerste beschikbare medewerker', color: '#a89a90' }] : [])
+    .concat(list.map((s) => ({ ...s, sub: workDaysText(s.work_days) })));
   $('#staff').innerHTML = opts.map((s) => `
     <button class="choice" data-staff="${s.id}">
       <div class="left"><span class="avatar" style="background:${esc(s.color)}">${s.id ? esc(initials(s.name)) : '?'}</span>
@@ -345,7 +356,7 @@ function openWaitlistForm() {
   f.date_to.onchange = markLen;
   markLen();
   // Dagen waarop de gekozen medewerker (of de salon) werkt staan aan
-  const staff = state.staffId ? state.info.staff.filter((s) => s.id === state.staffId) : state.info.staff;
+  const staff = state.staffId ? state.info.staff.filter((s) => s.id === state.staffId) : staffForService();
   const work = new Set(staff.flatMap((s) => String(s.work_days).split(',').filter(Boolean).map(Number)));
   if (!$('#wl-days').children.length) {
     $('#wl-days').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="check ${work.has(d) ? '' : 'off'}"><input type="checkbox" name="days" value="${d}" ${work.has(d) ? 'checked' : ''}> ${DAYS_SHORT[d]}</label>`).join('');
@@ -503,7 +514,7 @@ async function submit(e) {
     if (r.payment_url) {
       // Aanbetaling nodig: door naar de betaalpagina
       $('#form-msg').innerHTML = '<div class="msg ok">Je afspraak is vastgelegd. Je gaat nu naar de betaalpagina voor de aanbetaling…</div>';
-      location.href = r.payment_url;
+      navigateTop(r.payment_url);
       return;
     }
     renderSummary($('#done-summary'), { staff_name: r.appointment.staff_name });

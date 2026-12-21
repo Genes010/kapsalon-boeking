@@ -72,7 +72,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const out = [];
     for (const s of byCategory(activeServices())) {
       if (s.parent_id) continue;
-      const pick = ({ id, name, category, duration_min, price_cents, description, name_en, description_en }) => ({ id, name, category, duration_min, price_cents, description, name_en, description_en });
+      const pick = (x) => { const { id, name, category, duration_min, price_cents, description, name_en, description_en } = x; return { id, name, category, duration_min, price_cents, description, name_en, description_en, staff_ids: svcStaffIds(x) }; };
       const vars = variantsOf(s.id);
       if (!vars.length) { out.push(pick(s)); continue; }
       const act = vars.filter((v) => v.active);
@@ -95,9 +95,18 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const { shifts, absences } = loadRoster(db, from, to);
     return (staffId, date) => dayFor(shifts, absences, staffId, date).work;
   };
-  const staffFor = (staffId) => {
+  /** Wie doet deze behandeling? null = iedereen. Een variatie volgt de behandeling erboven. */
+  const svcStaffIds = (svc) => {
+    if (!svc) return null;
+    const own = svc.parent_id ? service(svc.parent_id)?.staff_ids : svc.staff_ids;
+    const ids = String(own || '').split(',').map(Number).filter(Boolean);
+    return ids.length ? ids : null;
+  };
+  const staffFor = (staffId, svc = null) => {
     let list = activeStaff();
     if (staffId) list = list.filter((s) => s.id === Number(staffId));
+    const ids = svcStaffIds(svc);
+    if (ids) list = list.filter((s) => ids.includes(s.id));
     return list;
   };
 
@@ -214,7 +223,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const date = q.get('date');
     if (!isValidDate(date)) throw bad('Ongeldige datum');
     const svc = svcFromQuery(q.get('service_id'));
-    const slots = onlineSlots(busyMoving(q.get('move')), slotSettings(), { date, service: svc, staffList: staffFor(q.get('staff_id')), now: now(), getWork: workGetter(date, date) });
+    const slots = onlineSlots(busyMoving(q.get('move')), slotSettings(), { date, service: svc, staffList: staffFor(q.get('staff_id'), svc), now: now(), getWork: workGetter(date, date) });
     return { date, slots };
   });
 
@@ -223,7 +232,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!isValidDate(from)) throw bad('Ongeldige datum');
     const svc = svcFromQuery(q.get('service_id'));
     const days = Math.min(Number(q.get('days')) || 42, 92);
-    const staffList = staffFor(q.get('staff_id'));
+    const staffList = staffFor(q.get('staff_id'), svc);
     const settings = getSettings(db);
     const n = now();
     const available = [];
@@ -258,7 +267,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
     const result = tx(db, () => {
       // Opnieuw controleren binnen de transactie: is het slot nog vrij?
-      const slots = onlineSlots(getBusy, slotSettings(), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now(), getWork: workGetter(b.date, b.date) });
+      const slots = onlineSlots(getBusy, slotSettings(), { date: b.date, service: svc, staffList: staffFor(b.staff_id, svc), now: now(), getWork: workGetter(b.date, b.date) });
       const slot = slots.find((s) => s.time === b.time);
       if (!slot) throw new HttpError(409, 'Dit tijdstip is helaas net bezet. Kies een ander moment.');
 
@@ -347,7 +356,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!isValidDate(b.date) || !isTime(b.time)) throw bad('Kies een datum en tijd');
     const svc = service(a.service_id);
     const id = tx(db, () => {
-      const slots = onlineSlots((sid, d) => busyFor(db, sid, d, a.id), slotSettings(), { date: b.date, service: svc, staffList: staffFor(b.staff_id), now: now(), getWork: workGetter(b.date, b.date) });
+      const slots = onlineSlots((sid, d) => busyFor(db, sid, d, a.id), slotSettings(), { date: b.date, service: svc, staffList: staffFor(b.staff_id, svc), now: now(), getWork: workGetter(b.date, b.date) });
       const slot = slots.find((s) => s.time === b.time);
       if (!slot) throw new HttpError(409, 'Dit tijdstip is helaas net bezet. Kies een ander moment.');
       // Liefst bij dezelfde medewerker, anders wie die dag het minst druk is
@@ -796,12 +805,12 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   // ---------- Vrije tijden voor de salon (verplaatsen, eerstvolgende vrije tijd) ----------
   /** Zonder minimale voortijd of maximum vooruit; wel het rooster, pauzes en andere afspraken */
-  function adminFree({ date, duration, gap, staffId, excludeId, getWork, step = 15 }) {
+  function adminFree({ date, duration, gap, staffId, excludeId, getWork, svc = null, step = 15 }) {
     const n = now();
     if (date < n.date) return [];
     const earliest = date === n.date ? Math.ceil(n.minutes / step) * step : 0;
     const out = [];
-    for (const s of staffFor(staffId)) {
+    for (const s of staffFor(staffId, svc)) {
       const ranges = getWork(s.id, date);
       if (!ranges.length) continue;
       for (const t of freeSlots({ ranges, duration, step, busy: busyFor(db, s.id, date, excludeId), earliest, gap })) {
@@ -819,7 +828,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (q.get('gap_min') !== null && q.get('gap_min') !== '') gap = Number(q.get('gap_min')) ? { start: Number(q.get('gap_start')), min: Number(q.get('gap_min')) } : null;
     else if (ex) gap = ex.gap_min ? { start: ex.gap_start, min: ex.gap_min } : null;
     else if (svc) gap = serviceGap(svc);
-    return { duration, gap, excludeId: ex?.id ?? null, staffId: q.get('staff_id') ? Number(q.get('staff_id')) : null };
+    return { duration, gap, svc, excludeId: ex?.id ?? null, staffId: q.get('staff_id') ? Number(q.get('staff_id')) : null };
   }
   admin('GET', 'free', ({ q }) => {
     const date = q.get('date');
@@ -1547,7 +1556,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       color: b.color === undefined ? (existing?.color || '') : readColor(b.color),
       name_en: b.name_en === undefined ? (existing?.name_en || '') : str(b.name_en, 200),
       description_en: b.description_en === undefined ? (existing?.description_en || '') : str(b.description_en, 500),
+      staff_ids: parent || b.staff_ids === undefined ? (parent ? '' : existing?.staff_ids || '') : readStaffIds(b.staff_ids),
     };
+  }
+  function readStaffIds(v) {
+    const all = new Set(db.prepare('SELECT id FROM staff').all().map((r) => r.id));
+    const ids = [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(Number).filter((n) => all.has(n)))];
+    const active = activeStaff().map((x) => x.id);
+    // Iedereen aangevinkt = geen beperking (nieuwe medewerkers doen dan ook mee)
+    return ids.length && !active.every((id) => ids.includes(id)) ? ids.join(',') : '';
   }
   function readColor(c) {
     if (!c) return '';
@@ -1565,7 +1582,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (v.parent_id && b.sort === undefined) v.sort = variantsOf(v.parent_id).length;
     const id = db.prepare('INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min, parent_id, variant_name, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.parent_id, v.variant_name, v.color).lastInsertRowid;
-    db.prepare('UPDATE services SET name_en = ?, description_en = ? WHERE id = ?').run(v.name_en, v.description_en, id);
+    db.prepare('UPDATE services SET name_en = ?, description_en = ?, staff_ids = ? WHERE id = ?').run(v.name_en, v.description_en, v.staff_ids, id);
     return created(service(id));
   });
   admin('PUT', 'services/(\\d+)', ({ b, m }) => {
@@ -1576,7 +1593,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     tx(db, () => {
       db.prepare('UPDATE services SET name = ?, category = ?, duration_min = ?, price_cents = ?, description = ?, active = ?, sort = ?, vat_rate = ?, apply_min = ?, process_min = ?, variant_name = ?, color = ? WHERE id = ?')
         .run(v.name, v.category, v.duration_min, v.price_cents, v.description, v.active, v.sort, v.vat_rate, v.apply_min, v.process_min, v.variant_name, v.color, ex.id);
-      db.prepare('UPDATE services SET name_en = ?, description_en = ? WHERE id = ?').run(v.name_en, v.description_en, ex.id);
+      db.prepare('UPDATE services SET name_en = ?, description_en = ?, staff_ids = ? WHERE id = ?').run(v.name_en, v.description_en, v.staff_ids, ex.id);
       // Groep hernoemd of andere categorie: variaties meenemen
       for (const c of variantsOf(ex.id)) {
         db.prepare('UPDATE services SET name = ?, category = ? WHERE id = ?').run(`${v.name} · ${c.variant_name}`.slice(0, 200), v.category, c.id);
@@ -1888,6 +1905,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     for (const k of ['waitlist_enabled', 'waitlist_auto', 'reminders_manual', 'reminder_email_enabled', 'reminder_wa_enabled']) if (k in b) patch[k] = !!b[k];
     for (const k of ['noshow_subject', 'reminder_email_subject', 'overview_subject', 'mailing_subject', 'confirm_subject', 'portal_subject', 'moved_subject']) if (k in b) patch[k] = str(b[k], 200);
     if ('confirm_email_enabled' in b) patch.confirm_email_enabled = !!b.confirm_email_enabled;
+    if ('receipt_auto_email' in b) patch.receipt_auto_email = !!b.receipt_auto_email;
     if ('cancel_hours' in b) {
       const n = Number(b.cancel_hours);
       if (!Number.isInteger(n) || n < 0 || n > 336) throw bad('Annuleren: 0 tot 336 uur (2 weken) van tevoren');
@@ -2325,7 +2343,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (start > end) return [];
     const days = new Set(w.days.split(',').map(Number));
     const parts = w.parts.split(',').map((p) => PARTS[p]).filter(Boolean);
-    let staffList = staffFor(w.staff_id);
+    let staffList = staffFor(w.staff_id, svc);
     if (staffId) staffList = staffList.filter((s) => s.id === staffId);
     const getWork = workGetter(start, end);
     const out = [];
@@ -3276,6 +3294,20 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { sale: s, settings: getSettings(db) };
   });
 
+  /** Bon mailen naar de klant (de tekst maakt de kassa, net als bij printen) */
+  admin('POST', 'sales/(\\d+)/email', ({ b, m, actor }) => {
+    const s = getSale(m[1]);
+    if (!s) throw notFound('Bon');
+    if (!channels.email) throw bad('E-mail versturen is niet ingesteld. Gebruik Mailen om de bon vanuit je eigen mailprogramma te sturen.');
+    const to = str(b.to, 160).toLowerCase() || s.email || '';
+    if (!isEmail(to)) throw bad('Geen (geldig) e-mailadres voor deze bon');
+    const body = str(b.body, 20000);
+    if (!body.includes(s.number)) throw bad('Ongeldige bon');
+    const msg = queueMessage({ customer_id: s.customer_id || null, kind: 'receipt', channel: 'email', to, subject: str(b.subject, 200) || `Bon ${s.number}`, body });
+    if (s.customer_id) logEvent({ customer_id: s.customer_id, kind: 'customer_updated', actor, text: `Bon ${s.number} gemaild naar ${to}` });
+    return created({ sent_to: to, status: msg.status });
+  });
+
   // Creditbon: de hele bon terugdraaien (geld terug op dezelfde manier, voorraad terug)
   admin('POST', 'sales/(\\d+)/credit', ({ b, m, actor }) => {
     const reason = str(b.reason, 200);
@@ -3878,6 +3910,26 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       publicView: (p) => publicPayment(p),
       setProvider: (p, providerId, url) => db.prepare('UPDATE online_payments SET provider_id = ?, checkout_url = ? WHERE id = ?').run(providerId, url, p.id),
       applyStatus: (p, status) => applyPaymentStatus(p, status),
+      /** Betaalde aanbetaling bij een afspraak die (nog) terug kan via Mollie */
+      depositOf: (apptId) => db.prepare("SELECT * FROM online_payments WHERE appointment_id = ? AND kind = 'deposit' AND status = 'paid' ORDER BY id DESC").get(Number(apptId)) || null,
+      refundCheck: (p, cents) => {
+        if (!p || p.status !== 'paid') throw bad('Er is geen betaalde aanbetaling');
+        if (p.provider !== 'mollie' || !p.provider_id) throw bad('Deze aanbetaling is via je eigen betaallink betaald: stort hem zelf terug via je bank');
+        if (p.used_sale_id) throw bad('Deze aanbetaling is al verrekend op een bon. Doe een retour in de kassa.');
+        const left = p.amount_cents - (p.refunded_cents || 0);
+        if (left <= 0) throw bad('Deze aanbetaling is al teruggestort');
+        const amount = cents === undefined || cents === null || cents === '' ? left : Math.round(Number(cents));
+        if (!Number.isInteger(amount) || amount < 1 || amount > left) throw bad(`Je kunt maximaal ${euroTxt(left)} terugstorten`);
+        return amount;
+      },
+      markRefunded: (p, cents, actor, user) => tx(db, () => {
+        const total = (p.refunded_cents || 0) + cents;
+        db.prepare('UPDATE online_payments SET refunded_cents = ?, refunded_at = ? WHERE id = ?').run(total, stamp(), p.id);
+        if (p.appointment_id && total >= p.amount_cents) db.prepare("UPDATE appointments SET deposit_status = 'refunded' WHERE id = ?").run(p.appointment_id);
+        logEvent({ customer_id: p.customer_id, appointment_id: p.appointment_id, kind: 'payment', text: `Aanbetaling: ${euroTxt(cents)} teruggestort via Mollie`, actor: actor || 'salon' });
+        if (user) audit({ user, action: 'Aanbetaling teruggestort', detail: `${euroTxt(cents)} (afspraak ${p.appointment_id || '-'})` });
+        return { refunded_cents: total, amount_cents: p.amount_cents };
+      }),
       expire: () => expireDeposits(),
     },
   };

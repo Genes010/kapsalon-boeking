@@ -30,6 +30,14 @@ export function mollieFromEnv(env = process.env, fetchFn = globalThis.fetch) {
       const p = await call('POST', '/payments', body);
       return { id: p.id, status: p.status, checkout_url: p._links?.checkout?.href || null };
     },
+    /** Terugstorten (helemaal of een deel); geeft { id, status } */
+    async refund(id, amount_cents, description) {
+      const r = await call('POST', `/payments/${encodeURIComponent(id)}/refunds`, {
+        amount: { currency: 'EUR', value: (amount_cents / 100).toFixed(2) },
+        description: String(description || 'Terugbetaling').slice(0, 140),
+      });
+      return { id: r.id, status: r.status };
+    },
     /** Status opvragen: open, pending, authorized, paid, failed, canceled, expired */
     async status(id) {
       const p = await call('GET', `/payments/${encodeURIComponent(id)}`);

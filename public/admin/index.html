@@ -298,6 +298,9 @@
             <option value="service">Kleur van de behandeling (anders van de medewerker)</option>
             <option value="staff">Kleur van de medewerker</option></select></label>
           <p class="meta-line">De kleur per behandeling stel je in bij <em>Behandelingen</em>.</p>
+          <h2>Op je eigen website</h2>
+          <p class="meta-line" style="margin-top:-.2rem">Plak een van deze codes op je eigen website (bij WordPress, Wix of Squarespace in een blok <em>Eigen HTML</em> of <em>Code</em>). Klanten boeken dan zonder je site te verlaten; het kader groeit mee met de inhoud. Online betalen opent in het hele venster.</p>
+          <div id="embed-codes"></div>
             </div>
             <div class="set-pane" data-pane="berichten">
           <h2>Berichten aan klanten</h2>
@@ -364,6 +367,7 @@
             <label><span>Wisselgeld per dag (€)</span><input name="cash_float" inputmode="decimal"></label>
           </div>
           <label><span>Tekst onderaan de bon</span><input name="receipt_footer"></label>
+          <label class="radio"><input type="checkbox" name="receipt_auto_email"> Bon na het afrekenen vanzelf mailen naar de klant (als die een e-mailadres heeft en e-mail versturen is ingesteld)</label>
           <h3>Facturen</h3>
           <div class="row3">
             <label><span>IBAN (voor overmaken)</span><input name="iban" placeholder="NL00 RABO 0123 4567 89"></label>

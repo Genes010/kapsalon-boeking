@@ -59,6 +59,7 @@ export const DEFAULT_SETTINGS = {
   agenda_color: 'service', // kleur van afspraken in de agenda: 'service' (behandeling) of 'staff' (medewerker)
   cancel_hours: 48,        // klanten kunnen tot zoveel uur van tevoren zelf annuleren of verzetten
   confirm_email_enabled: true,
+  receipt_auto_email: false, // bon na afrekenen vanzelf mailen naar de klant (als die een e-mailadres heeft)
   confirm_subject: 'Je afspraak bij {salon} op {datum}',
   confirm_template: 'Hoi {voornaam},\n\nBedankt! Je afspraak bij {salon} staat vast:\n{datum} om {tijd}, {behandeling} bij {medewerker}.\n\nJe afspraken bekijken, verzetten of annuleren doe je via Mijn afspraken:\n{mijn_afspraken}\n\nAnnuleren of verzetten kan tot {annuleren_uren} uur van tevoren. Daarna graag even bellen: {telefoon}.\n\nTot dan!\n{salon}',
   moved_subject: 'Je afspraak bij {salon} is verplaatst',

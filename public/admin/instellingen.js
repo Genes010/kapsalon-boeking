@@ -11,6 +11,7 @@ function showSettingsTab(tab = SET.tab) {
   $('#settings-form .set-save').classList.toggle('hidden', ['prijzen', 'export', 'accounts', 'beheer'].includes(tab));
   if (tab === 'accounts') renderAccounts();
   if (tab === 'privacy') renderPrivacy();
+  if (tab === 'agenda') renderEmbedCodes();
   if (tab === 'beheer') renderBackups();
   if (tab === 'betalen') renderMollieKey();
   if (tab === 'export') initExport();
@@ -203,4 +204,26 @@ function saveBlob(blob, name) {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+/** Inbouwcodes voor de website van de salon (embed.js) */
+function renderEmbedCodes() {
+  const base = new URL('..', location.href).href;
+  const src = `${base}embed.js`;
+  const codes = [
+    ['Boekingspagina in je site', 'Op de plek waar je de code zet', `<script src="${src}" async></script>`],
+    ['Knop rechtsonder', 'Op elke pagina; opent het boeken in een venster', `<script src="${src}" data-button="Afspraak maken" async></script>`],
+    ['Mijn afspraken', 'Klanten zien, verzetten of annuleren hun afspraken', `<script src="${src}" data-page="mijn-afspraken" async></script>`],
+    ['Gewone link', 'Bijvoorbeeld onder een knop of in je Instagram-bio', base],
+  ];
+  $('#embed-codes').innerHTML = codes.map(([t, sub, code], i) => `
+    <div class="embed-code"><div><strong>${esc(t)}</strong> <span class="meta-line">${esc(sub)}</span></div>
+      <div class="copy-row"><input readonly value="${esc(code)}" id="emb-${i}"><button type="button" class="btn small" data-copy="emb-${i}">Kopiëren</button></div></div>`).join('')
+    + `<p class="meta-line">Meer opties (licht of donker, Engels, kleur van de knop): <code>data-theme="light"</code>, <code>data-lang="en"</code>, <code>data-color="#9c5f4a"</code>. Zie de README.</p>`;
+  $$('#embed-codes [data-copy]').forEach((b) => (b.onclick = async () => {
+    const inp = $('#' + b.dataset.copy);
+    inp.select();
+    try { await navigator.clipboard.writeText(inp.value); } catch { document.execCommand('copy'); }
+    toast('Gekopieerd');
+  }));
 }

@@ -601,6 +601,8 @@ body.moving .cal-col .appt { opacity: .55; }
 /* Kleur per behandeling */
 .svc-color { margin: .2rem 0 .9rem; }
 .svc-color .lbl { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .35rem; }
+.svc-staff { margin: .2rem 0 .9rem; }
+.svc-staff .lbl { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .35rem; }
 .swatches { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-bottom: .3rem; }
 .sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; }
 .sw.on { box-shadow: 0 0 0 2px var(--ink); }
@@ -709,3 +711,6 @@ body.moving .cal-col .appt { opacity: .55; }
 .set-actions input[type=file] { max-width: 100%; }
 .login .linkbtn { color: var(--accent); text-decoration: underline; }
 .nowrap { white-space: nowrap; }
+.embed-code { margin: 0 0 .8rem; }
+.embed-code .copy-row { margin-top: .3rem; }
+.embed-code input { font-family: ui-monospace, Menlo, monospace; font-size: .82rem; }

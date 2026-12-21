@@ -400,12 +400,15 @@ export function migrate(db) {
   db.exec(SCHEMA);
   // Kolommen die later zijn toegevoegd aan bestaande tabellen
   addColumn(db, 'services', 'vat_rate', 'INTEGER NOT NULL DEFAULT 9');
+  addColumn(db, 'services', 'staff_ids', "TEXT NOT NULL DEFAULT ''"); // leeg = iedereen; variaties volgen de groep
   addColumn(db, 'staff', 'slot_step_min', 'INTEGER'); // leeg = stapgrootte van de salon
   // Aanbetaling bij online boeken: '' (geen), 'open' (nog betalen vóór deposit_due), 'paid'
   addColumn(db, 'appointments', 'deposit_status', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'appointments', 'deposit_cents', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'appointments', 'deposit_due', 'TEXT');
   addColumn(db, 'online_payments', 'invoice_id', 'INTEGER REFERENCES invoices(id)');
+  addColumn(db, 'online_payments', 'refunded_cents', 'INTEGER NOT NULL DEFAULT 0'); // via Mollie teruggestort
+  addColumn(db, 'online_payments', 'refunded_at', 'TEXT');
   addColumn(db, 'appointments', 'sale_id', 'INTEGER REFERENCES sales(id)');
   // Pincontrole bij dagafsluiting: kassa versus pinautomaat
   addColumn(db, 'closings', 'expected_pin_cents', 'INTEGER NOT NULL DEFAULT 0');

@@ -530,7 +530,8 @@ function openAppt(a) {
       ${a.series_id ? `<div class="meta-line">🔁 Onderdeel van een reeks${!a.sale_id && a.status === 'booked' ? ' · <button type="button" class="linkish" id="appt-cancel-following">deze en alle volgende annuleren</button>' : ''}</div>` : ''}` : ''}
       ${a.sale_id ? `<div class="msg ok" style="margin-top:.75rem">Afgerekend · <button type="button" class="linkish" id="appt-sale">bon ${esc(a.sale_number)}</button></div>` : ''}
       ${!isNew ? `<div class="meta-line">${a.source === 'online' ? 'Online geboekt door de klant' : `Ingepland door ${a.created_by ? esc(a.created_by) : 'de salon'}`} op ${esc(dmyTime(a.created_at))}</div>` : ''}
-      ${!isNew && a.deposit_status === 'paid' ? `<div class="msg ok" style="margin:.4rem 0">✓ Aanbetaling van ${euro(a.deposit_cents)} online betaald${a.sale_id ? ' en verrekend' : '. Verreken die bij het afrekenen met de knop "Online betaald".'}</div>` : ''}
+      ${!isNew && a.deposit_status === 'paid' ? `<div class="msg ok" style="margin:.4rem 0">✓ Aanbetaling van ${euro(a.deposit_cents)} online betaald${a.sale_id ? ' en verrekend' : '. Verreken die bij het afrekenen met de knop "Online betaald".'}${!a.sale_id && S.boot.channels?.mollie && isOwner() ? ` <button type="button" class="linkish" id="appt-refund">${a.status === 'cancelled' ? 'Terugstorten' : 'Terugstorten…'}</button>` : ''}</div>` : ''}
+      ${!isNew && a.deposit_status === 'refunded' ? `<div class="msg info" style="margin:.4rem 0">Aanbetaling van ${euro(a.deposit_cents)} teruggestort via Mollie.</div>` : ''}
       ${!isNew && a.deposit_status === 'open' && a.status === 'booked' ? `<div class="msg info" style="margin:.4rem 0">Aanbetaling van ${euro(a.deposit_cents)} nog niet betaald. Zonder betaling vervalt de afspraak om ${(a.deposit_due || '').slice(11, 16)}.</div>` : ''}
       ${!isNew && a.deposit_status === 'expired' ? '<div class="msg err" style="margin:.4rem 0">Vervallen: de aanbetaling is niet op tijd betaald.</div>' : ''}
     </form>`);
@@ -674,6 +675,7 @@ function openAppt(a) {
   $('#appt-wa')?.addEventListener('click', () => openWhatsApp(a.customer_id, a.phone, reminderText(a, (a.customer_name || '').split(' ')[0]), `afspraakherinnering ${dmyDate(a.date)} ${a.start}`, a.id));
   $('#appt-cust')?.addEventListener('click', () => { closeModal(); showCustomer(a.customer_id); });
   $('#appt-sale')?.addEventListener('click', () => openSale(a.sale_id));
+  $('#appt-refund')?.addEventListener('click', () => refundDeposit(a));
   $('#appt-next')?.addEventListener('click', () => quickNextAppt(a, a.rebook_weeks));
   $('#appt-repeat')?.addEventListener('click', () => openRepeat(a));
   $('#appt-cancel-following')?.addEventListener('click', async () => {
@@ -898,6 +900,14 @@ function openService(s) {
         <label><span>${parent ? 'Naam variatie in het Engels' : 'Naam in het Engels'} <small class="meta-line">(optioneel)</small></span><input name="name_en" value="${esc(s.name_en || '')}"></label>
         ${parent ? '' : `<label><span>Omschrijving in het Engels <small class="meta-line">(optioneel)</small></span><input name="description_en" value="${esc(s.description_en || '')}"></label>`}
       </div>
+      ${parent ? '' : (() => {
+        const staff = (S.boot.staff || []).filter((x) => x.active);
+        if (staff.length < 2) return '';
+        const ids = String(s.staff_ids || '').split(',').map(Number).filter(Boolean);
+        return `<div class="svc-staff"><span class="lbl">Wie doet deze behandeling?</span>
+          <div class="days-pick">${staff.map((x) => `<label><input type="checkbox" name="svc_staff" value="${x.id}" ${!ids.length || ids.includes(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div>
+          <span class="meta-line">Online kan de klant alleen deze medewerkers kiezen, en de vrije tijden houden er rekening mee.${group ? ' Geldt voor alle variaties.' : ''}</span></div>`;
+      })()}
       <label class="radio"><input type="checkbox" name="active" ${s.active !== 0 ? 'checked' : ''}> Online boekbaar</label>
       ${s.id && !parent ? `<div class="var-box">
         <div class="var-head"><strong>Variaties</strong><button type="button" class="btn small ghost" id="var-add">+ Variatie toevoegen</button></div>
@@ -979,6 +989,11 @@ function openService(s) {
     };
     body.name_en = f.name_en.value;
     if (!parent) body.description_en = f.description_en.value;
+    const staffBoxes = $$('#svc-form [name=svc_staff]');
+    if (!parent && staffBoxes.length) {
+      body.staff_ids = staffBoxes.filter((x) => x.checked).map((x) => Number(x.value));
+      if (!body.staff_ids.length) { $('#svc-msg').innerHTML = '<div class="msg err">Kies minstens één medewerker</div>'; return; }
+    }
     if (parent) Object.assign(body, { parent_id: parent.id, variant_name: f.name.value });
     else Object.assign(body, { name: f.name.value, category: f.category.value, description: f.description.value });
     try {
@@ -1111,7 +1126,7 @@ function renderSettings() {
 const MSG_TEXT_KEYS = ['whatsapp_template', 'reminder_email_days', 'reminder_email_subject', 'reminder_email_template', 'reminder_wa_days',
   'noshow_subject', 'noshow_template', 'delay_template', 'overview_subject', 'overview_template', 'mailing_subject', 'mailing_template',
   'confirm_subject', 'confirm_template', 'portal_subject', 'portal_template', 'moved_subject', 'moved_template'];
-const MSG_BOOL_KEYS = ['reminder_email_enabled', 'reminder_wa_enabled', 'reminders_manual', 'confirm_email_enabled'];
+const MSG_BOOL_KEYS = ['reminder_email_enabled', 'reminder_wa_enabled', 'reminders_manual', 'confirm_email_enabled', 'receipt_auto_email'];
 
 async function saveSettings(e) {
   e.preventDefault();
@@ -1234,4 +1249,21 @@ function customerBrowser(input, box, onPick, { onFocus = false } = {}) {
   if (onFocus) input.onfocus = () => { if (!box.innerHTML) load(); };
   else load();
   return { reload: load };
+}
+
+/** Aanbetaling (deels) terugstorten via Mollie; alleen de eigenaar */
+async function refundDeposit(a) {
+  const max = a.deposit_cents;
+  const input = prompt(`Hoeveel terugstorten naar ${a.first_name || 'de klant'}? (maximaal ${euro(max)})`, (max / 100).toFixed(2).replace('.', ','));
+  if (input === null) return;
+  const cents = Math.round(Number(String(input).replace(/[^\d,.-]/g, '').replace(',', '.')) * 100);
+  if (!cents || cents < 1 || cents > max) return toast(`Vul een bedrag in tussen € 0,01 en ${euro(max)}`);
+  if (!confirm(`${euro(cents)} terugstorten via Mollie? Dit kan niet ongedaan worden gemaakt.`)) return;
+  try {
+    const r = await api(`/api/admin/appointments/${a.id}/refund-deposit`, { method: 'POST', body: { amount_cents: cents } });
+    toast(r.refunded_cents >= r.amount_cents ? 'Aanbetaling teruggestort' : `${euro(cents)} teruggestort`);
+    closeModal();
+    if (S.tab === 'agenda') loadCalendar();
+    else if (S.tab === 'klanten' && a.customer_id) showCustomer(a.customer_id);
+  } catch (err) { toast(err.message); }
 }

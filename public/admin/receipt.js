@@ -60,6 +60,30 @@ function receiptText(sale, st) {
   return out.join('\n');
 }
 
+/** Knop om de bon te mailen: via de server als e-mail is ingesteld, anders met het eigen mailprogramma */
+function receiptMailButton(sale, st, label = 'Mailen') {
+  if (!sale.email && !S.boot.channels?.email) return '';
+  if (!S.boot.channels?.email) return `<a class="btn ghost" href="${receiptMailto(sale, st)}">${esc(label)}</a>`;
+  return `<button type="button" class="btn ghost" data-mail-sale="${sale.id}">${esc(label)}</button>`;
+}
+function wireReceiptMail(sale, st) {
+  $$('[data-mail-sale]').forEach((b) => (b.onclick = () => emailReceipt(sale, st, b)));
+}
+async function emailReceipt(sale, st, btn) {
+  let to = sale.email || '';
+  if (!to || (btn && btn.dataset.ask)) { to = prompt('Naar welk e-mailadres?', to); if (!to) return; }
+  try {
+    if (btn) btn.disabled = true;
+    const r = await api(`/api/admin/sales/${sale.id}/email`, {
+      method: 'POST',
+      body: { to, subject: `${sale.credit_of ? 'Creditbon' : 'Bon'} ${sale.number} – ${st.salon_name}`, body: receiptText(sale, st) },
+    });
+    toast(`Bon gemaild naar ${r.sent_to}`);
+    if (btn) btn.textContent = `✓ Gemaild naar ${r.sent_to}`;
+    return r;
+  } catch (e) { toast(e.message); if (btn) btn.disabled = false; }
+}
+
 function receiptMailto(sale, st) {
   const subject = `${sale.credit_of ? 'Creditbon' : 'Bon'} ${sale.number} – ${st.salon_name}`;
   return `mailto:${encodeURIComponent(sale.email || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(receiptText(sale, st))}`;

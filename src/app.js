@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAuth, createLimiter } from './auth.js';
 import { createApi } from './api.js';
+import { getSettings } from './schema.js';
 import { nowLocal } from './availability.js';
 import { localStamp } from './checkout.js';
 import { mollieFromEnv } from './mollie.js';
@@ -54,6 +55,14 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' })); // ruim voor een productimport
+  // De pagina's voor klanten mogen in de website van de salon (embed.js); beheer en platform niet (clickjacking)
+  app.use((req, res, next) => {
+    if (/^\/(admin|platform)(\/|$)/.test(req.path)) {
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+    }
+    next();
+  });
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
   const baseOf = (req) => (process.env.PUBLIC_URL && !req.salon?.multi
@@ -171,6 +180,20 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
       if (p.provider_id && p.status !== 'paid') pay.applyStatus(p, await mollie.status(p.provider_id));
       res.json(pay.publicView(pay.byToken(p.token)));
     } catch (e) { fail(res, e); }
+  });
+  app.post('/api/admin/appointments/:id/refund-deposit', needMollie, async (req, res) => {
+    const user = sessionUser(req);
+    if (!user) return res.status(401).json({ error: 'Niet ingelogd' });
+    if (user.role !== 'eigenaar') return res.status(403).json({ error: 'Dit kan alleen de eigenaar van de salon' });
+    const { mollie, api } = req.salon;
+    const pay = api.payments;
+    const p = pay.depositOf(req.params.id);
+    let cents;
+    try { cents = pay.refundCheck(p, req.body?.amount_cents); } catch (e) { return res.status(400).json({ error: e.message }); }
+    try {
+      await mollie.refund(p.provider_id, cents, `Terugbetaling aanbetaling ${getSettings(req.salon.db).salon_name}`);
+    } catch (e) { return res.status(502).json({ error: `Terugstorten lukt niet: ${e.message}` }); }
+    res.json(pay.markRefunded(p, cents, user.name || safeDecode(req.get('x-actor')) || 'salon', user));
   });
   app.post('/api/mollie/webhook', express.urlencoded({ extended: false }), async (req, res) => {
     const { mollie, api } = req.salon;

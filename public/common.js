@@ -3,6 +3,9 @@
 // Zonder keuze: Nederlands als de browser Nederlands kent, anders Engels.
 const LANG = (() => {
   let l = null;
+  // ?lang=en in de link (bv. vanuit de inbouwcode) gaat voor
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q === 'nl' || q === 'en') { try { localStorage.setItem('lang', q); } catch { /* privé-modus */ } return q; }
   try { l = localStorage.getItem('lang'); } catch { /* privé-modus */ }
   if (l === 'nl' || l === 'en') return l;
   const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'nl'];
@@ -315,4 +318,55 @@ function setSalonHeader(info) {
   if (!h) return;
   h.textContent = info.salon_name;
   if (info.logo) h.innerHTML = `<img class="site-logo" src="${esc(info.logo)}" alt="${esc(info.salon_name)}">`;
+}
+
+// ---------- Ingebouwd in de website van de salon (embed.js) ----------
+const EMBEDDED = (() => { try { return window.self !== window.top && !location.pathname.includes('/admin/'); } catch { return true; } })();
+/**
+ * Naar een andere site (betalen bij Mollie): niet in het kader, maar in het hele venster.
+ * embed.js op de website van de salon doet dat; zonder embed.js een nieuw tabblad.
+ */
+function navigateTop(url) {
+  if (!EMBEDDED) { location.href = url; return; }
+  let done = false;
+  const onAck = (e) => { if (e.data && e.data.kapsalon === 'ack' && e.data.url === url) done = true; };
+  window.addEventListener('message', onAck);
+  window.parent.postMessage({ kapsalon: 'navigate', url }, '*');
+  setTimeout(() => {
+    window.removeEventListener('message', onAck);
+    if (done) return;
+    if (!window.open(url, '_blank', 'noopener')) location.href = url;
+  }, 600);
+}
+if (EMBEDDED) {
+  (function () {
+    const root = document.documentElement;
+    root.classList.add('embedded');
+    // Licht of donker zoals de website van de salon het vraagt (embed.js: data-theme)
+    const p = new URLSearchParams(location.search).get('theme');
+    try { if (p === 'light' || p === 'dark') sessionStorage.setItem('embed-theme', p); } catch {}
+    let t = p; try { t = t || sessionStorage.getItem('embed-theme'); } catch {}
+    if (t === 'light' || t === 'dark') root.dataset.theme = t;
+    // Hoogte doorgeven, zodat het kader meegroeit en er geen tweede schuifbalk komt
+    let last = 0;
+    const send = () => {
+      const h = Math.ceil(document.body ? document.body.scrollHeight : root.scrollHeight);
+      if (h && Math.abs(h - last) > 2) { last = h; window.parent.postMessage({ kapsalon: 'height', height: h }, '*'); }
+    };
+    const start = () => {
+      send();
+      if (window.ResizeObserver) new ResizeObserver(send).observe(document.body);
+      window.addEventListener('load', send);
+      setInterval(send, 1000);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+    // Naar boven scrollen (volgende stap) moet de pagina van de salon doen
+    const scrollTo = window.scrollTo.bind(window);
+    window.scrollTo = function (a, b) {
+      const top = typeof a === 'object' && a ? a.top : b;
+      if (top === 0) window.parent.postMessage({ kapsalon: 'scrolltop' }, '*');
+      return scrollTo(a, b);
+    };
+  })();
 }

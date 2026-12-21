@@ -207,3 +207,12 @@ html.i18n-wait body { visibility: hidden; }
 .site-header .lang-toggle + .theme-toggle { margin-left: 0; }
 .site-header .my-link + .lang-toggle { margin-left: .5rem; }
 .privacy-note { font-size: .85rem; color: var(--muted); margin: .6rem 0; }
+
+/* Ingebouwd in de website van de salon (embed.js): geen eigen balk, de site van de salon heeft al een kop */
+html.embedded .site-header, html.embedded[data-theme] .site-header { background: transparent; color: var(--ink); border-bottom: 1px solid var(--line); }
+html.embedded .site-header .wrap { padding: .6rem 1rem; align-items: center; }
+html.embedded .site-header h1 { font-size: 1.05rem; }
+html.embedded .site-header h1 .site-logo { max-height: 32px; }
+html.embedded .site-header .meta { display: none; }
+html.embedded .site-header .lang-toggle, html.embedded .site-header .theme-toggle { color: inherit; border-color: var(--line); }
+html.embedded body { background: transparent; }

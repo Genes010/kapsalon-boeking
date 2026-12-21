@@ -405,6 +405,7 @@ async function submitSale(allowNegative) {
 function showSaleDone(sale) {
   const st = S.boot.settings;
   const gifts = sale.lines.filter((l) => l.giftcard_code);
+  const autoMail = !!(st.receipt_auto_email && sale.email && S.boot.channels?.email);
   openModal('Betaald', `
     <div class="done-box">
       <div class="success-icon">✓</div>
@@ -414,9 +415,11 @@ function showSaleDone(sale) {
     </div>
     <div class="actions" style="justify-content:center;gap:.5rem;flex-wrap:wrap">
       <a class="btn ghost" href="bon.html?id=${sale.id}&print=1" target="_blank">Bon printen</a>
-      ${sale.email ? `<a class="btn ghost" href="${receiptMailto(sale, st)}">Mailen naar ${esc(sale.email)}</a>` : ''}
+      ${autoMail ? `<span class="btn ghost" aria-live="polite" id="auto-mail">Bon mailen naar ${esc(sale.email)}…</span>` : receiptMailButton(sale, st, sale.email ? `Mailen naar ${sale.email}` : 'Bon mailen')}
       <button class="btn" onclick="closeModal()">Nieuwe verkoop</button>
     </div>`);
+  wireReceiptMail(sale, st);
+  if (autoMail) emailReceipt(sale, st).then((r) => { const el = $('#auto-mail'); if (el) el.textContent = r ? `✓ Bon gemaild naar ${r.sent_to}` : 'Mailen lukte niet'; });
 }
 
 // ---------- Bonnen ----------
@@ -447,12 +450,13 @@ async function openSale(id) {
     <div class="actions" style="flex-wrap:wrap;gap:.5rem">
       ${canCredit ? '<button class="btn ghost danger-ghost" id="sale-credit">Creditbon maken</button>' : '<span></span>'}
       <span style="display:flex;gap:.5rem">
-        ${sale.email ? `<a class="btn ghost" href="${receiptMailto(sale, settings)}">Mailen</a>` : ''}
+        ${receiptMailButton(sale, settings)}
         <a class="btn" href="bon.html?id=${sale.id}&print=1" target="_blank">Printen</a>
       </span>
     </div>
     ${sale.credit_of ? `<p class="meta-line"><button class="linkish" id="sale-orig">Bekijk originele bon ${esc(sale.credit_of_number)}</button></p>` : ''}
     ${sale.credited_by ? `<p class="meta-line"><button class="linkish" id="sale-cred">Bekijk creditbon ${esc(sale.credited_by_number)}</button></p>` : ''}`);
+  wireReceiptMail(sale, settings);
   $('#sale-orig')?.addEventListener('click', () => openSale(sale.credit_of));
   $('#sale-cred')?.addEventListener('click', () => openSale(sale.credited_by));
   $('#sale-credit')?.addEventListener('click', async () => {

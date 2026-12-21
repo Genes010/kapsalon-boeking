@@ -67,7 +67,7 @@
       btn.disabled = true;
       try {
         const r = await api(`/api/pay/${T}/start`, { method: 'POST' });
-        if (r.checkout_url) { location.href = r.checkout_url; return; }
+        if (r.checkout_url) { navigateTop(r.checkout_url); return; }
         if (r.demo) { $('#demo-box').classList.remove('hidden'); btn.classList.add('hidden'); }
       } catch (e) {
         $('#msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
