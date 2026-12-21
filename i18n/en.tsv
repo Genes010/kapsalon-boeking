@@ -1998,3 +1998,13 @@ Volgende afspraak gepland: {0} {1}	Next appointment booked: {0} {1}
 ⇋ Spiegelen	⇋ Mirror
 Beeld spiegelen	Mirror the image
 ✓ {0} op de bon	✓ {0} added to the receipt
+is nog niet bekend.	is not known yet.
+Bestaand product koppelen	Link existing product
+Zoek op naam, merk of categorie	Search by name, brand or category
+heeft al barcode {0}	already has barcode {0}
+Geen producten gevonden. Kies	No products found. Choose
+{0} heeft al barcode {1}. Vervangen door {2}?	{0} already has barcode {1}. Replace with {2}?
+Barcode gekoppeld aan {0}	Barcode linked to {0}
+Vul het product in, dan staat het meteen in de kassa en bij Producten.	Fill in the product and it is added to the till and to Products right away.
+Deze barcode hoort al bij {0}	This barcode already belongs to {0}
+Geen barcode	No barcode

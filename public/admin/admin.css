@@ -771,3 +771,11 @@ body.planning .appt { opacity: .75; }
 .scan-over.mirror .scan-mirror { background: #fff; color: #111; }
 .scan-over .scan-seg { background: rgba(0,0,0,.45); border-color: rgba(255,255,255,.3); }
 .scan-over .scan-seg button:not(.on) { background: transparent; color: #fff; }
+
+.np-seg { margin: .2rem 0 .8rem; }
+.np-list { max-height: 50vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: .5rem; }
+.np-item { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: .55rem .7rem; cursor: pointer; color: inherit; font: inherit; }
+.np-item:last-child { border-bottom: 0; }
+.np-item:hover, .np-item:focus { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.np-item .np-meta { font-size: .8rem; color: var(--muted, #8a7f78); }
+.np-item .warn { color: #b26a00; }

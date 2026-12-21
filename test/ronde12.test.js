@@ -52,3 +52,19 @@ test('volgende afspraak: voorkeur van de klant en handige tijden in een week', (
   assert.equal(h('POST', `admin/customers/${c.id}/rebook`, { weeks: 8 }).body.rebook_weeks, 8);
   assert.equal(h('GET', `admin/plan-info?customer_id=${c.id}`).body.rebook_weeks, 8);
 });
+
+test('onbekende barcode koppelen aan een bestaand product', () => {
+  const { h } = mk();
+  const a = h('POST', 'admin/products', { name: 'Masker', price_cents: 2450, stock: 3 }).body;
+  const b = h('POST', 'admin/products', { name: 'Olie', price_cents: 3100, stock: 2, barcode: '111' }).body;
+  const r = h('POST', `admin/products/${a.id}/barcode`, { barcode: '8710000000999' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.barcode, '8710000000999');
+  assert.equal(r.body.price_cents, 2450);
+  assert.equal(r.body.stock, 3);
+  assert.equal(h('GET', 'admin/pos/barcode?code=8710000000999').body.product.id, a.id);
+  // al in gebruik bij een ander product
+  assert.equal(h('POST', `admin/products/${a.id}/barcode`, { barcode: '111' }).status, 400);
+  assert.equal(h('POST', `admin/products/${b.id}/barcode`, { barcode: '' }).status, 400);
+  assert.equal(h('POST', 'admin/products/9999/barcode', { barcode: '5' }).status, 404);
+});

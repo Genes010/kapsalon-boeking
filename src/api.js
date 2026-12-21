@@ -2086,6 +2086,18 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return product(old.id);
   });
 
+  /** Barcode koppelen aan een bestaand product (vanuit de scanner); verder verandert er niets */
+  admin('POST', 'products/(\\d+)/barcode', ({ b, m }) => {
+    const p = product(m[1]);
+    if (!p) throw notFound('Product');
+    const code = str(b.barcode, 60);
+    if (!code) throw bad('Geen barcode');
+    const other = db.prepare('SELECT id, name FROM products WHERE barcode = ? AND id <> ? AND active = 1').get(code, p.id);
+    if (other) throw bad(`Deze barcode hoort al bij ${other.name}`);
+    db.prepare('UPDATE products SET barcode = ? WHERE id = ?').run(code, p.id);
+    return product(p.id);
+  });
+
   // Import uit Excel: producten toevoegen of bijwerken. Met dry_run alleen een voorbeeld.
   admin('POST', 'products/import', ({ b }) => {
     const rows = Array.isArray(b.rows) ? b.rows : [];

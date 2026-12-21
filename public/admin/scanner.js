@@ -221,8 +221,16 @@ function newProductFromScan(code) {
     let done = false;
     const finish = (p) => { if (done) return; done = true; over?.classList.remove('paused'); resolve(p); };
     openModal('Nieuw product', `
-      <p class="meta-line" style="margin-top:0">Barcode <strong>${esc(code)}</strong> is nog niet bekend. Vul het product in, dan staat het meteen in de kassa en bij Producten.</p>
-      <form id="np-form">
+      <p class="meta-line" style="margin-top:0">Barcode <strong>${esc(code)}</strong> is nog niet bekend.</p>
+      <div class="seg np-seg"><button type="button" data-np="link" class="on">Bestaand product koppelen</button><button type="button" data-np="new">Nieuw product</button></div>
+      <div id="np-link">
+        <input id="np-q" class="search" placeholder="Zoek op naam, merk of categorie" autocomplete="off">
+        <div class="np-list" id="np-list"></div>
+        <div id="np-lmsg"></div>
+        <div class="actions"><button type="button" class="btn ghost" id="np-cancel2">Overslaan</button></div>
+      </div>
+      <form id="np-form" class="hidden">
+        <p class="meta-line" style="margin-top:0">Vul het product in, dan staat het meteen in de kassa en bij Producten.</p>
         <label><span>Naam</span><input name="name" required autocomplete="off" placeholder="bv. Shampoo Repair 250 ml"></label>
         <div class="row2">
           <label><span>Verkoopprijs incl. btw (€)</span><input name="price" inputmode="decimal" required></label>
@@ -236,8 +244,42 @@ function newProductFromScan(code) {
         <div class="actions"><button type="button" class="btn ghost" id="np-cancel">Overslaan</button><button class="btn">Opslaan en op de bon</button></div>
       </form>`, { onClose: () => finish(null) });
     const f = $('#np-form');
-    setTimeout(() => f.name.focus(), 50);
+    // Bestaand product: zoeken en scrollen, klik = barcode koppelen
+    const sell = S.boot.products.filter((x) => x.active && !x.consumable)
+      .sort((a, b) => (!!a.barcode - !!b.barcode) || a.name.localeCompare(b.name, 'nl'));
+    const renderList = () => {
+      const q = $('#np-q').value.trim().toLowerCase();
+      const rows = sell.filter((x) => !q || `${x.name} ${x.category || ''} ${x.size || ''} ${x.sku || ''}`.toLowerCase().includes(q));
+      $('#np-list').innerHTML = rows.length ? rows.map((x) => `<button type="button" class="np-item" data-pid="${x.id}">
+          <span class="np-name">${esc(x.name)}${x.size ? ` <span class="muted">${esc(x.size)}</span>` : ''}</span>
+          <span class="np-meta">${esc(x.category || '')} · ${euro(x.price_cents)} · voorraad ${x.stock}${x.barcode ? ` · <span class="warn">heeft al barcode ${esc(x.barcode)}</span>` : ''}</span>
+        </button>`).join('') : '<div class="empty">Geen producten gevonden. Kies <em>Nieuw product</em>.</div>';
+    };
+    const showPane = (w) => {
+      $$('[data-np]').forEach((b) => b.classList.toggle('on', b.dataset.np === w));
+      $('#np-link').classList.toggle('hidden', w !== 'link');
+      f.classList.toggle('hidden', w !== 'new');
+      setTimeout(() => (w === 'new' ? f.name : $('#np-q')).focus(), 50);
+    };
+    $$('[data-np]').forEach((b) => (b.onclick = () => showPane(b.dataset.np)));
+    $('#np-q').oninput = renderList;
+    $('#np-list').onclick = async (e) => {
+      const it = e.target.closest('[data-pid]');
+      if (!it) return;
+      const x = sell.find((y) => y.id === Number(it.dataset.pid));
+      if (x.barcode && !confirm(`${x.name} heeft al barcode ${x.barcode}. Vervangen door ${code}?`)) return;
+      try {
+        await api(`/api/admin/products/${x.id}/barcode`, { method: 'POST', body: { barcode: code } });
+        await loadBoot();
+        finish(S.boot.products.find((y) => y.id === x.id) || x); // eerst: closeModal() roept onClose (= overslaan) aan
+        closeModal(true);
+        toast(`Barcode gekoppeld aan ${x.name}`);
+      } catch (err) { $('#np-lmsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+    };
+    renderList();
+    if (!sell.length) showPane('new'); else setTimeout(() => $('#np-q').focus(), 50);
     $('#np-cancel').onclick = () => { closeModal(); finish(null); };
+    $('#np-cancel2').onclick = () => { closeModal(); finish(null); };
     f.onsubmit = async (e) => {
       e.preventDefault();
       const price = parseEuro(f.price.value);
