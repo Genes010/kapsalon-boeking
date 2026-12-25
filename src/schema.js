@@ -523,6 +523,9 @@ export function migrate(db) {
   addColumn(db, 'appointments', 'reminded_email_at', 'TEXT');
   addColumn(db, 'appointments', 'reminded_wa_at', 'TEXT');
   addColumn(db, 'customers', 'rebook_weeks', 'INTEGER');
+  // Verwijderd maar al gebruikt: blijft voor de geschiedenis, niet meer in de lijsten
+  addColumn(db, 'services', 'archived', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'products', 'archived', 'INTEGER NOT NULL DEFAULT 0');
   seedIfEmpty(db);
   backfillCustomerHistory(db);
 }

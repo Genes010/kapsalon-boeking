@@ -1164,3 +1164,5 @@ label.radio.ms-opt input { flex: none; margin: .2rem 0 0; width: auto; }
 .prod-search input { flex: 1; border: 0; background: transparent; box-shadow: none; padding: .6rem 0; font-size: 1rem; outline: none; }
 .prod-search .ps-ico { opacity: .55; }
 #prod-count { white-space: nowrap; }
+.btn.ghost.danger-btn { color: var(--err); border-color: var(--err); }
+.btn.danger-btn:not(.ghost) { background: var(--err); border-color: var(--err); color: #fff; }

@@ -46,22 +46,23 @@ function margin(p) {
 }
 
 function renderProducts() {
+  const all = S.boot.products.filter((p) => !p.archived); // verwijderd maar al verkocht: niet meer tonen
   // Elk woord moet ergens voorkomen (naam, artikelnummer, barcode, lijn, inhoud, verfcode, prijs); hoofdletters en accenten maken niet uit
   const norm = (x) => String(x ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const words = norm($('#prod-q').value).split(/\s+/).filter(Boolean);
-  const list = S.boot.products.filter((p) => {
+  const list = all.filter((p) => {
     if (!words.length) return true;
     const hay = norm([p.name, p.category, p.sku, p.barcode, p.size, p.code, euroInput(p.price_cents || 0)].join(' '));
     return words.every((w) => hay.includes(w));
   });
-  $('#prod-count').textContent = words.length ? `${list.length} van ${S.boot.products.length}` : '';
-  const stockValue = S.boot.products.reduce((s, p) => s + Math.max(0, p.consumable ? p.stock / (p.pack_amount || 1) : p.stock) * (p.purchase_price_cents || 0), 0);
-  const low = S.boot.products.filter((p) => p.active && p.stock > 0 && prodLow(p)).length;
-  const none = S.boot.products.filter((p) => p.active && p.stock <= 0).length;
-  const verf = S.boot.products.filter((p) => p.consumable).length;
+  $('#prod-count').textContent = words.length ? `${list.length} van ${all.length}` : '';
+  const stockValue = all.reduce((s, p) => s + Math.max(0, p.consumable ? p.stock / (p.pack_amount || 1) : p.stock) * (p.purchase_price_cents || 0), 0);
+  const low = all.filter((p) => p.active && p.stock > 0 && prodLow(p)).length;
+  const none = all.filter((p) => p.active && p.stock <= 0).length;
+  const verf = all.filter((p) => p.consumable).length;
   $('#prod-summary').innerHTML = `
-    <div><strong>${S.boot.products.length - verf}</strong> producten${verf ? ` + <strong>${verf}</strong> verf/oxidant` : ''}</div>
-    <div><strong>${S.boot.products.filter((p) => !p.consumable).reduce((s, p) => s + Math.max(0, p.stock), 0)}</strong> stuks op voorraad</div>
+    <div><strong>${all.length - verf}</strong> producten${verf ? ` + <strong>${verf}</strong> verf/oxidant` : ''}</div>
+    <div><strong>${all.filter((p) => !p.consumable).reduce((s, p) => s + Math.max(0, p.stock), 0)}</strong> stuks op voorraad</div>
     <div>Voorraadwaarde (inkoop) <strong>${euro(stockValue)}</strong></div>
     <div class="${low ? 'neg' : ''}"><strong>${low}</strong> bijna op</div>
     <div><strong>${none}</strong> niet op voorraad</div>`;
@@ -77,7 +78,7 @@ function renderProducts() {
         <td>${p.vat_rate}%</td>
         <td style="text-align:right" class="${prodLow(p) ? 'neg' : ''}"><strong>${p.consumable ? verfStockTxt(p) : p.stock}</strong></td></tr>`;
     }).join('') || `<tr><td colspan="9" class="empty">${words.length ? `Niets gevonden voor “${esc($('#prod-q').value.trim())}”.` : 'Nog geen producten. Voeg ze toe met <b>+ Product</b> of importeer een Excel-lijst.'}</td></tr>`);
-  $$('#prod-table [data-id]').forEach((tr) => (tr.onclick = () => openProduct(S.boot.products.find((p) => p.id === Number(tr.dataset.id)))));
+  $$('#prod-table [data-id]').forEach((tr) => (tr.onclick = () => openProduct(all.find((p) => p.id === Number(tr.dataset.id)))));
 }
 
 async function openProduct(p) {

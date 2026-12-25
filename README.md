@@ -418,9 +418,9 @@ De server zelf moet Node.js draaien en blijvend opslag hebben voor de databases 
 
 ### Nieuwe salon begint leeg
 
-Een salon die je in `/platform/` aanmaakt (of die zich zelf aanmeldt) begint helemaal leeg: geen voorbeeldbehandelingen, -producten of -medewerkers. Alleen de eigenaar staat er als medewerker in, met een rooster volgens de openingstijden. Heeft een bestaande salon nog voorbeeldgegevens, dan staat bij de salon in `/platform/` de knop **Leegmaken**; die werkt alleen zolang er nog geen klanten, afspraken of bonnen zijn, en maakt daarna een back-up.
+Een salon die je in `/platform/` aanmaakt (of die zich zelf aanmeldt) begint helemaal leeg: geen voorbeeldbehandelingen, -producten of -medewerkers. Alleen de eigenaar staat er als medewerker in, met een rooster volgens de openingstijden. Heeft een bestaande salon nog voorbeeldgegevens, dan maakt de eigenaar hem leeg bij **Instellingen → Beheer → Salon leegmaken** (of jij bij de salon in `/platform/`). Er wordt eerst een back-up gemaakt. Staan er al klanten, afspraken of bonnen in (bijvoorbeeld testgegevens), dan vraagt de salon om **WISSEN** te typen; dan gaan die ook weg. Accounts, instellingen en het rooster blijven. Bij Beheer staat ook welk abonnement de salon heeft (gratis, proefperiode of betaald, met einddatum).
 
-Behandelingen en producten hebben een knop **Verwijderen** in het bewerkvenster. Is een behandeling al eens geboekt of afgerekend, of een product al verkocht, dan gaat hij niet weg maar uit (niet meer te kiezen of in de kassa), zodat de geschiedenis en de omzet blijven kloppen.
+Behandelingen en producten hebben een knop **Verwijderen** in het bewerkvenster. Is een behandeling al eens geboekt of afgerekend, of een product al verkocht, dan verdwijnt hij uit de lijst maar blijft hij op de achtergrond bewaard, zodat oude afspraken, bonnen en de omzet blijven kloppen.
 
 Bij Producten staat een zoekbalk: zoek op naam, artikelnummer, barcode, merk/lijn, inhoud, verfcode of prijs. Meerdere woorden mogen (bv. `shampoo 250`), hoofdletters en accenten maken niet uit. Met `/` spring je naar de zoekbalk, met Esc maak je hem leeg.
 

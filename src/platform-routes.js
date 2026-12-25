@@ -30,6 +30,18 @@ export function salonRoutes(app, { sessionUser, platform, backups }) {
   };
   const salonName = (req) => getSettings(req.salon.db).salon_name;
 
+  // Eigenaar maakt de salon leeg (voorbeeldgegevens, of met all ook klanten/afspraken/bonnen). Eerst een back-up.
+  app.post('/api/admin/clear', owner, async (req, res) => {
+    const all = req.body?.all === true;
+    if (all && String(req.body?.confirm || '').trim().toUpperCase() !== 'WISSEN') return res.status(400).json({ error: 'Typ WISSEN om te bevestigen' });
+    try { await backups.run(req.salon.slug); } catch (e) { return res.status(500).json({ error: `Eerst een back-up maken lukte niet: ${e.message}. Er is niets gewist.` }); }
+    try {
+      const r = platform.clearSample(req.salon.slug, { all });
+      req.salon.api.audit({ actor: req.user.name || req.user.email, action: all ? 'Salon helemaal leeggemaakt' : 'Voorbeeldgegevens gewist', detail: JSON.stringify(r) });
+      res.json(r);
+    } catch (e) { res.status(400).json({ error: e.message, code: e.code, data: e.data }); }
+  });
+
   app.get('/api/admin/backups', owner, wrap(async (req, res) => {
     res.json({ status: backups.status(req.salon.slug), ...(await backups.list(req.salon.slug)) });
   }));

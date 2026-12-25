@@ -142,18 +142,28 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
    * Voorbeeldgegevens uit een salon halen (behandelingen, producten, voorbeeldmedewerkers). Alleen zolang er nog
    * geen klanten, afspraken of bonnen zijn, zodat er nooit echte gegevens verloren gaan.
    */
-  function clearSample(slug) {
+  function clearSample(slug, { all = false } = {}) {
     const s = get(slug);
     if (!s) throw new Error('Salon niet gevonden');
     const db = s.db;
     const n = (t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
-    if (n('customers') || n('appointments') || n('sales')) throw new Error('Deze salon heeft al klanten, afspraken of bonnen. Leegmaken kan alleen bij een nieuwe salon; verwijder anders zelf de behandelingen en producten.');
+    const data = { customers: n('customers'), appointments: n('appointments'), sales: n('sales') };
+    if (!all && (data.customers || data.appointments || data.sales)) {
+      const e = new Error(`Deze salon heeft al ${data.customers} klanten, ${data.appointments} afspraken en ${data.sales} bonnen. Wil je die ook wissen (bijvoorbeeld testgegevens), kies dan "Alles wissen".`);
+      e.code = 'has_data'; e.data = data;
+      throw e;
+    }
     const sample = new Set(SEED_STAFF.map((x) => x[0]));
     const linked = new Set(db.prepare('SELECT staff_id FROM users WHERE staff_id IS NOT NULL').all().map((x) => x.staff_id));
     const drop = db.prepare('SELECT id, name, active FROM staff').all().filter((x) => !linked.has(x.id) && (sample.has(x.name) || !x.active)).map((x) => x.id);
-    const out = { services: n('services'), products: n('products'), staff: drop.length };
+    const out = { services: n('services'), products: n('products'), staff: drop.length, ...(all ? data : {}) };
+    // Alles wissen: ook klanten, afspraken, bonnen, berichten enz. Accounts, instellingen, rooster en logboek blijven.
+    const ALL = ['missed_appointments', 'open_tickets', 'vip_links', 'online_payments', 'invoice_lines', 'invoices', 'closings', 'messages', 'waitlist_offers',
+      'color_recipes', 'customer_notes', 'events', 'giftcards', 'payments', 'sale_lines', 'sales', 'appointments', 'customers', 'imports'];
+    db.exec('PRAGMA foreign_keys = OFF');
     db.exec('BEGIN');
     try {
+      if (all) for (const t of ALL) db.exec(`DELETE FROM ${t}`);
       db.exec(`DELETE FROM pos_scans; DELETE FROM stock_moves; DELETE FROM import_items; DELETE FROM price_changes; DELETE FROM waitlist;
         DELETE FROM products; DELETE FROM services WHERE parent_id IS NOT NULL; DELETE FROM services;`);
       for (const id of drop) {
@@ -161,7 +171,7 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
         db.prepare('DELETE FROM staff WHERE id = ?').run(id);
       }
       db.exec('COMMIT');
-    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys = ON'); }
     setSettings(db, { service_categories: [] });
     return out;
   }

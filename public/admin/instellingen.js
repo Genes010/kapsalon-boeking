@@ -16,7 +16,7 @@ function showSettingsTab(tab = SET.tab) {
   if (tab === 'agenda') renderEmbedCodes();
   if (tab === 'klantenstop') renderIntakeStop();
   if (tab === 'berichten') { renderOwnMail(); renderMsgTabs(); }
-  if (tab === 'beheer') renderBackups();
+  if (tab === 'beheer') { renderBackups(); renderAboInfo(); bindClear(); }
   if (tab === 'betalen') renderMollieKey();
   if (tab === 'export') initExport();
   if (tab === 'prijzen') { $('#set-prices').onclick = openPriceChange; renderPricesCard(); }

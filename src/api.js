@@ -1942,8 +1942,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       UNION SELECT 1 FROM sale_lines WHERE kind = 'service' AND ref_id IN (${q}) UNION SELECT 1 FROM invoice_lines WHERE kind = 'service' AND ref_id IN (${q}) LIMIT 1`)
       .get(...ids, ...ids, ...ids, ...ids);
     if (used) {
-      db.prepare(`UPDATE services SET active = 0 WHERE id IN (${q})`).run(...ids);
-      return { ok: true, deactivated: true };
+      db.prepare(`UPDATE services SET active = 0, archived = 1 WHERE id IN (${q})`).run(...ids);
+      return { ok: true, deactivated: true, archived: true };
     }
     tx(db, () => {
       db.prepare(`DELETE FROM price_changes WHERE kind = 'service' AND ref_id IN (${q})`).run(...ids);
@@ -2458,8 +2458,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!p) throw notFound('Product');
     const used = db.prepare("SELECT 1 FROM sale_lines WHERE kind = 'product' AND ref_id = ? UNION SELECT 1 FROM invoice_lines WHERE kind = 'product' AND ref_id = ? LIMIT 1").get(p.id, p.id);
     if (used) {
-      db.prepare('UPDATE products SET active = 0 WHERE id = ?').run(p.id);
-      return { ok: true, deactivated: true };
+      db.prepare('UPDATE products SET active = 0, archived = 1 WHERE id = ?').run(p.id);
+      return { ok: true, deactivated: true, archived: true };
     }
     tx(db, () => {
       db.prepare('DELETE FROM stock_moves WHERE product_id = ?').run(p.id);

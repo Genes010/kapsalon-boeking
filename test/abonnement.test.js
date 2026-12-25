@@ -204,5 +204,24 @@ test('nieuwe salon is leeg; leegmaken alleen zonder klanten, afspraken of bonnen
   assert.equal(d.prepare('SELECT COUNT(*) AS n FROM services').get().n, 0);
   // Met een klant: weigeren
   s.db.prepare("INSERT INTO customers (first_name, last_name, created_at) VALUES ('A', 'B', '2026-12-25')").run();
-  assert.throws(() => platform.clearSample('nieuw'), /al klanten/);
+  assert.throws(() => platform.clearSample('nieuw'), /al 1 klanten/);
+  // Alles wissen: ook klanten weg, eigenaar en instellingen blijven
+  const r2 = platform.clearSample('nieuw', { all: true });
+  assert.equal(r2.customers, 1);
+  assert.equal(n('customers'), 0);
+  assert.deepEqual(s.db.prepare('SELECT name FROM staff').all().map((x) => x.name), ['Anouk']);
+  assert.equal(platform.get('nieuw').db.prepare("SELECT value FROM settings WHERE key = 'salon_name'").get().value, '"Nieuw"');
+});
+
+test('verwijderen van een al gebruikte behandeling of product: verdwijnt uit de lijst (archived), blijft voor de geschiedenis', () => {
+  const { platform } = setup();
+  const s = platform.get('salon');
+  const ctx = { admin: true, user: { id: 0, name: 'x', role: 'eigenaar' } };
+  const svc = s.db.prepare('SELECT id FROM services WHERE parent_id IS NULL AND id NOT IN (SELECT parent_id FROM services WHERE parent_id IS NOT NULL) LIMIT 1').get().id;
+  const staff = s.db.prepare('SELECT id FROM staff WHERE active = 1').get().id;
+  assert.equal(s.api.handle('POST', 'admin/appointments', new URLSearchParams(), { staff_id: staff, service_id: svc, date: '2026-12-22', start: '10:00', allow_overlap: true }, ctx).status, 201);
+  const r = s.api.handle('DELETE', `admin/services/${svc}`, new URLSearchParams(), {}, ctx).body;
+  assert.equal(r.archived, true);
+  const row = s.db.prepare('SELECT active, archived FROM services WHERE id = ?').get(svc);
+  assert.deepEqual({ ...row }, { active: 0, archived: 1 });
 });

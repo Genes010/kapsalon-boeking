@@ -814,7 +814,7 @@ function groupedServiceOptions(services, selectedId) {
 }
 
 // ---------- Behandelingen ----------
-const variantsOf = (id) => S.boot.services.filter((x) => x.parent_id === id);
+const variantsOf = (id) => S.boot.services.filter((x) => x.parent_id === id && !x.archived); // verwijderd (archived) telt niet mee
 const svcDurTxt = (s) => `${duration(s.duration_min)}${s.process_min ? ` <span class="meta-line" title="Aanbrengen ${s.apply_min} · inwerken ${s.process_min} · afronden ${s.duration_min - s.apply_min - s.process_min} min">incl. ${s.process_min} min inwerktijd</span>` : ''}`;
 const rangeTxt = (vals, fmt) => {
   const lo = Math.min(...vals), hi = Math.max(...vals);
@@ -822,7 +822,7 @@ const rangeTxt = (vals, fmt) => {
 };
 
 function renderServices() {
-  const top = S.boot.services.filter((x) => !x.parent_id);
+  const top = S.boot.services.filter((x) => !x.parent_id && !x.archived);
   const cats = [...new Set([...(S.boot.categories || []), ...top.map((x) => x.category)])];
   const rows = [];
   for (const cat of cats) {

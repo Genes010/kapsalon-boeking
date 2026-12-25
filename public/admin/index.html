@@ -533,6 +533,8 @@
           <div class="set-actions"><button type="button" class="btn" id="acc-add">+ Account</button></div>
             </div>
             <div class="set-pane" data-pane="beheer">
+          <h2>Abonnement</h2>
+          <div id="abo-info"></div>
           <h2>Back-ups</h2>
           <div id="bk-status"></div>
           <div class="set-actions"><button type="button" class="btn" id="bk-run">Nu een back-up maken</button> <button type="button" class="btn ghost" id="bk-download">Alle gegevens downloaden</button></div>
@@ -541,6 +543,10 @@
           <h3>Back-up terugzetten vanaf een bestand</h3>
           <p class="meta-line" style="margin-top:0">Een eerder gedownload bestand (.db) of een back-up van de server (.db.gz of .db.gz.enc). Alles wat er nu in staat, wordt vervangen. De huidige stand wordt eerst zelf nog als back-up bewaard.</p>
           <div class="set-actions"><input type="file" id="bk-file" accept=".db,.gz,.enc,application/octet-stream"> <button type="button" class="btn ghost" id="bk-upload">Terugzetten</button></div>
+          <h2 style="margin-top:2rem">Salon leegmaken</h2>
+          <p class="meta-line" style="margin-top:0">Haalt alle behandelingen, producten en voorbeeldmedewerkers weg, zodat je met een lege salon begint. Accounts, instellingen en het rooster blijven. Er wordt eerst een back-up gemaakt.</p>
+          <div id="clear-msg"></div>
+          <div class="set-actions"><button type="button" class="btn ghost danger-btn" id="clear-run">Leegmaken</button></div>
             </div>
             <div class="set-save"><div id="settings-msg"></div><button class="btn">Opslaan</button></div>
           </form>
