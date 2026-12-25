@@ -3,6 +3,7 @@
 import express from 'express';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import dns from 'node:dns/promises';
 import { createAuth, createLimiter } from './auth.js';
 import { getSettings } from './db.js';
 import { accessOf } from './platform.js';
@@ -98,6 +99,21 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
   };
+  /** Wijzen de eigen adressen van een salon naar deze server? Geeft een waarschuwing per adres dat dat (nog) niet doet. */
+  async function domainWarnings(row) {
+    const ds = String(row?.domains || '').split(/[\s,]+/).filter(Boolean);
+    if (!ds.length || !platform.rootDomain) return [];
+    const ips = async (h) => { try { return (await dns.lookup(h, { all: true })).map((x) => x.address); } catch { return []; } };
+    const ours = new Set([...(await ips(platform.rootDomain)), ...(await ips(`${row.slug}.${platform.rootDomain}`))]);
+    const out = [];
+    for (const d of ds) {
+      const got = await ips(d);
+      if (!got.length) out.push(`${d} bestaat (nog) niet: dit adres werkt pas als het bij de domeinprovider naar ${platform.rootDomain} wijst. Uitnodigingslinks gaan naar dit adres; laat het veld leeg als de salon geen eigen domein heeft.`);
+      else if (ours.size && !got.some((ip) => ours.has(ip))) out.push(`${d} wijst niet naar HaarHub maar naar een andere server. Uitnodigingslinks gaan naar dit adres en werken dus niet; laat het veld leeg als de salon geen eigen domein heeft.`);
+    }
+    return out;
+  }
+
   const salonUrl = (row, req) => {
     const d = String(row.domains || '').split(/[\s,]+/).filter(Boolean)[0];
     if (d) return `https://${d}/`;
@@ -154,12 +170,13 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
     const s = platform.create({ slug: b.slug, name: b.name, domains: b.domains, owner_name: b.owner_name });
     const staffId = s.db.prepare('SELECT id FROM staff WHERE active = 1 ORDER BY sort, id').get()?.id ?? null;
     const r = inSalon(s.slug, req, 'POST', 'admin/users', { name: b.owner_name || b.name, email: b.owner_email, role: 'eigenaar', staff_id: staffId });
-    res.status(201).json({ slug: s.slug, url: salonUrl(platform.row(s.slug), req), link: r.link, mailed: r.mailed });
+    res.status(201).json({ slug: s.slug, url: salonUrl(platform.row(s.slug), req), link: r.link, mailed: r.mailed, warnings: await domainWarnings(platform.row(s.slug)) });
   }));
   app.put('/api/platform/salons/:slug', need, wrap(async (req, res) => {
     const b = req.body || {};
-    res.json(platform.update(req.params.slug, { name: b.name, domains: b.domains, status: b.status, notes: b.notes,
-      plan: b.plan, trial_ends: b.trial_ends, paid_until: b.paid_until }));
+    const r = platform.update(req.params.slug, { name: b.name, domains: b.domains, status: b.status, notes: b.notes,
+      plan: b.plan, trial_ends: b.trial_ends, paid_until: b.paid_until });
+    res.json({ ...r, warnings: await domainWarnings(platform.row(req.params.slug)) });
   }));
   // Nieuwe uitnodiging voor een (nieuwe of bestaande) eigenaar
   app.post('/api/platform/salons/:slug/owner', need, wrap(async (req, res) => {
@@ -170,7 +187,7 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
     const r = u
       ? inSalon(req.params.slug, req, 'POST', `admin/users/${u.id}/invite`, {})
       : inSalon(req.params.slug, req, 'POST', 'admin/users', { name: req.body?.name || email, email, role: 'eigenaar' });
-    res.json({ link: r.link, mailed: r.mailed });
+    res.json({ link: r.link, mailed: r.mailed, warnings: await domainWarnings(platform.row(req.params.slug)) });
   }));
   app.put('/api/platform/salons/:slug/mollie', need, wrap(async (req, res) => {
     const key = String(req.body?.key || '').trim();

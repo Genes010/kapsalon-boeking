@@ -148,7 +148,7 @@ function planCell(s) {
 const isoPlus = (iso, n) => { const d = new Date(`${iso || new Date().toISOString().slice(0, 10)}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 function linkBox(r, intro) {
-  open(`<h2>Uitnodiging</h2><div class="msg ${r.mailed ? 'ok' : ''}">${esc(intro)} ${r.mailed ? 'Er is een e-mail gestuurd met deze link.' : 'Stuur deze link zelf door; hij werkt 7 dagen.'}</div>
+  open(`<h2>Uitnodiging</h2>${r.warnings?.length ? `<div class="msg err">Let op: ${r.warnings.map(esc).join('<br>')}</div>` : ''}<div class="msg ${r.mailed ? 'ok' : ''}">${esc(intro)} ${r.mailed ? 'Er is een e-mail gestuurd met deze link.' : 'Stuur deze link zelf door; hij werkt 7 dagen.'}</div>
     <div class="copy"><input id="lnk" readonly value="${esc(r.link)}"><button class="btn small" id="cp">Kopiëren</button></div>
     <div class="actions"><button class="btn" id="ok">Klaar</button></div>`);
   $('#cp').onclick = () => { navigator.clipboard?.writeText(r.link); $('#lnk').select(); };
@@ -159,7 +159,8 @@ function newSalon() {
   open(`<h2>Nieuwe salon</h2><form id="f">
     <div class="row"><label><span>Naam van de salon</span><input name="name" required></label>
     <label><span>Korte naam (subdomein)</span><input name="slug" required pattern="[a-z0-9-]{2,40}"></label></div>
-    <label><span>Eigen adres(sen), optioneel</span><input name="domains" placeholder="afspraak.salonnaam.nl"></label>
+    <label><span>Eigen domein van de salon (meestal leeg laten)</span><input name="domains" placeholder="leeg = op <korte naam>.${esc(ME.root_domain || 'jouwdomein.nl')}"></label>
+    <p class="muted" style="margin-top:-.4rem">Alleen invullen als de salon een eigen domein heeft dat al naar HaarHub wijst. Uitnodigingslinks gaan naar dit adres.</p>
     <div class="row"><label><span>Naam eigenaar</span><input name="owner_name" required></label>
     <label><span>E-mailadres eigenaar</span><input name="owner_email" type="email" required></label></div>
     <p class="muted">De salon krijgt een lege database met de standaardbehandelingen (aan te passen) en de eigenaar als eerste medewerker. De eigenaar krijgt een link om een wachtwoord te kiezen.</p>
@@ -181,7 +182,7 @@ function newSalon() {
 function editSalon(s) {
   open(`<h2>${esc(s.name)}</h2><form id="f">
     <label><span>Naam</span><input name="name" value="${esc(s.name)}" required></label>
-    <label><span>Eigen adres(sen), gescheiden door komma's</span><input name="domains" value="${esc(s.domains)}" placeholder="afspraak.salonnaam.nl"></label>
+    <label><span>Eigen domein(en) van de salon, gescheiden door komma's (meestal leeg laten)</span><input name="domains" value="${esc(s.domains)}" placeholder="leeg = ${esc(s.slug)}.${esc(ME.root_domain || 'jouwdomein.nl')}"></label>
     <label><span>Status</span><select name="status"><option value="active" ${s.status === 'active' ? 'selected' : ''}>Actief</option>${s.status === 'pending' ? '<option value="pending" selected>Wacht op bevestiging van het e-mailadres</option>' : ''}<option value="blocked" ${s.status === 'blocked' ? 'selected' : ''}>Geblokkeerd (site en agenda niet bereikbaar)</option></select></label>
     <div class="row"><label><span>Abonnement</span><select name="plan">${Object.entries(PLAN_LABEL).map(([k, v]) => `<option value="${k}" ${s.plan === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label id="pl-trial"><span>Proefperiode t/m</span><input type="date" name="trial_ends" value="${esc(s.trial_ends || '')}"></label>
@@ -223,7 +224,11 @@ function editSalon(s) {
   }));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    try { await api(`salons/${s.slug}`, { method: 'PUT', body: Object.fromEntries(new FormData(f)) }); close(); load(); }
+    try {
+      const r = await api(`salons/${s.slug}`, { method: 'PUT', body: Object.fromEntries(new FormData(f)) });
+      if (r.warnings?.length) { $('#m').innerHTML = `<div class="msg err">Opgeslagen, maar let op:<br>${r.warnings.map(esc).join('<br>')}</div>`; load(); return; }
+      close(); load();
+    }
     catch (err) { $('#m').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
   $('#own').onclick = async () => {
