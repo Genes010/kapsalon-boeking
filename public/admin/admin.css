@@ -1178,3 +1178,8 @@ label.radio.ms-opt input { flex: none; margin: .2rem 0 0; width: auto; }
 .si-opts label.inline select { width: auto; }
 details.si-cols { margin: .4rem 0; } details.si-cols summary { cursor: pointer; }
 details.si-cols .map-grid { margin-top: .6rem; }
+.imp-drop { display: flex; flex-direction: column; align-items: center; gap: .3rem; text-align: center; border: 2px dashed var(--line); border-radius: 12px; padding: 1.4rem 1rem; cursor: pointer; }
+.imp-drop:hover, .imp-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.imp-or { display: flex; align-items: center; gap: .6rem; color: var(--muted, #888); font-size: .9rem; margin: 1rem 0 .5rem; }
+.imp-or::before, .imp-or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+#ic-text { width: 100%; font-family: inherit; }

@@ -14,19 +14,51 @@ let importTabBound = false;
 function renderImportTab() {
   if (importTabBound) return;
   importTabBound = true;
-  const pick = (input, fn) => (input.onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) fn(f); });
-  $('#imp-svc-file-btn').onclick = () => $('#imp-svc-file').click();
-  pick($('#imp-svc-file'), startServiceImport);
-  $('#imp-svc-paste').onclick = openServicePaste;
+  $('#imp-svc-btn').onclick = () => openImportChooser('services');
   $('#imp-svc-template').onclick = downloadServiceTemplate;
   $('#imp-svc-history').onclick = () => openServiceImportHistory();
-  $('#imp-cust-btn').onclick = () => $('#imp-cust-file').click();
-  pick($('#imp-cust-file'), (f) => startCustomerImport(f, $('#imp-cust-btn')));
+  $('#imp-cust-btn').onclick = () => openImportChooser('customers');
   $('#imp-cust-history').onclick = openCustomerImportHistory;
-  $('#imp-prod-btn').onclick = () => $('#imp-prod-file').click();
-  pick($('#imp-prod-file'), (f) => startImport(f, $('#imp-prod-btn')));
+  $('#imp-prod-btn').onclick = () => openImportChooser('products');
   $('#imp-prod-history').onclick = openImportHistory;
   $('#imp-prices').onclick = () => showSettingsTab('prijzen');
+}
+
+const IMPORT_KINDS = {
+  services: { title: 'Behandelingen importeren', accept: '.xlsx,.xls,.csv,.txt,.pdf', what: 'je prijslijst',
+    example: 'Dames\nKnippen kort haar      € 35,-\nKnippen lang haar (45 min)   € 42,50\nHeren\nKnippen heren   € 27,50',
+    file: (f) => startServiceImport(f), text: (t) => servicePasted(t) },
+  customers: { title: 'Klanten importeren', accept: '.xlsx,.xls,.csv,.txt,.pdf', what: 'je klantenlijst',
+    example: 'Voornaam\tAchternaam\tMobiel\tE-mail\nEva\tvan Velzen\t06 12345678\teva@voorbeeld.nl',
+    file: (f) => startCustomerImport(f, $('#imp-cust-btn')), text: (t) => startCustomerImport(textFile(t), $('#imp-cust-btn')) },
+  products: { title: 'Producten importeren', accept: '.xlsx,.xls,.csv,.txt,.pdf,image/*', what: 'de prijslijst of pakbon',
+    example: 'Artikelnummer\tProductnaam\tInhoud\tVerkoopprijs\n12345\tRepair Shampoo\t300 ml\t24,95',
+    file: (f) => startImport(f, $('#imp-prod-btn')), text: (t) => startImport(textFile(t), $('#imp-prod-btn')) },
+};
+/** Geplakte tekst als bestand, zodat de gewone import hem leest (tabs uit Excel, of ; en ,) */
+const textFile = (t) => new File([t], 'geplakte tekst.txt', { type: 'text/plain' });
+
+/** Eén knop per soort import: een bestand kiezen of slepen, of tekst plakken */
+function openImportChooser(kind) {
+  const k = IMPORT_KINDS[kind];
+  openModal(k.title, `
+    <label class="imp-drop" id="ic-drop">
+      <input type="file" id="ic-file" accept="${k.accept}" hidden>
+      <strong>Kies een bestand</strong> of sleep het hierheen
+      <span class="meta-line">Excel (.xlsx of .xls), CSV, pdf${kind === 'products' ? ' of een foto' : ''}. Uit elk systeem: kolommen worden zelf herkend.</span>
+    </label>
+    <div class="imp-or"><span>of plak ${k.what}</span></div>
+    <textarea id="ic-text" rows="8" placeholder="${esc(k.example)}"></textarea>
+    <p class="meta-line">Kopieer een stuk uit Excel, Word, een pdf of je oude website en plak het hierboven.${kind === 'services' ? ' Een regel zonder prijs (bv. <em>Heren</em>) wordt de categorie van wat eronder staat.' : ' Neem de regel met de kolomnamen mee als die er is.'}</p>
+    <div class="actions"><button class="btn ghost" onclick="closeModal()">Annuleren</button><button class="btn" id="ic-go" disabled>Verder</button></div>`, { wide: true });
+  const go = (fn) => { closeModal(); fn(); };
+  $('#ic-file').onchange = (e) => { const f = e.target.files[0]; if (f) go(() => k.file(f)); };
+  const drop = $('#ic-drop');
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) go(() => k.file(f)); };
+  $('#ic-text').oninput = (e) => { $('#ic-go').disabled = !e.target.value.trim(); };
+  $('#ic-go').onclick = () => { const t = $('#ic-text').value; if (t.trim()) go(() => k.text(t)); };
 }
 
 /** Waar de "Import klaar … terugdraaien"-balk komt: in het importtabblad of op de pagina zelf */
@@ -43,8 +75,7 @@ function downloadServiceTemplate() {
 }
 
 // ---------- Inlezen ----------
-async function startServiceImport(file) {
-  const btn = $('#imp-svc-file-btn');
+async function startServiceImport(file, btn = $('#imp-svc-btn')) {
   const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = 'Bestand lezen…';
@@ -56,20 +87,11 @@ async function startServiceImport(file) {
   } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = label; }
 }
 
-function openServicePaste() {
-  openModal('Behandelingen plakken', `
-    <p class="meta-line" style="margin-top:0">Kopieer de prijslijst uit Excel, Word, een pdf of van je oude website en plak hem hieronder. Een regel als <em>Knippen dames … € 35,-</em> of <em>Föhnen (30 min) 25</em> wordt herkend; een regel zonder prijs (bv. <em>Heren</em>) wordt de categorie van wat eronder staat.</p>
-    <textarea id="sp-text" rows="12" style="width:100%;font-family:inherit" placeholder="Dames&#10;Knippen kort haar      € 35,-&#10;Knippen lang haar (45 min)   € 42,50&#10;Heren&#10;Knippen heren   € 27,50"></textarea>
-    <div class="actions"><button class="btn ghost" onclick="closeModal()">Annuleren</button><button class="btn" id="sp-go">Verder</button></div>`, { wide: true });
-  $('#sp-text').focus();
-  $('#sp-go').onclick = () => {
-    const text = $('#sp-text').value;
-    if (!text.trim()) return;
-    const p = window.XLSXLite.parsePastedText(text);
-    SIMP.file = { name: 'geplakte tekst' };
-    SIMP.sheets = [{ name: 'Geplakt', rows: p.rows }];
-    prepareServiceSheets();
-  };
+function servicePasted(text) {
+  const p = window.XLSXLite.parsePastedText(text);
+  SIMP.file = { name: 'geplakte tekst' };
+  SIMP.sheets = [{ name: 'Geplakt', rows: p.rows }];
+  prepareServiceSheets();
 }
 
 /** Per tabblad de koprij en kolommen zoeken; begin bij het tabblad dat het best op een prijslijst lijkt */

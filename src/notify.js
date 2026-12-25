@@ -77,14 +77,14 @@ const shortUrl = (u) => { try { const x = new URL(u); return `${x.host}${x.pathn
  * Tekst → HTML. Een link op een eigen regel wordt een knop (met de link klein eronder voor als de knop
  * niet werkt); een link midden in een zin wordt een korte, klikbare tekst. Afmeldlinks blijven klein.
  */
-export function bodyHtml(body, color = '#a0624a') {
+export function bodyHtml(body, color = '#5D60A8') {
   const URL_RE = /(https?:\/\/[^\s<]+)/g;
   const button = (url) => {
     const href = escHtml(url), label = linkLabel(url);
-    if (!label) return `<a href="${href}" style="color:#8a7f78;font-size:13px">Afmelden</a>`;
+    if (!label) return `<a href="${href}" style="color:#8a8ca3;font-size:13px">Afmelden</a>`;
     return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:14px 0 4px"><tr><td style="border-radius:10px;background:${color}">`
         + `<a href="${href}" style="display:inline-block;padding:12px 22px;color:#fff;text-decoration:none;font-weight:700;border-radius:10px">${escHtml(label)}</a></td></tr></table>`
-        + `<div style="font-size:12px;color:#8a7f78;margin:0 0 10px">Werkt de knop niet? Kopieer deze link: <a href="${href}" style="color:#8a7f78;word-break:break-all">${href}</a></div>`;
+        + `<div style="font-size:12px;color:#8a8ca3;margin:0 0 10px">Werkt de knop niet? Kopieer deze link: <a href="${href}" style="color:#8a8ca3;word-break:break-all">${href}</a></div>`;
   };
   return String(body).split('\n').map((line) => {
     const only = line.trim().match(/^(https?:\/\/\S+)$/);
@@ -92,17 +92,35 @@ export function bodyHtml(body, color = '#a0624a') {
     // 'Boeken kan hier: <link>' aan het eind van een regel: tekst, dan de knop
     const tail = line.match(/^(.*\S:)\s+(https?:\/\/\S+)$/);
     if (tail && linkLabel(tail[2])) return `${escHtml(tail[1])}<br>${button(tail[2])}`;
+    // Link midden in een zin: de zin zonder de lange link, met de knop eronder
+    const urls = (line.match(URL_RE) || []).filter((u) => linkLabel(u));
+    if (urls.length) {
+      const text = line.replace(URL_RE, (u) => (linkLabel(u) ? 'de knop hieronder' : u)).replace(/\s+([.,;!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+      return `${text ? `${escHtml(text)}<br>` : ''}${urls.map(button).join('')}`;
+    }
     return escHtml(line).replace(URL_RE, (u) => {
       const raw = u.replace(/&amp;/g, '&');
       return linkLabel(raw) === null
-        ? `<a href="${u}" style="color:#8a7f78">afmelden</a>`
+        ? `<a href="${u}" style="color:#8a8ca3">afmelden</a>`
         : `<a href="${u}" style="color:${color};font-weight:600">${escHtml(shortUrl(raw))}</a>`;
     }) + '<br>';
   }).join('').replace(/(<br>)+$/, '');
 }
 
+/** Kleur van knoppen in mails: de eigen kleur van de salon als die donker genoeg is voor witte tekst, anders paars */
+export function mailColor(settings = {}) {
+  const c = String(settings.bar_color || '');
+  const m = c.match(/^#([0-9a-f]{6})$/i);
+  if (m) {
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    if (0.2126 * r + 0.7152 * g + 0.0722 * b < 0.3) return c;
+  }
+  return '#5D60A8';
+}
+
 export function mailParts(body, settings) {
-  const html = bodyHtml(body);
+  const color = mailColor(settings);
+  const html = bodyHtml(body, color);
   const logo = settings.logo && /^data:image\//.test(settings.logo) ? settings.logo : '';
   const head = logo
     ? `<img src="cid:logo@salon" alt="${escHtml(settings.salon_name)}" style="max-width:240px;max-height:80px;display:block;margin:0 0 20px">`
@@ -110,9 +128,9 @@ export function mailParts(body, settings) {
   const foot = [settings.salon_name, settings.address, settings.phone].filter(Boolean).map(escHtml).join(' · ');
   return {
     text: body,
-    html: `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f2ee;font-family:Arial,Helvetica,sans-serif;color:#2b2420">
+    html: `<!doctype html><html><body style="margin:0;padding:24px;background:#F3F4F9;font-family:Arial,Helvetica,sans-serif;color:#33354D">
 <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:28px 28px 20px">${head}<div style="font-size:15px;line-height:1.55">${html}</div>
-<div style="border-top:1px solid #eee;margin-top:24px;padding-top:12px;font-size:12px;color:#8a7f78">${foot}</div></div></body></html>`,
+<div style="border-top:1px solid #eee;margin-top:24px;padding-top:12px;font-size:12px;color:#8a8ca3">${foot}</div></div></body></html>`,
     attachments: logo ? [{ filename: 'logo.png', path: logo, cid: 'logo@salon' }] : [],
   };
 }
