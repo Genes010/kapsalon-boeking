@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   intake_stop_until: '',   // tot en met deze datum (leeg = tot je hem uitzet)
   intake_stop_services: '', // alleen voor deze behandelingen (id's, komma's); leeg = alle
   intake_stop_message: 'Op dit moment hanteer ik een tijdelijke klantenstop voor nieuwe klanten, zodat ik al mijn vaste klanten goed kan blijven inplannen. Wil je op de wachtlijst? Stuur me gerust een berichtje via WhatsApp!',
+  lookup_code: false,     // bekende klant moet een code uit de mail invullen voordat de gegevens verschijnen
   waitlist_enabled: true,  // klanten kunnen zich online op de wachtlijst zetten
   waitlist_auto: true,     // bericht sturen zodra een passende plek vrijkomt
   waitlist_subject: 'Er is een plek vrij bij {salon}',

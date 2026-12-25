@@ -8,7 +8,7 @@ const NOW = { date: '2026-12-22', minutes: 14 * 60 };
 let server, base, cookie = '', db;
 before(async () => {
   db = openDb(':memory:');
-  setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
+  setSettings(db, { slot_mode: 'uit', lookup_code: true }); // oude tests: alle vrije tijden
   const app = createApp(db, { password: 'geheim', secret: 's', channels: { email: true }, now: () => NOW, stamp: () => '2026-12-22 14:00:00' });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -65,4 +65,19 @@ test('raden gaat niet: na 5 foute codes is de code ongeldig, hooguit 3 codes per
   await post('customers/lookup', { email: 'sem@example.nl' });
   await post('customers/lookup', { email: 'sem@example.nl' });
   assert.equal((await post('customers/lookup', { email: 'sem@example.nl' })).status, 429);
+});
+
+test('zonder code (standaard): bekende klant ziet meteen de gegevens', async () => {
+  const { openDb } = await import('../src/db.js');
+  const { createApp } = await import('../src/app.js');
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO customers (first_name, last_name, email, phone) VALUES ('Eva', 'V', 'eva@x.nl', '0612345678')").run();
+  const app = createApp(db, { password: 'p', secret: 's' });
+  const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  const post = (email) => fetch(`http://127.0.0.1:${srv.address().port}/api/customers/lookup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).then((r) => r.json());
+  const r = await post('eva@x.nl');
+  assert.equal(r.found, true);
+  assert.equal(r.phone, undefined);
+  assert.equal((await post('onbekend@x.nl')).found, false);
+  srv.close();
 });

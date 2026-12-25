@@ -108,6 +108,12 @@ async function lookup(e) {
   try {
     if (!state.codeFor) {
       const s = await api('/api/customers/lookup', { method: 'POST', body: { email: f.email.value.trim() } });
+      if (s.found === false) {
+        $('#lookup-msg').innerHTML = `<div class="msg">We kennen dit e-mailadres nog niet. <button type="button" class="linkish" id="lookup-new">Ga verder als nieuwe klant</button></div>`;
+        $('#lookup-new').onclick = () => asNewCustomer(f.email.value.trim());
+        return;
+      }
+      if (s.found) { state.isNew = false; renderMe(s); renderServices(); show(1); return; }
       if (s.no_email) {
         // Deze salon verstuurt geen mail: gegevens zelf invullen
         $('#lookup-msg').innerHTML = `<div class="msg">Vul je gegevens even zelf in. <button type="button" class="linkish" id="lookup-new">Verder</button></div>`;

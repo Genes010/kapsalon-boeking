@@ -1206,6 +1206,7 @@ function renderSettings() {
   $('#msg-channels').innerHTML = `Automatisch versturen: e-mail <strong>${chs.email ? 'ingesteld' : 'niet ingesteld'}</strong>, WhatsApp <strong>${chs.whatsapp ? 'ingesteld' : 'niet ingesteld'}</strong>. ${chs.email && chs.whatsapp ? '' : 'Wat niet ingesteld is, zet de site klaar onder Agenda → Wachtlijst → Berichten; daar verstuur je het met één klik zelf.'}`;
   f.cash_float.value = ((s.cash_float_cents || 0) / 100).toFixed(2).replace('.', ',');
   f.waitlist_enabled.checked = !!s.waitlist_enabled;
+  f.lookup_code.checked = !!s.lookup_code;
   f.waitlist_auto.checked = !!s.waitlist_auto;
   f.waitlist_subject.value = s.waitlist_subject || '';
   f.waitlist_template.value = s.waitlist_template || '';
@@ -1261,7 +1262,7 @@ async function saveSettings(e) {
         ...Object.fromEntries(MSG_TEXT_KEYS.map((k) => [k, /_days$/.test(k) ? Number(f[k].value) : f[k].value])),
         ...Object.fromEntries(MSG_BOOL_KEYS.map((k) => [k, f[k].checked])),
         ...gatherSettingsExtra(f),
-        waitlist_enabled: f.waitlist_enabled.checked, waitlist_auto: f.waitlist_auto.checked, waitlist_subject: f.waitlist_subject.value, waitlist_template: f.waitlist_template.value,
+        lookup_code: f.lookup_code.checked, waitlist_enabled: f.waitlist_enabled.checked, waitlist_auto: f.waitlist_auto.checked, waitlist_subject: f.waitlist_subject.value, waitlist_template: f.waitlist_template.value,
         cash_float_cents: parseEuro(f.cash_float.value) || 0,
       },
     });

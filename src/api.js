@@ -551,6 +551,13 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   on('POST', 'customers/lookup', ({ b }) => {
     const email = str(b.email, 160).toLowerCase();
     if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
+    // Zonder code (instelling): meteen de gegevens van een bekende klant tonen
+    if (!getSettings(db).lookup_code) {
+      const k = db.prepare('SELECT id FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
+      if (!k) return { found: false };
+      const { phone, ...h } = customerHistory(k.id);
+      return { found: true, ...h };
+    }
     if (!channels.email && !demo) return { no_email: true };
     const c = db.prepare('SELECT id, first_name, email FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
     const store = codes();
@@ -2256,7 +2263,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if ('whatsapp_template' in b) patch.whatsapp_template = String(b.whatsapp_template ?? '').replace(/\r\n/g, '\n').slice(0, 1000);
     if ('waitlist_template' in b) { patch.waitlist_template = str(b.waitlist_template, 1000); if (!patch.waitlist_template.includes('{link}')) throw bad('Zet {link} in het wachtlijstbericht, anders kan de klant niet boeken'); }
     if ('waitlist_subject' in b) patch.waitlist_subject = str(b.waitlist_subject, 200);
-    for (const k of ['waitlist_enabled', 'waitlist_auto', 'reminders_manual', 'reminder_email_enabled', 'reminder_wa_enabled']) if (k in b) patch[k] = !!b[k];
+    for (const k of ['lookup_code', 'waitlist_enabled', 'waitlist_auto', 'reminders_manual', 'reminder_email_enabled', 'reminder_wa_enabled']) if (k in b) patch[k] = !!b[k];
     for (const k of ['missed_warn_subject', 'missed_invoice_subject', 'noshow_subject', 'reminder_email_subject', 'overview_subject', 'mailing_subject', 'confirm_subject', 'portal_subject', 'moved_subject']) if (k in b) patch[k] = str(b[k], 200);
     if ('confirm_email_enabled' in b) patch.confirm_email_enabled = !!b.confirm_email_enabled;
     if ('receipt_auto_email' in b) patch.receipt_auto_email = !!b.receipt_auto_email;
