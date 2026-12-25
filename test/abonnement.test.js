@@ -225,3 +225,17 @@ test('verwijderen van een al gebruikte behandeling of product: verdwijnt uit de 
   const row = s.db.prepare('SELECT active, archived FROM services WHERE id = ?').get(svc);
   assert.deepEqual({ ...row }, { active: 0, archived: 1 });
 });
+
+test('lege salon blijft leeg na een herstart (geen voorbeeldgegevens terug)', async () => {
+  const { openDb } = await import('../src/db.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herstart-'));
+  const file = path.join(dir, 'x.db');
+  let db = openDb(file);
+  assert.ok(db.prepare('SELECT COUNT(*) AS n FROM services').get().n > 0); // nieuwe losse database: voorbeelden
+  db.exec('DELETE FROM services WHERE parent_id IS NOT NULL; DELETE FROM services; DELETE FROM stock_moves; DELETE FROM products;');
+  db.close();
+  db = openDb(file);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM services').get().n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM products').get().n, 0);
+  db.close();
+});

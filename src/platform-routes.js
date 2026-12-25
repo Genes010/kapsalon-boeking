@@ -199,6 +199,19 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
     }
     res.json(out);
   }));
+  app.get('/api/platform/salons/:slug/backups/peek', need, wrap(async (req, res) => {
+    res.json(await backups.peek(req.params.slug, String(req.query.name || '')));
+  }));
+  // Terugzetten vanuit platformbeheer: de huidige stand wordt eerst nog als back-up bewaard
+  app.post('/api/platform/salons/:slug/backups/restore', need, wrap(async (req, res) => {
+    const s = platform.get(req.params.slug);
+    if (!s) throw new Error('Salon niet gevonden');
+    const name = String(req.body?.name || '');
+    if (!name) throw new Error('Kies een back-up');
+    const r = await backups.restore(req.params.slug, { name });
+    platform.get(req.params.slug).api.audit({ actor: 'Platformbeheer', action: 'Back-up teruggezet', detail: name });
+    res.json(r);
+  }));
   app.get('/api/platform/salons/:slug/backups/download', need, wrap(async (req, res) => {
     const name = String(req.query.name || '') || (await backups.run(req.params.slug)).name;
     dl(res, `${req.params.slug}-${fileStamp(name.match(/\d{8}-\d{6}/)?.[0] || '')}.db`, await backups.read(req.params.slug, name));

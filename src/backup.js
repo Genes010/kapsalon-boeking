@@ -200,6 +200,25 @@ export function startBackups(platform, { env = process.env, dir = null, fetchFn 
     }
   }
 
+  /** Wat zit er in een back-up: aantallen, om de juiste te kiezen voor het terugzetten */
+  async function peek(slug, name) {
+    const dbBytes = await read(slug, name);
+    const check = path.join(localDir(slug), `.peek-${Date.now()}.db`);
+    fs.mkdirSync(localDir(slug), { recursive: true });
+    fs.writeFileSync(check, dbBytes);
+    try {
+      const t = new DatabaseSync(check);
+      const n = (sql) => { try { return t.prepare(sql).get().n; } catch { return null; } };
+      const out = {
+        accounts: n('SELECT COUNT(*) AS n FROM users WHERE active = 1'), customers: n('SELECT COUNT(*) AS n FROM customers'),
+        appointments: n('SELECT COUNT(*) AS n FROM appointments'), services: n('SELECT COUNT(*) AS n FROM services WHERE archived = 0 OR archived IS NULL') ?? n('SELECT COUNT(*) AS n FROM services'),
+        products: n('SELECT COUNT(*) AS n FROM products'), sales: n('SELECT COUNT(*) AS n FROM sales'),
+      };
+      t.close();
+      return out;
+    } finally { fs.rmSync(check, { force: true }); }
+  }
+
   // Elke 10 minuten kijken: na BACKUP_HOUR nog geen back-up vandaag? Dan maken.
   const doneDay = new Map();
   async function tick() {
@@ -220,7 +239,7 @@ export function startBackups(platform, { env = process.env, dir = null, fetchFn 
   }
 
   return {
-    run, list, read, restore, tick,
+    run, list, read, restore, peek, tick,
     stop: () => timer && clearInterval(timer),
     status(slug) {
       const st = status.get(slug) || {};

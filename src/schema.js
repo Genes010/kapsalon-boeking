@@ -550,8 +550,14 @@ function backfillCustomerHistory(db) {
 }
 
 function seedIfEmpty(db) {
+  // Voorbeeldgegevens alleen in een gloednieuwe database. Een salon die later (bewust) leeg is, blijft leeg,
+  // ook na een herstart. Bestaande databases van vóór deze regel krijgen de markering zonder opnieuw te vullen.
+  const fresh = db.prepare('SELECT COUNT(*) AS n FROM settings').get().n === 0;
   const insSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, JSON.stringify(v));
+  const seeded = db.prepare("SELECT 1 FROM settings WHERE key = 'sample_seeded'").get();
+  if (!seeded) db.prepare("INSERT INTO settings (key, value) VALUES ('sample_seeded', 'true')").run();
+  if (seeded || !fresh) { migrateRoster(db); return; }
 
   if (db.prepare('SELECT COUNT(*) AS n FROM staff').get().n === 0) {
     const ins = db.prepare('INSERT INTO staff (name, color, work_days, sort) VALUES (?, ?, ?, ?)');
@@ -597,7 +603,11 @@ function seedIfEmpty(db) {
       ['OX-6', 'Oxidant 6% (20 vol)', '1000 ml', 950, 3 * 1000 + 400, 'OX6', 1000, 'ml'], ['OX-9', 'Oxidant 9% (30 vol)', '1000 ml', 950, 2 * 1000, 'OX9', 1000, 'ml']]
       .forEach(([sku, n, size, buy, stock, code, pack, unit], i) => insV.run(sku, n, size, buy, stock, 100 + i, code, pack, unit));
   }
-  // Eenmalig: werkdagen per medewerker omzetten naar een wekelijks rooster met de openingstijden
+  migrateRoster(db);
+}
+
+/** Eenmalig: werkdagen per medewerker omzetten naar een wekelijks rooster met de openingstijden */
+function migrateRoster(db) {
   if (!db.prepare("SELECT 1 FROM settings WHERE key = 'roster_migrated'").get()) {
     const settings = getSettings(db);
     const staff = db.prepare('SELECT id, work_days FROM staff').all();

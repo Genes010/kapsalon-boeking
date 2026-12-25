@@ -420,6 +420,10 @@ De server zelf moet Node.js draaien en blijvend opslag hebben voor de databases 
 
 Een salon die je in `/platform/` aanmaakt (of die zich zelf aanmeldt) begint helemaal leeg: geen voorbeeldbehandelingen, -producten of -medewerkers. Alleen de eigenaar staat er als medewerker in, met een rooster volgens de openingstijden. Heeft een bestaande salon nog voorbeeldgegevens, dan maakt de eigenaar hem leeg bij **Instellingen → Beheer → Salon leegmaken** (of jij bij de salon in `/platform/`). Er wordt eerst een back-up gemaakt. Staan er al klanten, afspraken of bonnen in (bijvoorbeeld testgegevens), dan vraagt de salon om **WISSEN** te typen; dan gaan die ook weg. Accounts, instellingen en het rooster blijven. Bij Beheer staat ook welk abonnement de salon heeft (gratis, proefperiode of betaald, met einddatum).
 
+In `/platform/` staat bij elke salon onder **Back-ups** per back-up: *download*, *wat zit erin?* (aantal accounts, klanten, afspraken, behandelingen, producten en bonnen, om de juiste te kiezen) en *terugzetten*. Voor het terugzetten wordt de huidige stand nog als back-up bewaard (gemarkeerd *vóór terugzetten*), dus terugzetten is altijd terug te draaien.
+
+Voorbeeldgegevens komen alleen in een gloednieuwe database; een salon die leeg is gemaakt, blijft ook na een herstart van de server leeg.
+
 Behandelingen en producten hebben een knop **Verwijderen** in het bewerkvenster. Is een behandeling al eens geboekt of afgerekend, of een product al verkocht, dan verdwijnt hij uit de lijst maar blijft hij op de achtergrond bewaard, zodat oude afspraken, bonnen en de omzet blijven kloppen.
 
 Bij Producten staat een zoekbalk: zoek op naam, artikelnummer, barcode, merk/lijn, inhoud, verfcode of prijs. Meerdere woorden mogen (bv. `shampoo 250`), hoofdletters en accenten maken niet uit. Met `/` spring je naar de zoekbalk, met Esc maak je hem leeg.
