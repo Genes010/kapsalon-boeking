@@ -143,7 +143,6 @@
       <div class="page">
         <div class="toolbar">
           <h2 class="grow">Producten</h2>
-          <input id="prod-q" class="search" placeholder="Zoek op naam, lijn of artikelnummer" style="max-width:280px">
           <button class="btn small ghost" id="prod-export" title="Exporteren naar Excel">Exporteren</button>
           <button class="btn small ghost" id="prod-import" title="Excel (.xlsx of .xls), CSV of pdf">Importeren</button>
           <button class="btn small ghost" id="prod-photo-btn" title="Maak of kies een foto van een pakbon: de aantallen komen bij de voorraad">Foto pakbon</button>
@@ -154,6 +153,11 @@
         </div>
         <div id="prod-last-import"></div>
         <div class="card prod-summary" id="prod-summary"></div>
+        <div class="prod-search">
+          <span class="ps-ico" aria-hidden="true">🔍</span>
+          <input id="prod-q" type="search" autocomplete="off" placeholder="Zoek op productnaam, artikelnummer, barcode, merk/lijn, inhoud of verfcode">
+          <span id="prod-count" class="meta-line"></span>
+        </div>
         <div class="card"><table class="tbl" id="prod-table"></table></div>
       </div>
     </section>

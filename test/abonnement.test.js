@@ -188,3 +188,21 @@ test('wijzigingenteller: verandert bij een boeking of verzetten, niet bij alleen
   s.api.handle('POST', 'admin/appointments', new URLSearchParams(), {}, ctx);
   assert.equal(v(), b);
 });
+
+test('nieuwe salon is leeg; leegmaken alleen zonder klanten, afspraken of bonnen', () => {
+  const { platform } = setup();
+  const s = platform.create({ slug: 'nieuw', name: 'Nieuw', owner_name: 'Anouk Sahner' });
+  const n = (t) => s.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
+  assert.equal(n('services'), 0);
+  assert.equal(n('products'), 0);
+  assert.deepEqual(s.db.prepare('SELECT name FROM staff').all().map((x) => x.name), ['Anouk']);
+  assert.ok(n('shifts') > 0); // eigenaar heeft een rooster volgens de openingstijden
+  // De standaardsalon heeft voorbeeldgegevens: leegmaken
+  const r = platform.clearSample('salon');
+  assert.ok(r.services > 0 && r.products > 0 && r.staff === 3);
+  const d = platform.get('salon').db;
+  assert.equal(d.prepare('SELECT COUNT(*) AS n FROM services').get().n, 0);
+  // Met een klant: weigeren
+  s.db.prepare("INSERT INTO customers (first_name, last_name, created_at) VALUES ('A', 'B', '2026-12-25')").run();
+  assert.throws(() => platform.clearSample('nieuw'), /al klanten/);
+});

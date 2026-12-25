@@ -197,7 +197,10 @@ function editSalon(s) {
     <div class="copy"><input id="mk" type="password" placeholder="test_… of live_… (leeg = loskoppelen)"><button class="btn small ghost" id="mks">Opslaan</button></div>
     <h3>Back-ups</h3>
     <div id="bk" class="muted">Laden…</div>
-    <div class="actions"><button class="btn small ghost" id="bkn">Nu back-up maken</button><a class="btn small ghost" href="/api/platform/salons/${encodeURIComponent(s.slug)}/backups/download">Huidige gegevens downloaden</a></div>`);
+    <div class="actions"><button class="btn small ghost" id="bkn">Nu back-up maken</button><a class="btn small ghost" href="/api/platform/salons/${encodeURIComponent(s.slug)}/backups/download">Huidige gegevens downloaden</a></div>
+    <h3>Voorbeeldgegevens</h3>
+    <p class="muted">Haalt de voorbeeldbehandelingen, -producten en -medewerkers weg, zodat de salon leeg begint. Kan alleen zolang de salon nog geen klanten, afspraken of bonnen heeft.</p>
+    <div class="actions"><button class="btn small ghost" id="clr" style="color:var(--err);border-color:var(--err)">Leegmaken</button></div>`);
   const f = $('#f');
   $('#x').onclick = close;
   const syncPlan = () => {
@@ -234,6 +237,14 @@ function editSalon(s) {
       const r = await api(`salons/${s.slug}/backups`);
       $('#bk').innerHTML = r.items.length ? r.items.slice(0, 8).map((x) => `<div>${dmy(x.at)} · ${Math.max(1, Math.round(x.size / 1024))} kB · ${[x.local && 'server', x.remote && 'extern'].filter(Boolean).join(' + ')} · <a href="/api/platform/salons/${encodeURIComponent(s.slug)}/backups/download?name=${encodeURIComponent(x.name)}">download</a></div>`).join('') : 'Nog geen back-ups.';
     } catch (err) { $('#bk').textContent = err.message; }
+  };
+  $('#clr').onclick = async () => {
+    if (!confirm(`Alle behandelingen, producten en voorbeeldmedewerkers van ${s.name} verwijderen?`)) return;
+    try {
+      const r = await api(`salons/${s.slug}/clear`, { method: 'POST' });
+      $('#m').innerHTML = `<div class="msg ok">Leeggemaakt: ${r.services} behandelingen, ${r.products} producten en ${r.staff} voorbeeldmedewerkers verwijderd.</div>`;
+    } catch (err) { $('#m').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+    $('#m').scrollIntoView({ block: 'center' });
   };
   $('#bkn').onclick = async (e) => { e.target.disabled = true; try { await api(`salons/${s.slug}/backups`, { method: 'POST' }); } catch (err) { alert(err.message); } e.target.disabled = false; loadBk(); };
   loadBk();

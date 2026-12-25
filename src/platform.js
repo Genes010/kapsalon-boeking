@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openDb, getSettings, setSettings } from './db.js';
+import { shiftsFromWorkDays } from './roster.js';
+import { SEED_STAFF } from './seed.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS salons (
@@ -119,16 +121,49 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
     const fileName = path.join(dir, 'salons', `${slug}.db`);
     if (fs.existsSync(fileName)) throw new Error('Er staat al een database met deze naam');
     const db = openDb(fileName);
-    // Lege salon: voorbeeldproducten en -medewerkers eruit, wel de standaardbehandelingen als begin
-    db.exec('DELETE FROM stock_moves; DELETE FROM products;');
-    db.prepare('UPDATE staff SET active = 0').run();
+    // Lege salon: geen voorbeeldbehandelingen, -producten of -medewerkers. Alleen de eigenaar als medewerker,
+    // met een rooster volgens de openingstijden (aan te passen bij Rooster).
+    db.exec('DELETE FROM stock_moves; DELETE FROM products; DELETE FROM shifts; DELETE FROM services WHERE parent_id IS NOT NULL; DELETE FROM services; DELETE FROM staff;');
+    setSettings(db, { service_categories: [] });
     const first = String(owner_name || '').trim().split(/\s+/)[0];
-    if (first) db.prepare("INSERT INTO staff (name, color, work_days, sort) VALUES (?, '#c0846b', '2,3,4,5,6', 0)").run(first);
+    if (first) {
+      const id = Number(db.prepare("INSERT INTO staff (name, color, work_days, sort) VALUES (?, '#c0846b', '2,3,4,5,6', 0)").run(first).lastInsertRowid);
+      const ins = db.prepare('INSERT INTO shifts (staff_id, start_date, repeat, end_date, times) VALUES (?, ?, ?, ?, ?)');
+      for (const x of shiftsFromWorkDays([{ id, work_days: '2,3,4,5,6' }], getSettings(db).opening_hours, stampNow().slice(0, 10))) ins.run(x.staff_id, x.start_date, x.repeat, x.end_date, x.times);
+    }
     setSettings(db, { salon_name: String(name).trim(), address: '', phone: '', kvk_number: '', vat_number: '', logo: '' });
     pdb.prepare('INSERT INTO salons (slug, name, domains, db_file, created_at, status, plan, trial_ends, owner_email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(slug, String(name).trim(), ds, fileName, stampNow(), status, PLANS.includes(plan) ? plan : 'free', trial_ends, String(owner_email || '').toLowerCase());
     instances.set(slug, makeSalon({ row: row(slug), db }));
     return get(slug);
+  }
+
+  /**
+   * Voorbeeldgegevens uit een salon halen (behandelingen, producten, voorbeeldmedewerkers). Alleen zolang er nog
+   * geen klanten, afspraken of bonnen zijn, zodat er nooit echte gegevens verloren gaan.
+   */
+  function clearSample(slug) {
+    const s = get(slug);
+    if (!s) throw new Error('Salon niet gevonden');
+    const db = s.db;
+    const n = (t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
+    if (n('customers') || n('appointments') || n('sales')) throw new Error('Deze salon heeft al klanten, afspraken of bonnen. Leegmaken kan alleen bij een nieuwe salon; verwijder anders zelf de behandelingen en producten.');
+    const sample = new Set(SEED_STAFF.map((x) => x[0]));
+    const linked = new Set(db.prepare('SELECT staff_id FROM users WHERE staff_id IS NOT NULL').all().map((x) => x.staff_id));
+    const drop = db.prepare('SELECT id, name, active FROM staff').all().filter((x) => !linked.has(x.id) && (sample.has(x.name) || !x.active)).map((x) => x.id);
+    const out = { services: n('services'), products: n('products'), staff: drop.length };
+    db.exec('BEGIN');
+    try {
+      db.exec(`DELETE FROM pos_scans; DELETE FROM stock_moves; DELETE FROM import_items; DELETE FROM price_changes; DELETE FROM waitlist;
+        DELETE FROM products; DELETE FROM services WHERE parent_id IS NOT NULL; DELETE FROM services;`);
+      for (const id of drop) {
+        for (const t of ['shifts', 'absences', 'breaks']) db.prepare(`DELETE FROM ${t} WHERE staff_id = ?`).run(id);
+        db.prepare('DELETE FROM staff WHERE id = ?').run(id);
+      }
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    setSettings(db, { service_categories: [] });
+    return out;
   }
 
   function update(slug, { name, domains, status, notes, plan, trial_ends, paid_until, verified_at, reminded }) {
@@ -172,7 +207,7 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
   }
 
   return {
-    db: pdb, dir, list, row, get, resolve, create, update, validate, setMollieKey, reopen, rootDomain,
+    db: pdb, dir, list, row, get, resolve, create, update, clearSample, validate, setMollieKey, reopen, rootDomain,
     openAll: () => list().map((r) => get(r.slug)),
   };
 }

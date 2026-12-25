@@ -1931,16 +1931,25 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   /** Variatie verwijderen; is hij al gebruikt, dan alleen uitzetten (de geschiedenis blijft kloppen). */
+  // Verwijderen (met variaties). Al gebruikt in afspraken, wachtlijst, bonnen of facturen: dan alleen uitzetten,
+  // zodat de geschiedenis klopt.
   admin('DELETE', 'services/(\\d+)', ({ m }) => {
     const s = service(m[1]);
     if (!s) throw notFound('Behandeling');
-    if (!s.parent_id) throw bad('Alleen variaties kunnen verwijderd worden; zet een behandeling anders uit (niet online boekbaar)');
-    const used = db.prepare('SELECT 1 FROM appointments WHERE service_id = ? UNION SELECT 1 FROM waitlist WHERE service_id = ? UNION SELECT 1 FROM sale_lines WHERE kind = \'service\' AND ref_id = ? LIMIT 1').get(s.id, s.id, s.id);
+    const ids = [s.id, ...db.prepare('SELECT id FROM services WHERE parent_id = ?').all(s.id).map((x) => x.id)];
+    const q = ids.map(() => '?').join(',');
+    const used = db.prepare(`SELECT 1 FROM appointments WHERE service_id IN (${q}) UNION SELECT 1 FROM waitlist WHERE service_id IN (${q})
+      UNION SELECT 1 FROM sale_lines WHERE kind = 'service' AND ref_id IN (${q}) UNION SELECT 1 FROM invoice_lines WHERE kind = 'service' AND ref_id IN (${q}) LIMIT 1`)
+      .get(...ids, ...ids, ...ids, ...ids);
     if (used) {
-      db.prepare('UPDATE services SET active = 0 WHERE id = ?').run(s.id);
+      db.prepare(`UPDATE services SET active = 0 WHERE id IN (${q})`).run(...ids);
       return { ok: true, deactivated: true };
     }
-    db.prepare('DELETE FROM services WHERE id = ?').run(s.id);
+    tx(db, () => {
+      db.prepare(`DELETE FROM price_changes WHERE kind = 'service' AND ref_id IN (${q})`).run(...ids);
+      db.prepare('DELETE FROM services WHERE parent_id = ?').run(s.id);
+      db.prepare('DELETE FROM services WHERE id = ?').run(s.id);
+    });
     return { ok: true, deleted: true };
   });
 
@@ -2443,6 +2452,24 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     });
     return created(product(id));
   });
+  // Product verwijderen; al verkocht of op een factuur: alleen uitzetten (de verkoopgeschiedenis blijft kloppen)
+  admin('DELETE', 'products/(\\d+)', ({ m }) => {
+    const p = product(m[1]);
+    if (!p) throw notFound('Product');
+    const used = db.prepare("SELECT 1 FROM sale_lines WHERE kind = 'product' AND ref_id = ? UNION SELECT 1 FROM invoice_lines WHERE kind = 'product' AND ref_id = ? LIMIT 1").get(p.id, p.id);
+    if (used) {
+      db.prepare('UPDATE products SET active = 0 WHERE id = ?').run(p.id);
+      return { ok: true, deactivated: true };
+    }
+    tx(db, () => {
+      db.prepare('DELETE FROM stock_moves WHERE product_id = ?').run(p.id);
+      db.prepare('DELETE FROM import_items WHERE product_id = ?').run(p.id);
+      db.prepare("DELETE FROM price_changes WHERE kind = 'product' AND ref_id = ?").run(p.id);
+      db.prepare('DELETE FROM products WHERE id = ?').run(p.id);
+    });
+    return { ok: true, deleted: true };
+  });
+
   admin('PUT', 'products/(\\d+)', ({ b, m }) => {
     const old = product(m[1]);
     if (!old) throw notFound('Product');

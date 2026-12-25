@@ -1157,3 +1157,10 @@ label.radio.ms-opt input { flex: none; margin: .2rem 0 0; width: auto; }
 [data-theme="dark"] #trial-bar { background: #262842; color: #dfe1fb; border-color: #44477a; }
 [data-theme="dark"] #trial-bar.urgent { background: #3a3014; color: #ffe7a3; border-color: #7a6428; }
 #trial-bar a { color: inherit; font-weight: 600; }
+
+/* Zoekbalk producten */
+.prod-search { display: flex; align-items: center; gap: .6rem; margin: 0 0 .8rem; padding: .25rem .9rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.prod-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.prod-search input { flex: 1; border: 0; background: transparent; box-shadow: none; padding: .6rem 0; font-size: 1rem; outline: none; }
+.prod-search .ps-ico { opacity: .55; }
+#prod-count { white-space: nowrap; }

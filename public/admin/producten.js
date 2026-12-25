@@ -5,7 +5,12 @@ const XL_HEADERS = ['Artikelnummer', 'Productnaam', 'Categorie / lijn', 'Inhoud'
 
 function bindProducts() {
   $('#add-product').onclick = () => openProduct({});
-  $('#prod-q').oninput = debounce(renderProducts, 150);
+  $('#prod-q').oninput = debounce(renderProducts, 120);
+  $('#prod-q').onkeydown = (e) => { if (e.key === 'Escape') { e.target.value = ''; renderProducts(); } };
+  // "/" springt naar de zoekbalk (als je niet al ergens typt)
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && S.tab === 'producten' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && $('#overlay').classList.contains('hidden')) { e.preventDefault(); $('#prod-q').focus(); }
+  });
   $('#prod-export').onclick = exportProducts;
   $('#prod-history').onclick = openImportHistory;
   $('#prod-import').onclick = () => $('#prod-file').click();
@@ -41,8 +46,15 @@ function margin(p) {
 }
 
 function renderProducts() {
-  const q = ($('#prod-q').value || '').toLowerCase().trim();
-  const list = S.boot.products.filter((p) => !q || [p.name, p.category, p.sku, p.barcode, p.size, p.code].some((x) => String(x || '').toLowerCase().includes(q)));
+  // Elk woord moet ergens voorkomen (naam, artikelnummer, barcode, lijn, inhoud, verfcode, prijs); hoofdletters en accenten maken niet uit
+  const norm = (x) => String(x ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const words = norm($('#prod-q').value).split(/\s+/).filter(Boolean);
+  const list = S.boot.products.filter((p) => {
+    if (!words.length) return true;
+    const hay = norm([p.name, p.category, p.sku, p.barcode, p.size, p.code, euroInput(p.price_cents || 0)].join(' '));
+    return words.every((w) => hay.includes(w));
+  });
+  $('#prod-count').textContent = words.length ? `${list.length} van ${S.boot.products.length}` : '';
   const stockValue = S.boot.products.reduce((s, p) => s + Math.max(0, p.consumable ? p.stock / (p.pack_amount || 1) : p.stock) * (p.purchase_price_cents || 0), 0);
   const low = S.boot.products.filter((p) => p.active && p.stock > 0 && prodLow(p)).length;
   const none = S.boot.products.filter((p) => p.active && p.stock <= 0).length;
@@ -64,7 +76,7 @@ function renderProducts() {
         <td style="text-align:right" class="${m !== null && m < 30 && !p.consumable ? 'neg' : ''}">${m === null || p.consumable ? '<span class="muted-txt">–</span>' : `${Math.round(m)}%`}</td>
         <td>${p.vat_rate}%</td>
         <td style="text-align:right" class="${prodLow(p) ? 'neg' : ''}"><strong>${p.consumable ? verfStockTxt(p) : p.stock}</strong></td></tr>`;
-    }).join('') || '<tr><td colspan="9" class="empty">Geen producten gevonden.</td></tr>');
+    }).join('') || `<tr><td colspan="9" class="empty">${words.length ? `Niets gevonden voor “${esc($('#prod-q').value.trim())}”.` : 'Nog geen producten. Voeg ze toe met <b>+ Product</b> of importeer een Excel-lijst.'}</td></tr>`);
   $$('#prod-table [data-id]').forEach((tr) => (tr.onclick = () => openProduct(S.boot.products.find((p) => p.id === Number(tr.dataset.id)))));
 }
 
@@ -101,7 +113,7 @@ async function openProduct(p) {
         <label style="display:flex;gap:.5rem;align-items:center;margin-top:1.4rem" id="prod-active-l"><input type="checkbox" name="active" style="width:auto" ${p.active !== 0 ? 'checked' : ''}> In de kassa</label>
       </div>
       <div id="prod-msg"></div>
-      <div class="actions"><span></span><button class="btn">Opslaan</button></div>
+      <div class="actions">${p.id ? `<button type="button" class="btn ghost" id="prod-del" style="color:var(--err);border-color:var(--err)">Verwijderen</button>` : '<span></span>'}<button class="btn">Opslaan</button></div>
     </form>
     ${p.id ? `<h3 style="margin-top:1.5rem">Voorraad aanpassen</h3>
       <div class="row-inline"><input id="mv-delta" type="number" placeholder="+12 of -1" style="width:110px">
@@ -143,6 +155,16 @@ async function openProduct(p) {
     } catch (err) { $('#prod-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
   if (!p.id) return;
+  $('#prod-del').onclick = async () => {
+    if (!confirm(`${p.name} verwijderen?`)) return;
+    try {
+      const r = await api(`/api/admin/products/${p.id}`, { method: 'DELETE' });
+      toast(r.deactivated ? `${p.name} is al eens verkocht: hij staat nu uit (niet meer in de kassa), zodat je omzetoverzicht klopt` : `${p.name} verwijderd`);
+      await loadBoot();
+      closeModal();
+      renderProducts();
+    } catch (err) { $('#prod-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  };
   const loadMoves = async () => {
     const moves = await api(`/api/admin/products/${p.id}/moves`);
     $('#mv-list').innerHTML = moves.map((m) => `<li><span style="width:8.5rem">${fmtStamp(m.created_at)}</span><span class="grow">${esc(m.reason)}${m.sale_number ? ` (bon ${esc(m.sale_number)})` : ''}</span><strong>${m.delta > 0 ? '+' : ''}${m.delta}${p.consumable ? ` ${esc(p.unit || 'g')}` : ''}</strong></li>`).join('') || '<li class="empty">Nog geen mutaties.</li>';

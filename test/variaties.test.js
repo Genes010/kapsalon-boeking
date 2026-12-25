@@ -68,5 +68,24 @@ test('variatie toevoegen, groep hernoemen, variatie verwijderen', async () => {
   assert.equal((await call('DELETE', `admin/services/${v1.body.id}`)).body.deleted, true);
   const used = boot.services.find((s) => s.name === 'Uitgroei kleuren · Lang of dik haar');
   assert.equal((await call('DELETE', `admin/services/${used.id}`)).body.deactivated, true);
-  assert.equal((await call('DELETE', `admin/services/${knip.id}`)).status, 400);
+  // Hele behandeling: ongebruikt (met variaties) echt weg; al geboekt: alleen uit, met variaties
+  const nieuw = (await call('POST', 'admin/services', { name: 'Proefbehandeling', category: 'Dames', duration_min: 30, price_cents: 1000 })).body;
+  await call('POST', 'admin/services', { parent_id: nieuw.id, variant_name: 'Kort', duration_min: 30, price_cents: 1000 });
+  assert.equal((await call('DELETE', `admin/services/${nieuw.id}`)).body.deleted, true);
+  const after = (await call('GET', 'admin/bootstrap')).body.services;
+  assert.equal(after.some((s) => s.id === nieuw.id || s.parent_id === nieuw.id), false);
+  const group = after.find((s) => s.name === 'Uitgroei kleuren');
+  assert.equal((await call('DELETE', `admin/services/${group.id}`)).body.deactivated, true);
+  assert.equal((await call('GET', 'admin/bootstrap')).body.services.filter((s) => s.id === group.id || s.parent_id === group.id).every((s) => !s.active), true);
+});
+
+test('product verwijderen: ongebruikt echt weg, al verkocht alleen uit', async () => {
+  const p = (await call('POST', 'admin/products', { name: 'Testshampoo', price_cents: 1500, vat_rate: 21, stock: 3 })).body;
+  assert.equal((await call('DELETE', `admin/products/${p.id}`)).body.deleted, true);
+  assert.equal((await call('GET', 'admin/bootstrap')).body.products.some((x) => x.id === p.id), false);
+  const q = (await call('POST', 'admin/products', { name: 'Verkochte spray', price_cents: 1200, vat_rate: 21, stock: 3 })).body;
+  const sale = await call('POST', 'admin/sales', { lines: [{ kind: 'product', ref_id: q.id, qty: 1 }], payments: [{ method: 'pin', amount_cents: 1200 }] });
+  assert.equal(sale.status, 201, JSON.stringify(sale.body));
+  assert.equal((await call('DELETE', `admin/products/${q.id}`)).body.deactivated, true);
+  assert.equal((await call('GET', 'admin/bootstrap')).body.products.find((x) => x.id === q.id).active, 0);
 });

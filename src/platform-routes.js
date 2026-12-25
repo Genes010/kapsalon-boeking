@@ -172,6 +172,14 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
   app.post('/api/platform/salons/:slug/backups', need, wrap(async (req, res) => {
     res.status(201).json(await backups.run(req.params.slug));
   }));
+  // Voorbeeldgegevens wissen (alleen bij een salon zonder klanten, afspraken of bonnen); eerst een back-up
+  app.post('/api/platform/salons/:slug/clear', need, wrap(async (req, res) => {
+    if (!platform.row(req.params.slug)) return res.status(404).json({ error: 'Salon niet gevonden' });
+    let r;
+    try { r = platform.clearSample(req.params.slug); } catch (e) { return res.status(400).json({ error: e.message }); }
+    try { await backups.run(req.params.slug); } catch { /* back-up mislukt: leegmaken is al gelukt */ }
+    res.json(r);
+  }));
   app.post('/api/platform/backups', need, wrap(async (_req, res) => {
     const out = [];
     for (const r of platform.list().filter((x) => x.status === 'active')) {

@@ -1021,7 +1021,7 @@ function openService(s) {
       </div>` : ''}
       <div id="svc-msg"></div>
       <div class="actions">
-        ${parent && s.id ? '<button type="button" class="btn ghost" id="var-del" style="color:var(--err);border-color:var(--err)">Variatie verwijderen</button>' : parent ? `<button type="button" class="btn ghost" id="var-back">Terug</button>` : '<span></span>'}
+        ${parent && s.id ? '<button type="button" class="btn ghost" id="var-del" style="color:var(--err);border-color:var(--err)">Variatie verwijderen</button>' : parent ? `<button type="button" class="btn ghost" id="var-back">Terug</button>` : s.id ? '<button type="button" class="btn ghost" id="svc-del" style="color:var(--err);border-color:var(--err)">Verwijderen</button>' : '<span></span>'}
         <button class="btn">Opslaan</button>
       </div>
     </form>`);
@@ -1074,6 +1074,19 @@ function openService(s) {
         const r = await api(`/api/admin/services/${s.id}`, { method: 'DELETE' });
         toast(r.deactivated ? 'Deze variatie is al gebruikt: hij staat nu uit (niet meer te kiezen)' : 'Variatie verwijderd');
         reopenParent();
+      } catch (err) { $('#svc-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+    };
+  }
+
+  if ($('#svc-del')) {
+    $('#svc-del').onclick = async () => {
+      if (!confirm(`${s.name}${vars.length ? ` (met ${vars.length} variaties)` : ''} verwijderen?`)) return;
+      try {
+        const r = await api(`/api/admin/services/${s.id}`, { method: 'DELETE' });
+        toast(r.deactivated ? `${s.name} staat al in afspraken of op bonnen: hij staat nu uit (niet meer te kiezen), zodat de geschiedenis klopt` : `${s.name} verwijderd`);
+        await loadBoot();
+        closeModal();
+        renderServices();
       } catch (err) { $('#svc-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
     };
   }

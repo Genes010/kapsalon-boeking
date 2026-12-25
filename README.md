@@ -416,6 +416,14 @@ Het domein (bv. `kapperagenda.nl`) kan bij elke domeinprovider staan, ook bij ee
 
 De server zelf moet Node.js draaien en blijvend opslag hebben voor de databases (bv. Railway met een volume, of een VPS). Gewone webhosting (PHP, alleen bestanden) is daarvoor níet geschikt. De host moet ook https-certificaten voor de subdomeinen regelen (een wildcard-certificaat of per subdomein automatisch).
 
+### Nieuwe salon begint leeg
+
+Een salon die je in `/platform/` aanmaakt (of die zich zelf aanmeldt) begint helemaal leeg: geen voorbeeldbehandelingen, -producten of -medewerkers. Alleen de eigenaar staat er als medewerker in, met een rooster volgens de openingstijden. Heeft een bestaande salon nog voorbeeldgegevens, dan staat bij de salon in `/platform/` de knop **Leegmaken**; die werkt alleen zolang er nog geen klanten, afspraken of bonnen zijn, en maakt daarna een back-up.
+
+Behandelingen en producten hebben een knop **Verwijderen** in het bewerkvenster. Is een behandeling al eens geboekt of afgerekend, of een product al verkocht, dan gaat hij niet weg maar uit (niet meer te kiezen of in de kassa), zodat de geschiedenis en de omzet blijven kloppen.
+
+Bij Producten staat een zoekbalk: zoek op naam, artikelnummer, barcode, merk/lijn, inhoud, verfcode of prijs. Meerdere woorden mogen (bv. `shampoo 250`), hoofdletters en accenten maken niet uit. Met `/` spring je naar de zoekbalk, met Esc maak je hem leeg.
+
 ## Nog niet gebouwd
 
 - Sms (berichten gaan via e-mail of WhatsApp)
