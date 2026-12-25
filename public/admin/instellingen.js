@@ -10,13 +10,14 @@ function showSettingsTab(tab = SET.tab) {
   $$('#set-tabs [data-set]').forEach((b) => b.classList.toggle('on', b.dataset.set === tab));
   $$('#settings-form .set-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
   // Categorieën en export hebben eigen knoppen; daar is Opslaan niet nodig
-  $('#settings-form .set-save').classList.toggle('hidden', ['prijzen', 'export', 'accounts', 'beheer'].includes(tab));
+  $('#settings-form .set-save').classList.toggle('hidden', ['prijzen', 'import', 'export', 'accounts', 'beheer'].includes(tab));
   if (tab === 'accounts') renderAccounts();
   if (tab === 'privacy') renderPrivacy();
   if (tab === 'agenda') renderEmbedCodes();
   if (tab === 'klantenstop') renderIntakeStop();
   if (tab === 'berichten') { renderOwnMail(); renderMsgTabs(); }
-  if (tab === 'beheer') { renderBackups(); renderAboInfo(); bindClear(); }
+  if (tab === 'beheer') { renderBackups(); renderAboInfo(); }
+  if (tab === 'import') renderImportTab();
   if (tab === 'betalen') renderMollieKey();
   if (tab === 'export') initExport();
   if (tab === 'prijzen') { $('#set-prices').onclick = openPriceChange; renderPricesCard(); }

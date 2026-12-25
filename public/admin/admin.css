@@ -1166,3 +1166,15 @@ label.radio.ms-opt input { flex: none; margin: .2rem 0 0; width: auto; }
 #prod-count { white-space: nowrap; }
 .btn.ghost.danger-btn { color: var(--err); border-color: var(--err); }
 .btn.danger-btn:not(.ghost) { background: var(--err); border-color: var(--err); color: #fff; }
+
+/* Instellingen → Import */
+.imp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .9rem; margin-top: .6rem; }
+.imp-card { border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1rem; display: flex; flex-direction: column; }
+.imp-card h3 { margin: 0 0 .3rem; }
+.imp-card .set-actions { margin-top: auto; padding-top: .4rem; }
+.si-opts { display: flex; flex-direction: column; gap: .35rem; margin: .7rem 0; }
+.si-check { display: flex !important; gap: .5rem; align-items: baseline; margin: 0; padding: 0; border: 0; background: none; font-size: .95rem; }
+.si-check input { width: auto !important; flex: none; }
+.si-opts label.inline select { width: auto; }
+details.si-cols { margin: .4rem 0; } details.si-cols summary { cursor: pointer; }
+details.si-cols .map-grid { margin-top: .6rem; }

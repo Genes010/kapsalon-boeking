@@ -31,18 +31,6 @@ export function salonRoutes(app, { sessionUser, platform, backups }) {
   };
   const salonName = (req) => getSettings(req.salon.db).salon_name;
 
-  // Eigenaar maakt de salon leeg (voorbeeldgegevens, of met all ook klanten/afspraken/bonnen). Eerst een back-up.
-  app.post('/api/admin/clear', owner, async (req, res) => {
-    const all = req.body?.all === true;
-    if (all && String(req.body?.confirm || '').trim().toUpperCase() !== 'WISSEN') return res.status(400).json({ error: 'Typ WISSEN om te bevestigen' });
-    try { await backups.run(req.salon.slug); } catch (e) { return res.status(500).json({ error: `Eerst een back-up maken lukte niet: ${e.message}. Er is niets gewist.` }); }
-    try {
-      const r = platform.clearSample(req.salon.slug, { all });
-      req.salon.api.audit({ actor: req.user.name || req.user.email, action: all ? 'Salon helemaal leeggemaakt' : 'Voorbeeldgegevens gewist', detail: JSON.stringify(r) });
-      res.json(r);
-    } catch (e) { res.status(400).json({ error: e.message, code: e.code, data: e.data }); }
-  });
-
   app.get('/api/admin/backups', owner, wrap(async (req, res) => {
     res.json({ status: backups.status(req.salon.slug), ...(await backups.list(req.salon.slug)) });
   }));
@@ -212,10 +200,15 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
   // Voorbeeldgegevens wissen (alleen bij een salon zonder klanten, afspraken of bonnen); eerst een back-up
   app.post('/api/platform/salons/:slug/clear', need, wrap(async (req, res) => {
     if (!platform.row(req.params.slug)) return res.status(404).json({ error: 'Salon niet gevonden' });
-    let r;
-    try { r = platform.clearSample(req.params.slug); } catch (e) { return res.status(400).json({ error: e.message }); }
-    try { await backups.run(req.params.slug); } catch { /* back-up mislukt: leegmaken is al gelukt */ }
-    res.json(r);
+    // Alleen platformbeheer mag leegmaken. Eerst een back-up; met all ook klanten, afspraken en bonnen (typ WISSEN)
+    const all = req.body?.all === true;
+    if (all && String(req.body?.confirm || '').trim().toUpperCase() !== 'WISSEN') return res.status(400).json({ error: 'Typ WISSEN om te bevestigen' });
+    try { await backups.run(req.params.slug); } catch (e) { return res.status(500).json({ error: `Eerst een back-up maken lukte niet: ${e.message}. Er is niets gewist.` }); }
+    try {
+      const r = platform.clearSample(req.params.slug, { all });
+      platform.get(req.params.slug)?.api.audit({ actor: 'Platformbeheer', action: all ? 'Salon helemaal leeggemaakt' : 'Voorbeeldgegevens gewist', detail: JSON.stringify(r) });
+      res.json(r);
+    } catch (e) { res.status(400).json({ error: e.message, code: e.code, data: e.data }); }
   }));
   app.post('/api/platform/backups', need, wrap(async (_req, res) => {
     const out = [];

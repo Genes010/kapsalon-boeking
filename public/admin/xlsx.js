@@ -534,3 +534,179 @@ export function rowsToCustomers(rows, map, firstRow = 2) {
   });
   return out;
 }
+
+// ---------- Behandelingen ----------
+// Volgorde telt: specifieke kolommen eerst ('inwerktijd' vóór 'tijd', 'variatie' vóór 'naam')
+export const SERVICE_FIELDS = [
+  { key: 'process', label: 'Inwerktijd (min)', words: ['inwerktijd', 'inwerk', 'wachttijd', 'processingtime', 'processing'] },
+  { key: 'variant', label: 'Variatie (bv. haarlengte)', words: ['variatie', 'variant', 'haarlengte', 'lengte', 'optie', 'uitvoering', 'option', 'size'] },
+  { key: 'duration', label: 'Duur', words: ['duur', 'tijdsduur', 'minuten', 'tijd', 'duration', 'time', 'min', '=mins'] },
+  { key: 'price', label: 'Prijs', words: ['prijs', 'tarief', 'bedrag', 'kosten', 'price', 'verkoopprijs', 'euro', '=eur', '=€'] },
+  { key: 'vat', label: 'Btw', words: ['btw', 'vat', 'tax'] },
+  { key: 'category', label: 'Categorie', words: ['categorie', 'groep', 'rubriek', 'soort', 'afdeling', 'category', 'group', '=type'] },
+  { key: 'description', label: 'Omschrijving', words: ['omschrijving', 'beschrijving', 'toelichting', 'uitleg', 'description', 'info'] },
+  { key: 'online', label: 'Online boekbaar (ja/nee)', words: ['online', 'boekbaar', 'zichtbaar', 'actief', 'active', 'bookable'] },
+  { key: 'name', label: 'Naam behandeling', words: ['behandeling', 'behandelingen', 'dienst', 'naam', 'service', 'treatment', 'artikel', 'product', 'name', '=omschr'] },
+];
+export const SERVICE_TEMPLATE_HEADERS = ['Categorie', 'Behandeling', 'Variatie', 'Duur (min)', 'Prijs', 'Omschrijving'];
+
+/**
+ * Duur in minuten uit allerlei schrijfwijzen: 45, '45 min', '1:30', '1u30', '1,5 uur', '1 uur 15', '90m', '01:30:00',
+ * en Excel-tijden (0,0625 = 1:30). Leeg → null; onleesbaar → NaN.
+ */
+export function parseDuration(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') {
+    if (v > 0 && v < 1) return Math.round(v * 24 * 60); // Excel-tijd
+    return v > 0 ? Math.round(v) : NaN;
+  }
+  const s = String(v).toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!s || /^[-–—]$/.test(s)) return null;
+  let m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  // '1 uur 15', '1u30', '1h 30m', '2 uur', '1,5 uur'
+  m = s.match(/^(\d+(?:[.,]\d+)?)\s*(?:u|uur|uren|h|hr|hrs|hour|hours)\.?\s*(?:en\s*)?(\d+)?\s*(?:m|min|mins|minuten|minuut)?\.?$/);
+  if (m) return Math.round(Number(m[1].replace(',', '.')) * 60 + (m[2] ? Number(m[2]) : 0));
+  m = s.match(/^(?:ca\.?\s*|±\s*)?(\d+)\s*(?:-\s*\d+\s*)?(?:m|min|mins|minuten|minuut|')?\.?$/);
+  if (m) return Number(m[1]);
+  return NaN;
+}
+
+/** Prijs van een behandeling: ook 'vanaf € 35', '€ 35,-', '35 - 45' (laagste), 'gratis'. → {cents, from} */
+export function parseServicePrice(v) {
+  if (v === null || v === undefined || v === '') return { cents: null, from: false };
+  if (typeof v === 'number') return { cents: Math.round(v * 100), from: false };
+  let s = String(v).toLowerCase().trim();
+  if (/^(gratis|free|inbegrepen|n\.?v\.?t\.?)$/.test(s)) return { cents: 0, from: false };
+  const from = /vanaf|v\.a\.|va\b|from|\+$/.test(s);
+  s = s.replace(/vanaf|v\.a\.|\bva\b|from|ca\.?|p\.p\.?|per persoon/g, '').replace(/,-+|\.-+|,–/g, '').replace(/\+$/, '').trim();
+  const range = s.match(/^(.*?\d)\s*(?:-|–|—|tot|t\/m)\s*(?:€\s*)?\d/);
+  if (range) s = range[1];
+  const cents = parseMoney(s);
+  return { cents, from: from || !!range };
+}
+
+const yesNo = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  const s = String(v).toLowerCase().trim();
+  if (/^(ja|j|yes|y|x|v|✓|✔|1|waar|true|aan|online)$/.test(s)) return true;
+  if (/^(nee|n|no|0|onwaar|false|uit|niet|offline)$/.test(s)) return false;
+  return null;
+};
+
+/**
+ * Tabelrijen → behandelingen. Tussenkopjes (een rij met alleen tekst) worden de categorie van wat eronder staat.
+ * Ontbrekende duur → 30 min met een waarschuwing (geen fout), zodat een eenvoudige prijslijst ook werkt.
+ * @param {{sheetName?:string, defaultDuration?:number}} opts
+ * @returns {{row:number, data:object, errors:string[], warnings:string[]}[]}
+ */
+export function rowsToServices(rows, map, header = [], firstRow = 2, { sheetName = '', defaultDuration = 30, priceExcl = false } = {}) {
+  const cell = (r, k) => (map[k] === undefined || map[k] === null ? null : r[map[k]] ?? null);
+  const txt = (v) => (v === null || v === undefined ? '' : String(v).replace(/\s+/g, ' ').trim());
+  const filled = (c) => c !== null && c !== undefined && String(c).trim() !== '';
+  const out = [];
+  const seen = new Map();
+  let section = '';
+  let lastName = '';
+  rows.forEach((r, i) => {
+    const row = firstRow + i;
+    const cells = (r || []).filter(filled);
+    if (!cells.length) return;
+    const nameCell = txt(cell(r, 'name'));
+    // Tussenkopje: één tekstcel en geen prijs/duur
+    if (cells.length === 1 && typeof cells[0] === 'string' && /\p{L}/u.test(cells[0]) && cells[0].trim().length <= 50
+      && !filled(cell(r, 'price')) && !filled(cell(r, 'duration'))) { section = cells[0].trim().replace(/:$/, ''); return; }
+    const errors = [], warnings = [];
+    let name = nameCell;
+    let variant = txt(cell(r, 'variant'));
+    // Variatieregel zonder naam (naam staat alleen op de eerste regel van de groep)
+    if (!name && variant && lastName) name = lastName;
+    const price = parseServicePrice(cell(r, 'price'));
+    let duration = parseDuration(cell(r, 'duration'));
+    const process = parseDuration(cell(r, 'process'));
+    // Duur in de naam: 'Knippen (30 min)' of 'Knippen - 45 minuten'
+    if (duration === null && name) {
+      const dm = name.match(/^(.*?\S)\s*[([-–]?\s*(\d{1,3})\s*(?:min|minuten|mins|m)\.?\s*\)?$/i);
+      if (dm) { name = dm[1].replace(/[-–(\s]+$/, ''); duration = Number(dm[2]); }
+    }
+    const vat = parseVat(cell(r, 'vat'));
+    const data = {
+      name, variant,
+      category: txt(cell(r, 'category')) || section || sheetName || '',
+      duration_min: duration, price_cents: price.cents, price_from: price.from,
+      vat_rate: vat, description: txt(cell(r, 'description')),
+      process_min: process && Number.isFinite(process) ? process : 0,
+      active: yesNo(cell(r, 'online')),
+    };
+    if (!name) errors.push('naam ontbreekt');
+    if (Number.isNaN(price.cents) || (price.cents !== null && price.cents < 0)) errors.push(`prijs niet te lezen (${txt(cell(r, 'price'))})`);
+    if (Number.isNaN(duration)) errors.push(`duur niet te lezen (${txt(cell(r, 'duration'))})`);
+    if (Number.isNaN(vat)) errors.push('btw moet 0, 9 of 21 zijn');
+    if (!errors.length) {
+      if (data.price_cents === null) { data.price_cents = 0; warnings.push('geen prijs: € 0'); }
+      if (priceExcl) data.price_cents = Math.round(data.price_cents * (1 + (data.vat_rate ?? 9) / 100));
+      if (data.price_from) warnings.push('"vanaf"-prijs: laagste bedrag genomen');
+      if (data.duration_min === null) { data.duration_min = defaultDuration; warnings.push(`geen duur: ${defaultDuration} min`); }
+      data.duration_min = Math.min(600, Math.max(5, Math.round(data.duration_min / 5) * 5));
+      if (data.process_min && data.process_min >= data.duration_min - 10) { data.process_min = 0; warnings.push('inwerktijd past niet in de duur: weggelaten'); }
+      const key = `${name.toLowerCase()}|${variant.toLowerCase()}`;
+      if (seen.has(key)) errors.push(`staat dubbel in het bestand (ook rij ${seen.get(key)})`);
+      else seen.set(key, row);
+    }
+    if (name) lastName = name;
+    out.push({ row, data, errors, warnings, label: variant ? `${name} · ${variant}` : name });
+  });
+  return out;
+}
+
+/**
+ * Behandelingen met een gezamenlijk begin vóór een streepje of haakje ('Knippen dames - kort', 'Knippen dames (lang)')
+ * als variaties zien. Alleen als minstens twee regels hetzelfde begin hebben.
+ * @returns {number} aantal regels dat een variatie werd
+ */
+export function groupVariants(items) {
+  const split = (n) => {
+    let m = n.match(/^(.+?\S)\s+[-–—|/]\s+(.+)$/) || n.match(/^(.+?\S)\s*\(([^)]+)\)$/) || n.match(/^(.+?\S):\s+(.+)$/);
+    return m ? [m[1].trim(), m[2].trim()] : null;
+  };
+  const groups = new Map();
+  for (const it of items) {
+    if (it.errors.length || it.data.variant) continue;
+    const sp = split(it.data.name);
+    if (!sp) continue;
+    const k = `${it.data.category}|${sp[0].toLowerCase()}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push([it, sp]);
+  }
+  let n = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    for (const [it, [base, variant]] of list) { it.data.name = base; it.data.variant = variant; it.label = `${base} · ${variant}`; n++; }
+  }
+  return n;
+}
+
+/**
+ * Geplakte tekst (uit Excel, Word of een website) → rijen. Met tabs: als tabel.
+ * Zonder tabs: elke regel 'naam ... [duur] ... prijs'; een regel zonder prijs is een tussenkopje.
+ * @returns {{rows:any[][], header:string[]}} header is leeg als er een vaste indeling is gebruikt
+ */
+export function parsePastedText(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.replace(/\u00a0/g, ' ')).filter((l) => l.trim());
+  if (lines.filter((l) => l.includes('\t')).length >= Math.max(2, lines.length / 2)) return { rows: lines.map((l) => l.split('\t').map((c) => c.trim() || null)), table: true };
+  const rows = [['Behandeling', 'Duur', 'Prijs']];
+  const priceRe = /(?:vanaf\s*)?(?:€|eur)?\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:,-+|\.-+|,–)?\s*$/i;
+  for (const raw of lines) {
+    let l = raw.trim();
+    const pm = l.match(priceRe);
+    const hasEuro = /€|eur|,-|\d[.,]\d{2}\s*$/i.test(l);
+    if (!pm || (!hasEuro && !/\s\d{1,4}$/.test(l))) { rows.push([l.replace(/[:.]+$/, ''), null, null]); continue; }
+    const price = l.slice(pm.index).trim();
+    l = l.slice(0, pm.index).replace(/[\s.…·_:\-–|]+$/, '');
+    let dur = null;
+    const dm = l.match(/[\s(,|–-]+(\d{1,3}\s*(?:min(?:uten)?|m)\.?|\d+(?:[.,]\d+)?\s*(?:uur|u)(?:\s*\d+\s*(?:min)?)?)\)?$/i);
+    if (dm) { dur = dm[1]; l = l.slice(0, dm.index).replace(/[\s.…·_:\-–|(]+$/, ''); }
+    rows.push([l, dur, price]);
+  }
+  return { rows, table: false };
+}

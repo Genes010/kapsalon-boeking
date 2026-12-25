@@ -92,7 +92,7 @@ const dmy = (t) => (t ? `${t.slice(8, 10)}-${t.slice(5, 7)}-${t.slice(0, 4)} ${t
 async function api(path, opts = {}) {
   const res = await fetch(`/api/platform/${path}`, { method: opts.method || 'GET', headers: { 'Content-Type': 'application/json' }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Fout ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Fout ${res.status}`), { code: data.code, data: data.data });
   return data;
 }
 let ME = {}, SALONS = [];
@@ -221,7 +221,7 @@ function editSalon(s) {
     <div id="bk" class="muted">Laden…</div>
     <div class="actions"><button class="btn small ghost" id="bkn">Nu back-up maken</button><a class="btn small ghost" href="/api/platform/salons/${encodeURIComponent(s.slug)}/backups/download">Huidige gegevens downloaden</a></div>
     <h3>Voorbeeldgegevens</h3>
-    <p class="muted">Haalt de voorbeeldbehandelingen, -producten en -medewerkers weg, zodat de salon leeg begint. Kan alleen zolang de salon nog geen klanten, afspraken of bonnen heeft.</p>
+    <p class="muted">Haalt de behandelingen, producten en voorbeeldmedewerkers weg, zodat de salon leeg begint. Heeft de salon al klanten, afspraken of bonnen, dan kun je daarna kiezen om alles te wissen. Er wordt altijd eerst een back-up gemaakt. Alleen jij kunt dit; de salon zelf niet.</p>
     <div class="actions"><button class="btn small ghost" id="clr" style="color:var(--err);border-color:var(--err)">Leegmaken</button></div>`);
   const f = $('#f');
   $('#x').onclick = close;
@@ -305,12 +305,18 @@ function editSalon(s) {
     } catch (err) { $('#bk').textContent = err.message; }
   };
   $('#clr').onclick = async () => {
-    if (!confirm(`Alle behandelingen, producten en voorbeeldmedewerkers van ${s.name} verwijderen?`)) return;
-    try {
-      const r = await api(`salons/${s.slug}/clear`, { method: 'POST' });
-      $('#m').innerHTML = `<div class="msg ok">Leeggemaakt: ${r.services} behandelingen, ${r.products} producten en ${r.staff} voorbeeldmedewerkers verwijderd.</div>`;
-    } catch (err) { $('#m').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
-    $('#m').scrollIntoView({ block: 'center' });
+    if (!confirm(`Alle behandelingen, producten en voorbeeldmedewerkers van ${s.name} verwijderen? Er wordt eerst een back-up gemaakt.`)) return;
+    const show = (html) => { $('#m').innerHTML = html; $('#m').scrollIntoView({ block: 'center' }); };
+    const done = (r, all) => show(`<div class="msg ok">${all ? 'Helemaal leeggemaakt' : 'Leeggemaakt'}: ${r.services} behandelingen, ${r.products} producten en ${r.staff} voorbeeldmedewerkers${all ? `, ${r.customers ?? 0} klanten, ${r.appointments ?? 0} afspraken en ${r.sales ?? 0} bonnen` : ''} verwijderd. Terugzetten kan via Back-ups.</div>`);
+    try { done(await api(`salons/${s.slug}/clear`, { method: 'POST' }), false); }
+    catch (err) {
+      if (err.code !== 'has_data') return show(`<div class="msg err">${esc(err.message)}</div>`);
+      const d = err.data || {};
+      const word = prompt(`${s.name} heeft al echte gegevens: ${d.customers || 0} klanten, ${d.appointments || 0} afspraken en ${d.sales || 0} bonnen.\n\nWil je ALLES wissen (ook klanten, afspraken en bonnen)? Accounts, instellingen en rooster blijven. Er wordt eerst een back-up gemaakt.\n\nTyp WISSEN om te bevestigen.`);
+      if (!word) return;
+      try { done(await api(`salons/${s.slug}/clear`, { method: 'POST', body: { all: true, confirm: word } }), true); }
+      catch (e2) { show(`<div class="msg err">${esc(e2.message)}</div>`); }
+    }
   };
   $('#bkn').onclick = async (e) => { e.target.disabled = true; try { await api(`salons/${s.slug}/backups`, { method: 'POST' }); } catch (err) { alert(err.message); } e.target.disabled = false; loadBk(); };
   loadBk();

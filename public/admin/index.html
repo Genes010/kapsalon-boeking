@@ -144,10 +144,9 @@
         <div class="toolbar">
           <h2 class="grow">Producten</h2>
           <button class="btn small ghost" id="prod-export" title="Exporteren naar Excel">Exporteren</button>
-          <button class="btn small ghost" id="prod-import" title="Excel (.xlsx of .xls), CSV of pdf">Importeren</button>
+          <button class="btn small ghost" id="prod-import" title="Naar Instellingen → Import">Importeren</button>
           <button class="btn small ghost" id="prod-photo-btn" title="Maak of kies een foto van een pakbon: de aantallen komen bij de voorraad">Foto pakbon</button>
           <input type="file" id="prod-photo" accept="image/*" hidden>
-          <button class="btn small ghost" id="prod-history" title="Eerdere imports bekijken en terugdraaien">Imports</button>
           <button class="btn small" id="add-product">+ Product</button>
           <input type="file" id="prod-file" accept=".xlsx,.xls,.csv,.txt,.pdf,image/*" hidden>
         </div>
@@ -169,9 +168,7 @@
           <div class="toolbar">
             <h2 class="grow">Klanten</h2>
             <input id="cust-q" placeholder="Zoek op naam, e-mail of telefoon" class="search">
-            <button class="btn small ghost" id="cust-import" title="Excel (.xlsx of .xls), CSV of pdf">Importeren</button>
-            <button class="btn small ghost" id="cust-imports" title="Eerdere klantimports bekijken en terugdraaien">Imports</button>
-            <input type="file" id="cust-file" accept=".xlsx,.xls,.csv,.txt,.pdf" hidden>
+            <button class="btn small ghost" id="cust-import" title="Naar Instellingen → Import">Importeren</button>
             <button class="btn small ghost" id="cust-mailing" title="Een e-mail sturen aan een selectie van klanten">✉ Mailing</button>
             <button class="btn small" id="cust-add">+ Klant</button>
           </div>
@@ -196,7 +193,8 @@
           <div class="seg" id="svc-seg"><button data-svcsub="lijst" class="on">Behandelingen</button><button data-svcsub="pauzes">☕ Pauzes</button></div>
         </div>
         <div data-svcpage="lijst">
-          <div class="toolbar" style="padding-left:0"><button class="btn small" id="add-service">+ Behandeling</button><button class="btn small ghost" id="svc-cats">Categorieën aanpassen</button></div>
+          <div class="toolbar" style="padding-left:0"><button class="btn small" id="add-service">+ Behandeling</button><button class="btn small ghost" id="svc-cats">Categorieën aanpassen</button><button class="btn small ghost" id="svc-import" title="Naar Instellingen → Import">Importeren</button></div>
+          <div id="svc-last-import"></div>
           <p class="meta-line" style="margin:-.4rem 0 .8rem">Sleep een behandeling (⋮⋮) naar boven of beneden, of naar een andere categorie. Zo staat hij ook op de boekingspagina.</p>
           <div id="price-plans"></div>
           <div class="card"><table class="tbl" id="svc-table"></table></div>
@@ -261,7 +259,7 @@
     <section data-view="instellingen" class="view hidden">
       <div class="page">
         <div class="set-layout">
-          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="uiterlijk">Uiterlijk</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="klantenstop">Klantenstop</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="export">Export</button><button type="button" data-set="privacy">Privacy</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
+          <nav class="set-tabs" id="set-tabs"><button type="button" data-set="salon">Salon</button><button type="button" data-set="uiterlijk">Uiterlijk</button><button type="button" data-set="agenda">Agenda en online boeken</button><button type="button" data-set="berichten">Berichten</button><button type="button" data-set="wachtlijst">Wachtlijst</button><button type="button" data-set="klantenstop">Klantenstop</button><button type="button" data-set="kassa">Kassa</button><button type="button" data-set="betalen">Online betalen</button><button type="button" data-set="prijzen">Prijswijzigingen</button><button type="button" data-set="import">Import</button><button type="button" data-set="export">Export</button><button type="button" data-set="privacy">Privacy</button><button type="button" data-set="accounts">Accounts</button><button type="button" data-set="beheer">Beheer</button></nav>
           <form class="card" id="settings-form">
             <div class="set-pane" data-pane="salon">
           <h2>Salon</h2>
@@ -496,6 +494,43 @@
           <h3>Eerder doorgevoerd</h3>
           <div id="set-price-hist"></div>
             </div>
+            <div class="set-pane" data-pane="import">
+          <h2>Importeren</h2>
+          <p class="meta-line" style="margin-top:0">Gegevens overzetten uit een ander systeem of een eigen lijst. Je hoeft het bestand niet eerst om te bouwen: kolommen worden zelf herkend, je ziet altijd eerst een voorbeeld en elke import is met één klik terug te draaien.</p>
+          <div id="imp-last"></div>
+          <div class="imp-cards">
+            <div class="imp-card">
+              <h3>✂️ Behandelingen</h3>
+              <p class="meta-line">Een prijslijst uit Excel, CSV of pdf, of een export uit je oude kassa- of boekingssysteem. Tussenkopjes worden categorieën, "Knippen - kort / lang" worden variaties, "1u30" of "90 min" wordt herkend.</p>
+              <div class="set-actions"><button type="button" class="btn" id="imp-svc-file-btn">Bestand kiezen</button> <button type="button" class="btn ghost" id="imp-svc-paste">Tekst plakken</button></div>
+              <p class="meta-line"><button type="button" class="linkish" id="imp-svc-template">voorbeeldbestand</button> · <button type="button" class="linkish" id="imp-svc-history">eerdere imports</button></p>
+              <input type="file" id="imp-svc-file" accept=".xlsx,.xls,.csv,.txt,.pdf" hidden>
+            </div>
+            <div class="imp-card">
+              <h3>👥 Klanten</h3>
+              <p class="meta-line">Klantenbestand uit je oude systeem of een eigen lijst. Bestaande klanten worden herkend aan e-mail of telefoonnummer en bijgewerkt, niet dubbel aangemaakt.</p>
+              <div class="set-actions"><button type="button" class="btn" id="imp-cust-btn">Bestand kiezen</button></div>
+              <p class="meta-line"><button type="button" class="linkish" id="imp-cust-history">eerdere imports</button></p>
+              <input type="file" id="imp-cust-file" accept=".xlsx,.xls,.csv,.txt,.pdf" hidden>
+            </div>
+            <div class="imp-card">
+              <h3>🧴 Producten</h3>
+              <p class="meta-line">Prijslijst of pakbon van de leverancier (Excel, CSV, pdf of foto). Bestaande producten worden herkend aan artikelnummer, barcode of naam.</p>
+              <div class="set-actions"><button type="button" class="btn" id="imp-prod-btn">Bestand kiezen</button></div>
+              <p class="meta-line"><button type="button" class="linkish" id="imp-prod-history">eerdere imports</button></p>
+              <input type="file" id="imp-prod-file" accept=".xlsx,.xls,.csv,.txt,.pdf,image/*" hidden>
+            </div>
+            <div class="imp-card">
+              <h3>💶 Nieuwe prijzen</h3>
+              <p class="meta-line">Een prijslijst met nieuwe prijzen voor behandelingen of producten, ingaand op een datum die je kiest.</p>
+              <div class="set-actions"><button type="button" class="btn ghost" id="imp-prices">Naar Prijswijzigingen</button></div>
+            </div>
+          </div>
+          <div class="msg info" style="margin-top:1rem"><strong>Tips</strong><br>
+            · Komt het bestand uit een ander systeem (Salonized, Treatwell, Planity, een kassa)? Exporteer daar naar Excel of CSV en kies het bestand hier gewoon; omzetten is niet nodig.<br>
+            · Alleen een pdf of een website met je prijzen? Selecteer de tekst, kopieer en kies bij Behandelingen <em>Tekst plakken</em>.<br>
+            · Lukt het niet? Download het voorbeeldbestand, plak je gegevens in de juiste kolommen en probeer opnieuw.</div>
+            </div>
             <div class="set-pane" data-pane="export">
           <h2>Export voor de boekhouder</h2>
           <p class="meta-line" style="margin-top:0">Een Excel-bestand met alle bonnen van een periode: per bon het totaal, de btw per tarief en de betaalwijze, alle bonregels, een overzicht per dag (omzet, btw, pin, contant, cadeaubon) en de dagafsluitingen.</p>
@@ -543,10 +578,6 @@
           <h3>Back-up terugzetten vanaf een bestand</h3>
           <p class="meta-line" style="margin-top:0">Een eerder gedownload bestand (.db) of een back-up van de server (.db.gz of .db.gz.enc). Alles wat er nu in staat, wordt vervangen. De huidige stand wordt eerst zelf nog als back-up bewaard.</p>
           <div class="set-actions"><input type="file" id="bk-file" accept=".db,.gz,.enc,application/octet-stream"> <button type="button" class="btn ghost" id="bk-upload">Terugzetten</button></div>
-          <h2 style="margin-top:2rem">Salon leegmaken</h2>
-          <p class="meta-line" style="margin-top:0">Haalt alle behandelingen, producten en voorbeeldmedewerkers weg, zodat je met een lege salon begint. Accounts, instellingen en het rooster blijven. Er wordt eerst een back-up gemaakt.</p>
-          <div id="clear-msg"></div>
-          <div class="set-actions"><button type="button" class="btn ghost danger-btn" id="clear-run">Leegmaken</button></div>
             </div>
             <div class="set-save"><div id="settings-msg"></div><button class="btn">Opslaan</button></div>
           </form>
@@ -588,6 +619,7 @@
   <script src="gemist.js"></script>
   <script src="afspraakvenster.js"></script>
   <script src="abonnement.js"></script>
+  <script src="import.js"></script>
   <script src="instellingen.js"></script>
   <script src="accounts.js"></script>
   <script type="module">import * as X from './xlsx.js'; window.XLSXLite = X;</script>

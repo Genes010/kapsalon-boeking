@@ -2585,6 +2585,160 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   // Importgeschiedenis en terugdraaien
+  // ---------- Behandelingen importeren ----------
+  const SVC_KEYS = ['name', 'category', 'duration_min', 'price_cents', 'description', 'vat_rate', 'process_min', 'apply_min', 'active', 'variant_name'];
+  const svcUsed = (id) => db.prepare(`SELECT (SELECT COUNT(*) FROM appointments WHERE service_id = ?) + (SELECT COUNT(*) FROM waitlist WHERE service_id = ?)
+    + (SELECT COUNT(*) FROM sale_lines WHERE kind = 'service' AND ref_id = ?) + (SELECT COUNT(*) FROM invoice_lines WHERE kind = 'service' AND ref_id = ?) AS n`).get(id, id, id, id).n;
+  /**
+   * rows: [{row, name, variant, category, duration_min, price_cents, vat_rate, description, process_min, active}]
+   * Bestaande behandelingen worden herkend aan de naam (en variatie); lege velden laten bestaande waarden staan.
+   */
+  admin('POST', 'services/import', ({ b }) => {
+    const rows = Array.isArray(b.rows) ? b.rows : [];
+    if (!rows.length) throw bad('Geen behandelingen om te importeren');
+    if (rows.length > 2000) throw bad('Maximaal 2000 behandelingen per keer');
+    const lc = (x) => String(x || '').trim().toLowerCase();
+    const tops = db.prepare('SELECT * FROM services WHERE parent_id IS NULL AND archived = 0').all();
+    const topBy = new Map(tops.map((t) => [lc(t.name), t]));
+    const norm = rows.map((raw, i) => {
+      const rowNo = Number(raw.row) || i + 1;
+      const fail = (msg) => { throw bad(`Rij ${rowNo}: ${msg}`); };
+      const name = str(raw.name, 160), variant = str(raw.variant, 120);
+      if (!name) fail('naam ontbreekt');
+      const duration = Math.round(Number(raw.duration_min));
+      if (!Number.isInteger(duration) || duration < 5 || duration > 600) fail('duur moet tussen 5 en 600 minuten zijn');
+      const price = Math.round(Number(raw.price_cents));
+      if (!Number.isFinite(price) || price < 0) fail('ongeldige prijs');
+      const process = Number(raw.process_min) || 0;
+      return {
+        row: rowNo, name, variant, category: str(raw.category, 60), duration_min: duration, price_cents: price,
+        vat_rate: raw.vat_rate === null || raw.vat_rate === undefined || raw.vat_rate === '' ? null : vatRate(raw.vat_rate, 9),
+        description: str(raw.description, 500), process_min: process >= 5 && process < duration - 10 ? process : 0,
+        active: raw.active === null || raw.active === undefined ? null : raw.active ? 1 : 0,
+      };
+    });
+    // Groeperen: behandelingen met variaties
+    const groups = new Map();
+    for (const r of norm) {
+      const k = lc(r.name);
+      if (!groups.has(k)) groups.set(k, { name: r.name, rows: [] });
+      groups.get(k).rows.push(r);
+    }
+    const plan = []; // {row, action, label, kind:'top'|'variant', ...}
+    const diff = (ex, v) => SVC_KEYS.filter((k) => v[k] !== undefined && v[k] !== ex[k]);
+    const LABEL = { name: 'naam', category: 'categorie', duration_min: 'duur', price_cents: 'prijs', description: 'omschrijving', vat_rate: 'btw', process_min: 'inwerktijd', active: 'online', apply_min: 'aanbrengtijd' };
+    const merge = (ex, r) => {
+      const v = {};
+      if (r.category) v.category = r.category;
+      v.duration_min = r.duration_min; v.price_cents = r.price_cents;
+      if (r.description) v.description = r.description;
+      if (r.vat_rate !== null) v.vat_rate = r.vat_rate;
+      if (r.active !== null) v.active = r.active;
+      if (r.process_min) { v.process_min = r.process_min; v.apply_min = Math.min(15, Math.max(5, Math.floor((r.duration_min - r.process_min - 5) / 2 / 5) * 5)); }
+      return v;
+    };
+    for (const g of groups.values()) {
+      const ex = topBy.get(lc(g.name));
+      const plain = g.rows.filter((r) => !r.variant), vars = g.rows.filter((r) => r.variant);
+      if (plain.length && vars.length) throw bad(`Rij ${plain[0].row}: "${g.name}" staat er zowel met als zonder variatie in`);
+      if (!vars.length) {
+        const r = plain[0];
+        if (!ex) { plan.push({ row: r.row, action: 'new', label: r.name, kind: 'top', r }); continue; }
+        if (variantsOf(ex.id).length) { plan.push({ row: r.row, action: 'same', label: r.name, changes: [], note: 'heeft variaties: niet aangepast' }); continue; }
+        const v = merge(ex, r);
+        const ch = diff(ex, v);
+        plan.push({ row: r.row, action: ch.length ? 'update' : 'same', label: r.name, kind: 'top', id: ex.id, v, before: ex, changes: ch.map((k) => LABEL[k] || k) });
+        continue;
+      }
+      // Groep met variaties
+      const exVars = ex ? variantsOf(ex.id) : [];
+      const minDur = Math.min(...vars.map((r) => r.duration_min)), minPrice = Math.min(...vars.map((r) => r.price_cents));
+      if (!ex) plan.push({ row: vars[0].row, action: 'new', label: g.name, kind: 'group', r: { ...vars[0], variant: '', duration_min: minDur, price_cents: minPrice }, group: true });
+      for (const r of vars) {
+        const ev = exVars.find((x) => lc(x.variant_name) === lc(r.variant));
+        const label = `${g.name} · ${r.variant}`;
+        if (!ev) { plan.push({ row: r.row, action: 'new', label, kind: 'variant', r, parentName: g.name }); continue; }
+        const v = merge(ev, r); delete v.category;
+        const ch = diff(ev, v);
+        plan.push({ row: r.row, action: ch.length ? 'update' : 'same', label, kind: 'variant', id: ev.id, v, before: ev, changes: ch.map((k) => LABEL[k] || k) });
+      }
+    }
+    const summary = {
+      created: plan.filter((p) => p.action === 'new' && p.kind !== 'group').length,
+      updated: plan.filter((p) => p.action === 'update').length,
+      unchanged: plan.filter((p) => p.action === 'same').length,
+    };
+    const out = plan.filter((p) => p.kind !== 'group').map((p) => ({ row: p.row, action: p.action, name: p.label, changes: p.changes || [], note: p.note || '' }));
+    if (b.dry_run) return { dry_run: true, summary, rows: out };
+    const importId = tx(db, () => {
+      const ts = stamp();
+      const importId = Number(db.prepare("INSERT INTO imports (created_at, kind, source, file_name, stock_mode, created, updated) VALUES (?, 'services', 'excel', ?, '', ?, ?)")
+        .run(ts, str(b.file_name, 200), summary.created, summary.updated).lastInsertRowid);
+      const item = db.prepare('INSERT INTO import_items (import_id, product_id, action, before) VALUES (?, ?, ?, ?)');
+      const parentIds = new Map();
+      const sortIn = (cat) => (db.prepare('SELECT MAX(sort) AS m FROM services WHERE parent_id IS NULL AND category = ?').get(cat).m ?? -1) + 1;
+      const ins = (r, parentId, parent) => {
+        const cat = parent ? parent.category : r.category || 'Overig';
+        const name = parent ? `${parent.name} · ${r.variant}`.slice(0, 200) : r.name;
+        const apply = r.process_min ? Math.min(15, Math.max(5, Math.floor((r.duration_min - r.process_min - 5) / 2 / 5) * 5)) : 0;
+        const sort = parent ? variantsOf(parentId).length : sortIn(cat);
+        return Number(db.prepare(`INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min, parent_id, variant_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(name, cat, r.duration_min, r.price_cents, r.description, r.active === 0 ? 0 : 1, sort, r.vat_rate ?? 9,
+          apply, r.process_min || 0, parentId || null, parent ? r.variant : '').lastInsertRowid);
+      };
+      for (const p of plan) {
+        if (p.action === 'new' && p.kind !== 'variant') {
+          const id = ins(p.r, null, null);
+          if (p.group) parentIds.set(lc(p.r.name), id);
+          item.run(importId, id, 'new', null);
+        } else if (p.action === 'new') {
+          const pid = parentIds.get(lc(p.parentName)) || topBy.get(lc(p.parentName))?.id;
+          const id = ins(p.r, pid, service(pid));
+          item.run(importId, id, 'new', null);
+        } else if (p.action === 'update') {
+          const keys = Object.keys(p.v);
+          db.prepare(`UPDATE services SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => p.v[k]), p.id);
+          if (p.v.category && p.kind === 'top') db.prepare('UPDATE services SET category = ? WHERE parent_id = ?').run(p.v.category, p.id);
+          item.run(importId, p.id, 'update', JSON.stringify(Object.fromEntries(SVC_KEYS.map((k) => [k, p.before[k]]))));
+        }
+      }
+      // Nieuwe categorieën achteraan in de volgorde zetten
+      const cats = getSettings(db).service_categories || [];
+      const add = [...new Set(plan.filter((p) => p.action === 'new' && p.kind !== 'variant').map((p) => p.r.category || 'Overig'))].filter((c) => !cats.includes(c));
+      if (add.length && cats.length) setSettings(db, { service_categories: [...cats, ...add] });
+      return importId;
+    });
+    return { dry_run: false, summary, rows: out, import_id: importId };
+  });
+  function undoServiceImport(imp) {
+    const items = db.prepare('SELECT * FROM import_items WHERE import_id = ? ORDER BY id DESC').all(imp.id);
+    const ts = stamp();
+    const kept = [];
+    let removed = 0, restored = 0;
+    tx(db, () => {
+      for (const it of items) {
+        const s = service(it.product_id);
+        if (!s) continue;
+        if (it.action === 'new') {
+          const kids = variantsOf(s.id);
+          if (!svcUsed(s.id) && !kids.length) {
+            db.prepare('DELETE FROM price_changes WHERE kind = ? AND ref_id = ?').run('service', s.id);
+            db.prepare('DELETE FROM services WHERE id = ?').run(s.id);
+            removed++;
+          } else { db.prepare('UPDATE services SET active = 0, archived = 1 WHERE id = ?').run(s.id); kept.push(s.name); }
+          continue;
+        }
+        const before = JSON.parse(it.before || '{}');
+        const keys = SVC_KEYS.filter((k) => before[k] !== undefined);
+        db.prepare(`UPDATE services SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => before[k]), s.id);
+        if (!s.parent_id && before.category) db.prepare('UPDATE services SET category = ? WHERE parent_id = ?').run(before.category, s.id);
+        restored++;
+      }
+      db.prepare('UPDATE imports SET undone_at = ? WHERE id = ?').run(ts, imp.id);
+    });
+    return { removed, restored, kept };
+  }
+
   function undoCustomerImport(imp) {
     const items = db.prepare('SELECT * FROM import_items WHERE import_id = ?').all(imp.id);
     const later = db.prepare(`SELECT i.created_at, i.file_name FROM imports i JOIN import_items it ON it.import_id = i.id
@@ -2617,7 +2771,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     return { removed, restored, kept };
   }
   const presentImport = (r) => ({ ...r, undone: !!r.undone_at });
-  admin('GET', 'imports', ({ q }) => db.prepare('SELECT * FROM imports WHERE kind = ? ORDER BY id DESC LIMIT 50').all(q.get('kind') === 'customers' ? 'customers' : 'products').map(presentImport));
+  admin('GET', 'imports', ({ q }) => db.prepare('SELECT * FROM imports WHERE kind = ? ORDER BY id DESC LIMIT 50').all(['customers', 'services'].includes(q.get('kind')) ? q.get('kind') : 'products').map(presentImport));
   /**
    * Een import terugdraaien: nieuwe producten weg, bestaande producten terug naar hoe ze waren,
    * voorraad min wat de import erbij deed. Wat sindsdien verkocht of aangepast is, blijft kloppen:
@@ -2628,6 +2782,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!imp) throw notFound('Import');
     if (imp.undone_at) throw bad('Deze import is al teruggedraaid');
     if (imp.kind === 'customers') return undoCustomerImport(imp);
+    if (imp.kind === 'services') return undoServiceImport(imp);
     const items = db.prepare('SELECT * FROM import_items WHERE import_id = ?').all(imp.id);
     // Een latere import die dezelfde producten raakte moet eerst terug, anders klopt het "voor" niet meer
     const later = db.prepare(`SELECT i.id, i.created_at, i.file_name FROM imports i JOIN import_items it ON it.import_id = i.id

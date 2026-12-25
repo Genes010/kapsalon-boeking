@@ -44,31 +44,3 @@ async function renderAboInfo() {
   box.innerHTML = `<div class="card" style="padding:.8rem 1rem;margin-bottom:1rem"><strong>${esc(what)}</strong>${when}${a.plan !== 'free' && a.contact ? `<div class="meta-line">Verlengen of vragen: <a href="mailto:${esc(a.contact)}">${esc(a.contact)}</a></div>` : ''}</div>`;
 }
 
-/** Instellingen → Beheer: salon leegmaken (voorbeeldgegevens, of alles inclusief testklanten en -afspraken) */
-function bindClear() {
-  const btn = $('#clear-run');
-  if (!btn || btn.dataset.bound) return;
-  btn.dataset.bound = '1';
-  const done = async (r) => {
-    $('#clear-msg').innerHTML = `<div class="msg ok">Leeggemaakt: ${r.services} behandelingen, ${r.products} producten${r.staff ? ` en ${r.staff} voorbeeldmedewerkers` : ''}${r.customers !== undefined ? `, ${r.customers} klanten, ${r.appointments} afspraken en ${r.sales} bonnen` : ''} verwijderd.</div>`;
-    await loadBoot();
-    renderServices();
-  };
-  btn.onclick = async () => {
-    if (!confirm('Alle behandelingen, producten en voorbeeldmedewerkers verwijderen? Er wordt eerst een back-up gemaakt.')) return;
-    btn.disabled = true;
-    $('#clear-msg').innerHTML = '';
-    try { await done(await api('/api/admin/clear', { method: 'POST', body: {} })); } catch (err) {
-      if (err.code !== 'has_data') { $('#clear-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
-      // Er staan al klanten/afspraken/bonnen in: alleen na bevestiging met WISSEN ook die weg
-      $('#clear-msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>
-        <p>Typ <strong>WISSEN</strong> om ook alle klanten, afspraken, bonnen en berichten te verwijderen. Dit is bedoeld voor testgegevens; er wordt eerst een back-up gemaakt die je hierboven kunt terugzetten.</p>
-        <div class="set-actions"><input id="clear-confirm" placeholder="WISSEN" style="max-width:10rem" autocomplete="off"> <button type="button" class="btn danger-btn" id="clear-all">Alles wissen</button></div>`;
-      $('#clear-all').onclick = async () => {
-        try { await done(await api('/api/admin/clear', { method: 'POST', body: { all: true, confirm: $('#clear-confirm').value } })); } catch (e2) {
-          $('#clear-msg').insertAdjacentHTML('beforeend', `<div class="msg err">${esc(e2.message)}</div>`);
-        }
-      };
-    } finally { btn.disabled = false; }
-  };
-}

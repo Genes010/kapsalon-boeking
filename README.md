@@ -420,6 +420,15 @@ De server zelf moet Node.js draaien en blijvend opslag hebben voor de databases 
 
 Een salon die je in `/platform/` aanmaakt (of die zich zelf aanmeldt) begint helemaal leeg: geen voorbeeldbehandelingen, -producten of -medewerkers. Alleen de eigenaar staat er als medewerker in, met een rooster volgens de openingstijden. Heeft een bestaande salon nog voorbeeldgegevens, dan maakt de eigenaar hem leeg bij **Instellingen → Beheer → Salon leegmaken** (of jij bij de salon in `/platform/`). Er wordt eerst een back-up gemaakt. Staan er al klanten, afspraken of bonnen in (bijvoorbeeld testgegevens), dan vraagt de salon om **WISSEN** te typen; dan gaan die ook weg. Accounts, instellingen en het rooster blijven. Bij Beheer staat ook welk abonnement de salon heeft (gratis, proefperiode of betaald, met einddatum).
 
+### Importeren (Instellingen → Import)
+
+Alle imports staan op één plek: behandelingen, klanten, producten en nieuwe prijzen. Bedoeld voor bestanden die ergens anders gemaakt zijn, door mensen die er niet technisch mee bezig willen zijn:
+
+- **Behandelingen** uit Excel, CSV, pdf of geplakte tekst (bv. van de oude website). Titelregels en lege rijen worden overgeslagen, de koprij en kolommen worden zelf gevonden (ook zonder kop), tussenkopjes worden categorieën, *Knippen - kort / lang* wordt één behandeling met variaties, duur als `45`, `45 min`, `1u30`, `1,5 uur` of een Excel-tijd, prijzen als `€ 35,-`, `vanaf 55` of `35 - 45`. Meerdere tabbladen kunnen in één keer (tabbladnaam = categorie). Ontbrekende duur of prijs is geen fout maar een waarschuwing. Bestaande behandelingen worden herkend aan de naam en bijgewerkt; je ziet eerst een voorbeeld en kunt elke import terugdraaien.
+- Op de pagina's Klanten, Producten en Behandelingen brengt de knop **Importeren** je naar dit tabblad (Foto pakbon blijft bij Producten).
+
+Leegmaken van een salon kan alleen in `/platform/` (Beheren → Leegmaken; heeft de salon al klanten of afspraken, dan kun je met WISSEN alles wissen). Er wordt altijd eerst een back-up gemaakt.
+
 In `/platform/` staat bij elke salon onder **Back-ups** per back-up: *download*, *wat zit erin?* (aantal accounts, klanten, afspraken, behandelingen, producten en bonnen, om de juiste te kiezen) en *terugzetten*. Voor het terugzetten wordt de huidige stand nog als back-up bewaard (gemarkeerd *vóór terugzetten*), dus terugzetten is altijd terug te draaien.
 
 Voorbeeldgegevens komen alleen in een gloednieuwe database; een salon die leeg is gemaakt, blijft ook na een herstart van de server leeg.

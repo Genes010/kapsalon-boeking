@@ -53,14 +53,8 @@ function bindCustomers() {
   custBound = true;
   $('#cust-q').oninput = debounce(loadCustomers, 200);
   $('#cust-add').onclick = () => openCustomerForm({});
-  $('#cust-import').onclick = () => $('#cust-file').click();
-  $('#cust-imports').onclick = openCustomerImportHistory;
+  $('#cust-import').onclick = goImport;
   $('#cust-mailing').onclick = openMailing;
-  $('#cust-file').onchange = (e) => {
-    const f = e.target.files[0];
-    e.target.value = '';
-    if (f) startCustomerImport(f);
-  };
   $('#cust-back').onclick = () => { CU.id = null; showCustomerList(); loadCustomers(); };
 }
 
@@ -576,8 +570,7 @@ function openCustomerForm() {
 
 // ---------- Klanten importeren ----------
 const CIMP = {};
-async function startCustomerImport(file) {
-  const btn = $('#cust-import');
+async function startCustomerImport(file, btn = $('#imp-cust-btn')) {
   const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = 'Bestand lezen…';
@@ -666,7 +659,7 @@ async function runCustomerImport(ok) {
     const r = await api('/api/admin/customers/import', { method: 'POST', body: { rows: custPayload(ok), file_name: CIMP.file?.name || '' } });
     closeModal();
     loadCustomers();
-    const box = $('#cust-last-import');
+    const box = importBox('#cust-last-import');
     box.innerHTML = `<div class="msg ok last-import"><span>Import klaar: ${esc(importCounts(r.summary))}. Klopt er iets niet?</span>
       <button class="btn small ghost" id="cundo-last">Import terugdraaien</button><button class="iconbtn" id="cundo-hide" title="Sluiten">×</button></div>`;
     $('#cundo-hide').onclick = () => (box.innerHTML = '');

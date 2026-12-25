@@ -12,8 +12,7 @@ function bindProducts() {
     if (e.key === '/' && S.tab === 'producten' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && $('#overlay').classList.contains('hidden')) { e.preventDefault(); $('#prod-q').focus(); }
   });
   $('#prod-export').onclick = exportProducts;
-  $('#prod-history').onclick = openImportHistory;
-  $('#prod-import').onclick = () => $('#prod-file').click();
+  $('#prod-import').onclick = goImport;
   $('#prod-photo-btn').onclick = () => $('#prod-photo').click();
   $('#prod-photo').onchange = (e) => {
     const f = e.target.files[0];
@@ -388,7 +387,7 @@ const importCounts = (i) => [i.created && `${i.created} nieuw`, i.updated && `${
 
 /** Balk boven de producten na een import, met meteen een knop om terug te draaien */
 function showLastImport(r) {
-  const box = $('#prod-last-import');
+  const box = importBox('#prod-last-import');
   box.innerHTML = `<div class="msg ok last-import"><span>Import klaar: ${esc(importCounts(r.summary))}. Klopt er iets niet?</span>
     <button class="btn small ghost" id="undo-last">Import terugdraaien</button><button class="iconbtn" id="undo-hide" title="Sluiten">×</button></div>`;
   $('#undo-hide').onclick = () => (box.innerHTML = '');
