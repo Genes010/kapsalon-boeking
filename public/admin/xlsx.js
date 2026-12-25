@@ -538,7 +538,9 @@ export function rowsToCustomers(rows, map, firstRow = 2) {
 // ---------- Behandelingen ----------
 // Volgorde telt: specifieke kolommen eerst ('inwerktijd' vóór 'tijd', 'variatie' vóór 'naam')
 export const SERVICE_FIELDS = [
-  { key: 'process', label: 'Inwerktijd (min)', words: ['inwerktijd', 'inwerk', 'wachttijd', 'processingtime', 'processing'] },
+  { key: 'process', label: 'Inwerktijd (min)', words: ['inwerktijd', 'inwerk', 'inwerken', 'wachttijd', 'intrektijd', 'processingtime', 'processing'] },
+  { key: 'apply', label: 'Aanbrengtijd (min)', words: ['aanbrengtijd', 'aanbrengen', 'aanbreng', 'applicatie', 'applytime'] },
+  { key: 'finish', label: 'Afrondtijd (min)', words: ['afrondtijd', 'afronden', 'afrond', 'naverzorging', 'finishtime'] },
   { key: 'variant', label: 'Variatie (bv. haarlengte)', words: ['variatie', 'variant', 'haarlengte', 'lengte', 'optie', 'uitvoering', 'option', 'size'] },
   { key: 'duration', label: 'Duur', words: ['duur', 'tijdsduur', 'minuten', 'tijd', 'duration', 'time', 'min', '=mins'] },
   { key: 'price', label: 'Prijs', words: ['prijs', 'tarief', 'bedrag', 'kosten', 'price', 'verkoopprijs', 'euro', '=eur', '=€'] },
@@ -548,7 +550,7 @@ export const SERVICE_FIELDS = [
   { key: 'online', label: 'Online boekbaar (ja/nee)', words: ['online', 'boekbaar', 'zichtbaar', 'actief', 'active', 'bookable'] },
   { key: 'name', label: 'Naam behandeling', words: ['behandeling', 'behandelingen', 'dienst', 'naam', 'service', 'treatment', 'artikel', 'product', 'name', '=omschr'] },
 ];
-export const SERVICE_TEMPLATE_HEADERS = ['Categorie', 'Behandeling', 'Variatie', 'Duur (min)', 'Prijs', 'Omschrijving'];
+export const SERVICE_TEMPLATE_HEADERS = ['Categorie', 'Behandeling', 'Variatie', 'Duur (min)', 'Inwerktijd (min)', 'Prijs', 'Omschrijving'];
 
 /**
  * Duur in minuten uit allerlei schrijfwijzen: 45, '45 min', '1:30', '1u30', '1,5 uur', '1 uur 15', '90m', '01:30:00',
@@ -624,6 +626,9 @@ export function rowsToServices(rows, map, header = [], firstRow = 2, { sheetName
     const price = parseServicePrice(cell(r, 'price'));
     let duration = parseDuration(cell(r, 'duration'));
     const process = parseDuration(cell(r, 'process'));
+    const apply = parseDuration(cell(r, 'apply')), finish = parseDuration(cell(r, 'finish'));
+    // Geen duur, wel aanbreng-, inwerk- en afrondtijd: duur is de som
+    if (duration === null && process > 0 && apply > 0 && finish > 0) duration = apply + process + finish;
     // Duur in de naam: 'Knippen (30 min)' of 'Knippen - 45 minuten'
     if (duration === null && name) {
       const dm = name.match(/^(.*?\S)\s*[([-–]?\s*(\d{1,3})\s*(?:min|minuten|mins|m)\.?\s*\)?$/i);
@@ -636,6 +641,7 @@ export function rowsToServices(rows, map, header = [], firstRow = 2, { sheetName
       duration_min: duration, price_cents: price.cents, price_from: price.from,
       vat_rate: vat, description: txt(cell(r, 'description')),
       process_min: process && Number.isFinite(process) ? process : 0,
+      apply_min: process > 0 && apply > 0 && Number.isFinite(apply) ? apply : null,
       active: yesNo(cell(r, 'online')),
     };
     if (!name) errors.push('naam ontbreekt');
@@ -648,7 +654,10 @@ export function rowsToServices(rows, map, header = [], firstRow = 2, { sheetName
       if (data.price_from) warnings.push('"vanaf"-prijs: laagste bedrag genomen');
       if (data.duration_min === null) { data.duration_min = defaultDuration; warnings.push(`geen duur: ${defaultDuration} min`); }
       data.duration_min = Math.min(600, Math.max(5, Math.round(data.duration_min / 5) * 5));
-      if (data.process_min && data.process_min >= data.duration_min - 10) { data.process_min = 0; warnings.push('inwerktijd past niet in de duur: weggelaten'); }
+      if (data.process_min) data.process_min = Math.max(5, Math.round(data.process_min / 5) * 5);
+      if (data.apply_min) data.apply_min = Math.max(5, Math.round(data.apply_min / 5) * 5);
+      if (data.process_min && data.process_min > data.duration_min - 10) { warnings.push(`inwerktijd (${data.process_min} min) past niet in de duur (${data.duration_min} min): weggelaten`); data.process_min = 0; data.apply_min = null; }
+      if (data.apply_min && data.apply_min + data.process_min > data.duration_min - 5) { warnings.push('aanbrengtijd past niet: zelf ingedeeld'); data.apply_min = null; }
       const key = `${name.toLowerCase()}|${variant.toLowerCase()}`;
       if (seen.has(key)) errors.push(`staat dubbel in het bestand (ook rij ${seen.get(key)})`);
       else seen.set(key, row);

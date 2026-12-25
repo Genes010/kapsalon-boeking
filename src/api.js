@@ -2622,10 +2622,12 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       const price = Math.round(Number(raw.price_cents));
       if (!Number.isFinite(price) || price < 0) fail('ongeldige prijs');
       const process = Number(raw.process_min) || 0;
+      const applyIn = Math.round(Number(raw.apply_min) || 0);
       return {
+        apply_in: applyIn >= 5 && applyIn + process <= duration - 5 ? applyIn : 0,
         row: rowNo, name, variant, category: str(raw.category, 60), duration_min: duration, price_cents: price,
         vat_rate: raw.vat_rate === null || raw.vat_rate === undefined || raw.vat_rate === '' ? null : vatRate(raw.vat_rate, 9),
-        description: str(raw.description, 500), process_min: process >= 5 && process < duration - 10 ? process : 0,
+        description: str(raw.description, 500), process_min: process >= 5 && process <= duration - 10 ? process : 0,
         active: raw.active === null || raw.active === undefined ? null : raw.active ? 1 : 0,
       };
     });
@@ -2636,6 +2638,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (!groups.has(k)) groups.set(k, { name: r.name, rows: [] });
       groups.get(k).rows.push(r);
     }
+    // Aanbrengtijd: uit het bestand, anders zelf indelen (max 15 min, de rest is afronden)
+    const applyFor = (r) => (r.process_min ? r.apply_in || Math.min(15, Math.max(5, Math.floor((r.duration_min - r.process_min - 5) / 2 / 5) * 5)) : 0);
     const plan = []; // {row, action, label, kind:'top'|'variant', ...}
     const diff = (ex, v) => SVC_KEYS.filter((k) => v[k] !== undefined && v[k] !== ex[k]);
     const LABEL = { name: 'naam', category: 'categorie', duration_min: 'duur', price_cents: 'prijs', description: 'omschrijving', vat_rate: 'btw', process_min: 'inwerktijd', active: 'online', apply_min: 'aanbrengtijd' };
@@ -2646,7 +2650,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       if (r.description) v.description = r.description;
       if (r.vat_rate !== null) v.vat_rate = r.vat_rate;
       if (r.active !== null) v.active = r.active;
-      if (r.process_min) { v.process_min = r.process_min; v.apply_min = Math.min(15, Math.max(5, Math.floor((r.duration_min - r.process_min - 5) / 2 / 5) * 5)); }
+      if (r.process_min) { v.process_min = r.process_min; v.apply_min = applyFor(r); }
       return v;
     };
     for (const g of groups.values()) {
@@ -2692,7 +2696,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       const ins = (r, parentId, parent) => {
         const cat = parent ? parent.category : r.category || 'Overig';
         const name = parent ? `${parent.name} · ${r.variant}`.slice(0, 200) : r.name;
-        const apply = r.process_min ? Math.min(15, Math.max(5, Math.floor((r.duration_min - r.process_min - 5) / 2 / 5) * 5)) : 0;
+        const apply = r.process_min ? applyFor(r) : 0;
         const sort = parent ? variantsOf(parentId).length : sortIn(cat);
         return Number(db.prepare(`INSERT INTO services (name, category, duration_min, price_cents, description, active, sort, vat_rate, apply_min, process_min, parent_id, variant_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(name, cat, r.duration_min, r.price_cents, r.description, r.active === 0 ? 0 : 1, sort, r.vat_rate ?? 9,

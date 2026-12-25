@@ -83,7 +83,9 @@ function openInvoiceEditor({ customer = null, lines = [], invoice = null }) {
       <h3>Regels</h3>
       <div id="inv-lines"></div>
       <div class="inv-add">
-        <select id="inv-pick"><option value="">+ Regel toevoegen…</option>
+        <input id="inv-find" type="search" class="inv-find" placeholder="+ Regel toevoegen: typ om te zoeken…" autocomplete="off" aria-label="Regel toevoegen">
+        <div id="inv-drop" class="inv-drop hidden" role="listbox"></div>
+        <select id="inv-pick" data-nosearch hidden><option value="">+ Regel toevoegen…</option>
           <optgroup label="Behandelingen">${svcs.map((s) => `<option value="service:${s.id}">${esc(s.name)} · ${euro(s.price_cents)}</option>`).join('')}</optgroup>
           ${prods.length ? `<optgroup label="Producten">${prods.map((p) => `<option value="product:${p.id}">${esc(p.name)}${p.size ? ` ${esc(p.size)}` : ''} · ${euro(p.price_cents)}</option>`).join('')}</optgroup>` : ''}
           <option value="custom">Vrije regel (eigen omschrijving en prijs)</option>
@@ -165,6 +167,44 @@ function openInvoiceEditor({ customer = null, lines = [], invoice = null }) {
       $('[data-del]', tr).onclick = () => { data.lines.splice(Number(tr.dataset.i), 1); drawLines(); };
     });
   };
+  // Zoekveld als knop: bij klikken alle behandelingen en producten eronder, typen filtert live
+  {
+    const find = $('#inv-find'), drop = $('#inv-drop'), pick = $('#inv-pick');
+    const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    let hits = [], cur = 0;
+    const choose = (v) => { pick.value = v; pick.dispatchEvent(new Event('change')); find.value = ''; drop.classList.add('hidden'); };
+    const draw = () => {
+      const words = norm(find.value).split(/\s+/).filter(Boolean);
+      const html = [];
+      hits = [];
+      for (const node of pick.children) {
+        const opts = node.tagName === 'OPTGROUP' ? [...node.children] : [node];
+        const ok = opts.filter((o) => o.value && (!words.length || words.every((w) => norm(o.textContent).includes(w)) || o.value === 'custom'));
+        if (!ok.length) continue;
+        if (node.tagName === 'OPTGROUP') html.push(`<div class="inv-drop-h">${esc(node.label)}</div>`);
+        for (const o of ok) { html.push(`<div class="inv-drop-i" data-n="${hits.length}">${esc(o.textContent)}</div>`); hits.push(o.value); }
+      }
+      cur = Math.min(cur, Math.max(0, hits.length - 1));
+      drop.innerHTML = html.join('') || '<div class="inv-drop-h">Niets gevonden</div>';
+      $$('.inv-drop-i', drop).forEach((d) => {
+        d.classList.toggle('on', Number(d.dataset.n) === cur);
+        d.onmousedown = (e) => { e.preventDefault(); choose(hits[Number(d.dataset.n)]); };
+      });
+      drop.classList.remove('hidden');
+    };
+    find.onfocus = find.onclick = () => { cur = 0; draw(); };
+    find.oninput = () => { cur = 0; draw(); };
+    find.onblur = () => setTimeout(() => drop.classList.add('hidden'), 120);
+    find.onkeydown = (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        cur = Math.max(0, Math.min(hits.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)));
+        draw();
+        $('.inv-drop-i.on', drop)?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') { e.preventDefault(); if (hits[cur]) choose(hits[cur]); }
+      else if (e.key === 'Escape' && !drop.classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); drop.classList.add('hidden'); }
+    };
+  }
   $('#inv-pick').onchange = (e) => {
     const v = e.target.value;
     e.target.value = '';

@@ -40,16 +40,30 @@ function zsFilter(sel, q) {
 function zsEnhance(sel) {
   if (sel._zsInput || sel.dataset.nosearch !== undefined || sel.multiple || sel.options.length < ZS_MIN) return;
   sel._zsAll = zsSnapshot(sel);
+  // Klein vergrootglas naast de lijst; pas bij klikken verschijnt het zoekveld
+  const wrap = document.createElement('div');
+  wrap.className = 'zs-wrap';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'zs-btn';
+  btn.title = 'Zoeken in deze lijst';
+  btn.setAttribute('aria-label', 'Zoeken in deze lijst');
+  btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
   const inp = document.createElement('input');
   inp.type = 'search';
   inp.className = 'zs-input';
   inp.placeholder = 'Zoeken…';
   inp.autocomplete = 'off';
   sel._zsInput = inp;
-  sel.parentNode.insertBefore(inp, sel);
+  sel.parentNode.insertBefore(wrap, sel);
+  wrap.append(sel, btn);
   const info = document.createElement('div');
   info.className = 'zs-info';
+  wrap.after(inp);
   inp.after(info);
+  inp.hidden = true;
+  btn.onclick = () => { inp.hidden = !inp.hidden; if (!inp.hidden) inp.focus(); else { inp.value = ''; inp.oninput(); } };
+  inp.onblur = () => setTimeout(() => { if (!inp.value && document.activeElement !== btn) inp.hidden = true; }, 150);
   inp.oninput = () => {
     const { hits } = zsFilter(sel, inp.value);
     info.textContent = inp.value.trim() ? (hits ? `${hits} gevonden${hits > 1 ? ' · Enter kiest de eerste' : ' · Enter om te kiezen'}` : 'Niets gevonden') : '';
@@ -63,11 +77,11 @@ function zsEnhance(sel) {
     sel.value = first.value;
     sel.dispatchEvent(new Event('change', { bubbles: true }));
     sel.dispatchEvent(new Event('input', { bubbles: true }));
-    inp.value = ''; info.textContent = '';
+    inp.value = ''; info.textContent = ''; inp.hidden = true;
     zsFilter(sel, '');
   };
   // Na een keuze de lijst weer compleet maken (de gekozen waarde blijft staan)
-  sel.addEventListener('change', () => { if (inp.value) { inp.value = ''; info.textContent = ''; zsFilter(sel, ''); } });
+  sel.addEventListener('change', () => { if (inp.value) { inp.value = ''; info.textContent = ''; inp.hidden = true; zsFilter(sel, ''); } });
   // De app vult de lijst opnieuw: nieuwe stand onthouden
   new MutationObserver(() => { if (!sel._zsBusy && !inp.value) sel._zsAll = zsSnapshot(sel); }).observe(sel, { childList: true, subtree: true });
 }
