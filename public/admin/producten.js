@@ -202,12 +202,6 @@ function exportProducts() {
   download(window.XLSXLite.writeXlsx(rows, XL_OPTS), `producten-${S.boot.today}.xlsx`);
 }
 
-function downloadTemplate() {
-  const rows = [XL_HEADERS,
-    ['VZ-100', 'Shampoo voorbeeld', 'Verzorging', '250 ml', 7.95, 18.95, 21, 12, ''],
-    ['ST-100', 'Wax voorbeeld', 'Styling', '75 ml', 6.9, 16.5, 21, 5, '']];
-  download(window.XLSXLite.writeXlsx(rows, XL_OPTS), 'producten-sjabloon.xlsx');
-}
 
 // ---------- Import ----------
 const IMP = { file: null, sheets: [], sheet: 0, rows: [], header: [], map: {}, items: [], mode: 'set', plan: null, purchaseIncl: false, priceIncl: true, vat: null };
@@ -306,7 +300,7 @@ function renderImport() {
     <div id="imp-preview"><div class="empty">Voorbeeld laden…</div></div>
     <div id="imp-msg"></div>
     <div class="actions"><button class="btn ghost" onclick="closeModal()">Annuleren</button><button class="btn" id="imp-go" disabled>Importeren</button></div>`, { wide: true });
-  $('#imp-template').onclick = downloadTemplate;
+  $('#imp-template').onclick = () => downloadExample('products');
   if ($('#imp-sheet')) $('#imp-sheet').onchange = (e) => selectSheet(Number(e.target.value));
   $$('[data-map]').forEach((sel) => (sel.onchange = () => {
     if (sel.value === '') delete IMP.map[sel.dataset.map];

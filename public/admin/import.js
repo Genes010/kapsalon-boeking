@@ -19,6 +19,9 @@ function renderImportTab() {
   $('#imp-svc-history').onclick = () => openServiceImportHistory();
   $('#imp-cust-btn').onclick = () => openImportChooser('customers');
   $('#imp-cust-history').onclick = openCustomerImportHistory;
+  $('#imp-cust-template').onclick = () => downloadExample('customers');
+  $('#imp-prod-template').onclick = () => downloadExample('products');
+  $('#imp-price-template').onclick = () => downloadPriceList(['service', 'product']);
   $('#imp-prod-btn').onclick = () => openImportChooser('products');
   $('#imp-prod-history').onclick = openImportHistory;
   $('#imp-prices').onclick = () => showSettingsTab('prijzen');
@@ -50,7 +53,9 @@ function openImportChooser(kind) {
     <div class="imp-or"><span>of plak ${k.what}</span></div>
     <textarea id="ic-text" rows="8" placeholder="${esc(k.example)}"></textarea>
     <p class="meta-line">Kopieer een stuk uit Excel, Word, een pdf of je oude website en plak het hierboven.${kind === 'services' ? ' Een regel zonder prijs (bv. <em>Heren</em>) wordt de categorie van wat eronder staat.' : ' Neem de regel met de kolomnamen mee als die er is.'}</p>
+    <p class="meta-line">Geen bestand bij de hand? <button type="button" class="linkish" id="ic-example">Download het voorbeeldbestand</button>, vul het in en kies het hierboven.</p>
     <div class="actions"><button class="btn ghost" onclick="closeModal()">Annuleren</button><button class="btn" id="ic-go" disabled>Verder</button></div>`, { wide: true });
+  $('#ic-example').onclick = () => downloadExample(kind);
   const go = (fn) => { closeModal(); fn(); };
   $('#ic-file').onchange = (e) => { const f = e.target.files[0]; if (f) go(() => k.file(f)); };
   const drop = $('#ic-drop');
@@ -64,15 +69,66 @@ function openImportChooser(kind) {
 /** Waar de "Import klaar … terugdraaien"-balk komt: in het importtabblad of op de pagina zelf */
 const importBox = (own) => $(S.tab === 'instellingen' ? '#imp-last' : own);
 
-function downloadServiceTemplate() {
+/**
+ * Voorbeeldbestanden: een tabblad om in te vullen (met een paar voorbeeldregels) en een tabblad Uitleg per kolom.
+ * Het tabblad Uitleg wordt bij het importeren vanzelf overgeslagen.
+ */
+function downloadExample(kind) {
   const X = window.XLSXLite;
-  download(X.writeXlsx([X.SERVICE_TEMPLATE_HEADERS,
-    ['Dames', 'Knippen', 'Kort haar', 30, 35, 'Wassen, knippen en föhnen'],
-    ['Dames', 'Knippen', 'Lang haar', 45, 42.5, ''],
-    ['Dames', 'Kleuren uitgroei', '', 90, 55, ''],
-    ['Heren', 'Knippen heren', '', 30, 27.5, ''],
-  ], { sheetName: 'Behandelingen', widths: [14, 24, 14, 11, 10, 34], numFmt: [null, null, null, null, '0.00', null] }), 'behandelingen-sjabloon.xlsx');
+  const uitleg = (lines, extra) => ({ name: 'Uitleg', rows: [['Kolom', 'Nodig?', 'Uitleg', 'Voorbeeld'], ...lines, [], ...extra.map((t) => [t])], widths: [24, 10, 70, 24] });
+  const books = {
+    services: () => [{ name: 'Behandelingen', rows: [X.SERVICE_TEMPLATE_HEADERS,
+      ['Dames', 'Knippen', 'Kort haar', 30, 35, 'Wassen, knippen en föhnen'],
+      ['Dames', 'Knippen', 'Lang haar', 45, 42.5, ''],
+      ['Dames', 'Kleuren uitgroei', '', 90, 55, 'Inclusief föhnen'],
+      ['Heren', 'Knippen heren', '', 30, 27.5, ''],
+      ['Kinderen', 'Knippen t/m 12 jaar', '', 20, 17.5, ''],
+    ], widths: [14, 24, 14, 11, 10, 34], numFmt: [null, null, null, null, '0.00', null] },
+    uitleg([
+      ['Categorie', 'nee', 'Groep op de boekingspagina, bv. Dames, Heren, Kleuren. Leeg = Overig.', 'Dames'],
+      ['Behandeling', 'ja', 'Naam zoals de klant hem ziet.', 'Knippen'],
+      ['Variatie', 'nee', 'Alleen als dezelfde behandeling in varianten bestaat (bv. haarlengte). Zet de naam dan op elke regel hetzelfde.', 'Kort haar'],
+      ['Duur (min)', 'aanrader', 'In minuten, of als 1:30 / 1u30 / 1,5 uur. Leeg = 30 minuten (later aan te passen).', '45'],
+      ['Prijs', 'ja', 'Inclusief btw. Ook "€ 35,-" of "vanaf 35" mag.', '35'],
+      ['Omschrijving', 'nee', 'Korte uitleg op de boekingspagina.', 'Wassen, knippen en föhnen'],
+    ], ['Tip: je eigen lijst hoeft niet precies zo te zijn. Andere kolomnamen of een andere volgorde worden ook herkend.',
+      'Een behandeling die al bestaat (zelfde naam), wordt bijgewerkt in plaats van dubbel aangemaakt.'])],
+    customers: () => [{ name: 'Klanten', rows: [X.CUSTOMER_TEMPLATE_HEADERS,
+      ['Eva', 'van Velzen', '06 12345678', 'eva@voorbeeld.nl', 'Schiekade 109 A', '3013 BV', 'Rotterdam', '12-04-1985', 'Gevoelige hoofdhuid'],
+      ['Mark', 'de Jong', '06 87654321', 'mark@voorbeeld.nl', '', '', 'Delft', '', ''],
+    ], widths: [14, 18, 16, 26, 24, 10, 16, 14, 30] },
+    uitleg([
+      ['Voornaam', 'ja', 'Staan voor- en achternaam in één kolom? Noem die kolom dan "Naam"; hij wordt vanzelf gesplitst.', 'Eva'],
+      ['Achternaam', 'nee', 'Inclusief tussenvoegsel, of een aparte kolom "Tussenvoegsel".', 'van Velzen'],
+      ['Mobiel', 'aanrader', 'Mag met of zonder spaties of streepje. Een 0 die Excel weghaalt, komt er vanzelf weer voor.', '06 12345678'],
+      ['E-mail', 'aanrader', 'Nodig voor bevestigingen en herinneringen per mail.', 'eva@voorbeeld.nl'],
+      ['Adres, Postcode, Plaats', 'nee', 'Huisnummer mag ook in een eigen kolom.', 'Schiekade 109 A'],
+      ['Geboortedatum', 'nee', 'Als 12-04-1985, 12/4/85 of 1985-04-12.', '12-04-1985'],
+      ['Notitie', 'nee', 'Komt bij de notities van de klant.', 'Gevoelige hoofdhuid'],
+    ], ['Bestaande klanten worden herkend aan e-mailadres of telefoonnummer en bijgewerkt, niet dubbel aangemaakt.',
+      'Lege cellen laten wat er al staat ongemoeid.'])],
+    products: () => [{ name: 'Producten', rows: [
+      ['Artikelnummer', 'Productnaam', 'Categorie / lijn', 'Inhoud', 'Inkoopprijs (excl. btw)', 'Verkoopprijs (incl. btw)', 'Btw %', 'Voorraad', 'Barcode'],
+      ['VZ-100', 'Repair Shampoo', 'Verzorging', '250 ml', 7.95, 18.95, 21, 12, '8712345678901'],
+      ['VZ-101', 'Repair Conditioner', 'Verzorging', '250 ml', 8.45, 19.95, 21, 8, ''],
+      ['ST-100', 'Matte Wax', 'Styling', '75 ml', 6.9, 16.5, 21, 5, ''],
+    ], widths: [16, 30, 20, 12, 22, 22, 8, 10, 16], numFmt: [null, null, null, null, '0.00', '0.00', '0', '0', null] },
+    uitleg([
+      ['Artikelnummer', 'aanrader', 'Nummer van de leverancier. Hiermee wordt een product bij een volgende import herkend.', 'VZ-100'],
+      ['Productnaam', 'ja', 'De inhoud mag ook achter de naam staan ("Repair Shampoo 250 ml").', 'Repair Shampoo'],
+      ['Categorie / lijn', 'nee', 'Merk of productlijn. Een regel met alleen een naam erop (tussenkopje) werkt ook.', 'Verzorging'],
+      ['Inhoud', 'nee', 'Bv. 250 ml.', '250 ml'],
+      ['Inkoopprijs', 'nee', 'Wat jij betaalt, exclusief btw.', '7,95'],
+      ['Verkoopprijs', 'ja', 'Wat de klant betaalt, inclusief btw.', '18,95'],
+      ['Btw %', 'nee', '21 of 9. Leeg = 21.', '21'],
+      ['Voorraad', 'nee', 'Aantal op voorraad. Bij het importeren kies je of dit de nieuwe voorraad is of erbij komt (levering).', '12'],
+      ['Barcode', 'nee', 'EAN-code, voor de scanner in de kassa.', '8712345678901'],
+    ], ['Een prijslijst of pakbon van de leverancier kun je meestal direct importeren, zonder hem om te bouwen.'])],
+  };
+  const names = { services: 'behandelingen', customers: 'klanten', products: 'producten' };
+  download(X.writeXlsxBook(books[kind]()), `voorbeeld-${names[kind]}.xlsx`);
 }
+const downloadServiceTemplate = () => downloadExample('services');
 
 // ---------- Inlezen ----------
 async function startServiceImport(file, btn = $('#imp-svc-btn')) {
@@ -98,6 +154,8 @@ function servicePasted(text) {
 function prepareServiceSheets() {
   const X = window.XLSXLite;
   SIMP.info = SIMP.sheets.map((sh) => {
+    // Het tabblad Uitleg uit het voorbeeldbestand (of een eigen instructieblad) overslaan
+    if (/^(uitleg|instructie|toelichting|help|lees mij|readme)/i.test(String(sh.name).trim())) return { hi: -1, header: [], map: {}, ok: false };
     const hi = X.findHeaderRow(sh.rows, X.SERVICE_FIELDS);
     const width = Math.max(0, ...sh.rows.map((r) => (r ? r.length : 0)));
     const header = hi < 0 ? [] : Array.from({ length: width }, (_, c) => (sh.rows[hi][c] == null ? '' : String(sh.rows[hi][c]).trim()));

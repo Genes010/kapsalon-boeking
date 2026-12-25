@@ -616,10 +616,7 @@ function renderCustomerImport() {
     <div id="cimp-preview"><div class="empty">Voorbeeld laden…</div></div>
     <div id="cimp-msg"></div>
     <div class="actions"><button class="btn ghost" onclick="closeModal()">Annuleren</button><button class="btn" id="cimp-go" disabled>Importeren</button></div>`, { wide: true });
-  $('#cimp-template').onclick = () => {
-    const blob = X.writeXlsx([X.CUSTOMER_TEMPLATE_HEADERS, ['Eva', 'van Velzen', '06 12345678', 'eva@voorbeeld.nl', 'Schiekade 109 A', '3013 BV', 'Rotterdam', '12-04-1985', 'Gevoelige hoofdhuid']], { sheetName: 'Klanten', widths: [14, 18, 16, 26, 24, 10, 16, 14, 30] });
-    download(blob, 'klanten-sjabloon.xlsx');
-  };
+  $('#cimp-template').onclick = () => downloadExample('customers');
   if ($('#cimp-sheet')) $('#cimp-sheet').onchange = (e) => selectCustomerSheet(Number(e.target.value));
   $$('[data-cmap]').forEach((sel) => (sel.onchange = () => {
     if (sel.value === '') delete CIMP.map[sel.dataset.cmap];
