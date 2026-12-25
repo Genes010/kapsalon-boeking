@@ -1183,3 +1183,8 @@ details.si-cols .map-grid { margin-top: .6rem; }
 .imp-or { display: flex; align-items: center; gap: .6rem; color: var(--muted, #888); font-size: .9rem; margin: 1rem 0 .5rem; }
 .imp-or::before, .imp-or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
 #ic-text { width: 100%; font-family: inherit; }
+
+/* Zoeken in lange keuzelijsten */
+.zs-input { display: block; width: 100%; margin: 0 0 .3rem; padding: .35rem .6rem; font-size: .9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card, #fff); }
+.zs-info { font-size: .78rem; color: var(--muted, #888); margin: -.15rem 0 .3rem; min-height: 0; }
+.zs-info:empty { display: none; }

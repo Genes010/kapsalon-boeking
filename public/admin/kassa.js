@@ -111,8 +111,8 @@ function lineFrom(kind, item, staffId) {
 function parseDiscount(raw, gross) {
   const s = String(raw || '').trim();
   if (!s) return 0;
-  if (s.endsWith('%')) {
-    const pct = Number(s.slice(0, -1).replace(',', '.'));
+  if (s.includes('%')) {
+    const pct = Number(s.replace(/%/g, '').trim().replace(',', '.'));
     return Number.isFinite(pct) ? Math.round((gross * Math.min(100, Math.max(0, pct))) / 100) : NaN;
   }
   return parseEuro(s);
@@ -308,7 +308,9 @@ function renderTicket() {
     if (st) st.onchange = () => { l.staff_id = st.value ? Number(st.value) : null; };
   });
   $('#tk-disc').onchange = (e) => {
-    const raw = e.target.value.trim();
+    let raw = e.target.value.trim();
+    // "40%" getypt terwijl € gekozen is: dan is het een percentage
+    if (raw.includes('%')) { t.discount.type = 'pct'; raw = raw.replace(/%/g, '').trim(); }
     t.discount.value = !raw ? 0 : t.discount.type === 'pct' ? Math.min(100, Math.max(0, Number(raw.replace(',', '.')) || 0)) : Math.max(0, parseEuro(raw) || 0);
     t.payments = [];
     renderTicket();

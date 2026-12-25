@@ -136,7 +136,7 @@ function openInvoiceEditor({ customer = null, lines = [], invoice = null }) {
         <td>${l.kind === 'custom' ? `<input data-k="description" value="${esc(l.description || '')}" placeholder="Omschrijving">` : esc(l.description)}</td>
         <td><input data-k="qty" type="number" min="1" max="999" value="${l.qty}" style="width:64px"></td>
         <td><input data-k="price" inputmode="decimal" value="${euroInput(l.unit_price_cents)}" style="width:90px"></td>
-        <td><input data-k="discount" inputmode="decimal" value="${l.discount_cents ? euroInput(l.discount_cents) : ''}" placeholder="0" style="width:74px"></td>
+        <td><input data-k="discount" value="${l.discount_cents ? euroInput(l.discount_cents) : ''}" placeholder="€ of %" title="Korting: bedrag (5,00) of percentage (10%)" style="width:74px"></td>
         <td>${l.kind === 'custom' ? `<select data-k="vat">${[21, 9, 0].map((r) => `<option ${r === l.vat_rate ? 'selected' : ''}>${r}</option>`).join('')}</select>` : `${l.vat_rate}%`}</td>
         <td class="num">${euro(lineTotal(l))}</td><td><button type="button" class="iconbtn sm" data-del>×</button></td></tr>`).join('')}</table>`
       : '<p class="muted-txt">Nog geen regels.</p>';
@@ -144,12 +144,20 @@ function openInvoiceEditor({ customer = null, lines = [], invoice = null }) {
     $$('#inv-lines [data-i]').forEach((tr) => {
       const l = data.lines[Number(tr.dataset.i)];
       // Bij typen alleen de bedragen bijwerken (niet de tabel opnieuw opbouwen, dan blijft de cursor staan)
-      $$('[data-k]', tr).forEach((inp) => (inp.oninput = inp.onchange = () => {
+      $$('[data-k]', tr).forEach((inp) => (inp.oninput = inp.onchange = (ev) => {
         const k = inp.dataset.k;
         if (k === 'description') l.description = inp.value;
         if (k === 'qty') l.qty = Math.max(1, Math.round(Number(inp.value) || 1));
         if (k === 'price') { const v = parseEuro(inp.value); if (v >= 0) l.unit_price_cents = v; }
-        if (k === 'discount') { const v = inp.value.trim() ? parseEuro(inp.value) : 0; if (v >= 0) l.discount_cents = Math.min(v, l.qty * l.unit_price_cents); }
+        if (k === 'discount') {
+          // Bedrag (5,00) of percentage (10%); een percentage blijft kloppen als aantal of prijs verandert
+          l._pct = inp.value.includes('%') ? inp.value : null;
+          const v = parseDiscount(inp.value, l.qty * l.unit_price_cents);
+          if (v >= 0) l.discount_cents = Math.min(v, l.qty * l.unit_price_cents);
+          else if (ev?.type === 'change') toast('Vul bij korting een bedrag (5,00) of percentage (10%) in');
+        } else if ((k === 'qty' || k === 'price') && l._pct) {
+          l.discount_cents = parseDiscount(l._pct, l.qty * l.unit_price_cents) || 0;
+        }
         if (k === 'vat') l.vat_rate = Number(inp.value);
         $('td.num', tr).textContent = euro(lineTotal(l));
         drawTotal();
