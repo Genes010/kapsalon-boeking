@@ -55,10 +55,54 @@ const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<'
  * E-mail als HTML met het logo van de salon bovenaan (als bijlage met cid, dat tonen ook Gmail en Outlook),
  * links klikbaar, en de gewone tekst ernaast voor mailprogramma's zonder HTML.
  */
+/** Tekst op de knop voor een link, op grond van waar hij naartoe gaat. null: geen knop (bv. afmelden). */
+export function linkLabel(url) {
+  const u = String(url);
+  if (/afmelden\.html/.test(u)) return null;
+  if (/\/admin\/\?invite=/.test(u)) return 'Wachtwoord kiezen';
+  if (/afspraak\.html/.test(u)) return 'Afspraak bekijken of verzetten';
+  if (/betalen\.html|mollie\.com|checkout/.test(u)) return 'Nu betalen';
+  if (/factuur\.html/.test(u)) return 'Factuur bekijken';
+  if (/mijn-afspraken\.html/.test(u)) return 'Mijn afspraken';
+  if (/[?&]wl=/.test(u)) return 'Deze plek boeken';
+  if (/[?&]vip=/.test(u)) return 'Afspraak maken';
+  if (/\/api\/hub\/verify/.test(u)) return 'E-mailadres bevestigen';
+  return 'Openen';
+}
+
+/** Korte weergave van een link midden in een zin: adres zonder de lange code erachter */
+const shortUrl = (u) => { try { const x = new URL(u); return `${x.host}${x.pathname === '/' ? '' : x.pathname}`; } catch { return u; } };
+
+/**
+ * Tekst → HTML. Een link op een eigen regel wordt een knop (met de link klein eronder voor als de knop
+ * niet werkt); een link midden in een zin wordt een korte, klikbare tekst. Afmeldlinks blijven klein.
+ */
+export function bodyHtml(body, color = '#a0624a') {
+  const URL_RE = /(https?:\/\/[^\s<]+)/g;
+  const button = (url) => {
+    const href = escHtml(url), label = linkLabel(url);
+    if (!label) return `<a href="${href}" style="color:#8a7f78;font-size:13px">Afmelden</a>`;
+    return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:14px 0 4px"><tr><td style="border-radius:10px;background:${color}">`
+        + `<a href="${href}" style="display:inline-block;padding:12px 22px;color:#fff;text-decoration:none;font-weight:700;border-radius:10px">${escHtml(label)}</a></td></tr></table>`
+        + `<div style="font-size:12px;color:#8a7f78;margin:0 0 10px">Werkt de knop niet? Kopieer deze link: <a href="${href}" style="color:#8a7f78;word-break:break-all">${href}</a></div>`;
+  };
+  return String(body).split('\n').map((line) => {
+    const only = line.trim().match(/^(https?:\/\/\S+)$/);
+    if (only) return button(only[1]);
+    // 'Boeken kan hier: <link>' aan het eind van een regel: tekst, dan de knop
+    const tail = line.match(/^(.*\S:)\s+(https?:\/\/\S+)$/);
+    if (tail && linkLabel(tail[2])) return `${escHtml(tail[1])}<br>${button(tail[2])}`;
+    return escHtml(line).replace(URL_RE, (u) => {
+      const raw = u.replace(/&amp;/g, '&');
+      return linkLabel(raw) === null
+        ? `<a href="${u}" style="color:#8a7f78">afmelden</a>`
+        : `<a href="${u}" style="color:${color};font-weight:600">${escHtml(shortUrl(raw))}</a>`;
+    }) + '<br>';
+  }).join('').replace(/(<br>)+$/, '');
+}
+
 export function mailParts(body, settings) {
-  const html = escHtml(body)
-    .replace(/(https?:\/\/[^\s<]+)/g, (u) => `<a href="${u}" style="color:#a0624a">${u}</a>`)
-    .replace(/\n/g, '<br>');
+  const html = bodyHtml(body);
   const logo = settings.logo && /^data:image\//.test(settings.logo) ? settings.logo : '';
   const head = logo
     ? `<img src="cid:logo@salon" alt="${escHtml(settings.salon_name)}" style="max-width:240px;max-height:80px;display:block;margin:0 0 20px">`

@@ -270,3 +270,13 @@ test('Mollie-koppeling: juiste aanroep van de API, geen webhook op localhost', a
   await m.create({ amount_cents: 100, description: 'T', redirectUrl: 'https://salon.nl/b', webhookUrl: 'https://salon.nl/api/mollie/webhook', token: 't' });
   assert.equal(JSON.parse(sent[1].opt.body).webhookUrl, 'https://salon.nl/api/mollie/webhook');
 });
+
+test('links in mails worden knoppen; afmelden blijft klein', async () => {
+  const { bodyHtml } = await import('../src/notify.js');
+  const h = bodyHtml('Kies hier je wachtwoord:\nhttps://s.nl/admin/?invite=abc\nBetalen kan hier: https://s.nl/betalen.html?t=1\nAfmelden: https://s.nl/afmelden.html?k=2');
+  assert.match(h, />Wachtwoord kiezen</);
+  assert.match(h, />Nu betalen</);
+  assert.match(h, /Werkt de knop niet\?/);
+  assert.doesNotMatch(h, />Openen</);
+  assert.match(h, />afmelden</);
+});
