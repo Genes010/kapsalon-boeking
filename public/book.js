@@ -66,16 +66,37 @@ function showStop(message) {
 function bindWho() {
   $('#who-new').onclick = () => { state.asked = true; goNew(); };
   $('#stop-back').onclick = () => show(state.stopFrom ?? 0);
-  $('#stop-known').onclick = () => { $('#lookup-msg').innerHTML = ''; show(8); $('#lookup-form').email.focus(); };
-  $('#who-known').onclick = () => {
-    state.asked = true;
-    $('#lookup-msg').innerHTML = '';
-    show(8);
-    $('#lookup-form').email.focus();
-  };
-  $('#lookup-back').onclick = () => show(0);
+  $('#stop-known').onclick = () => openLookup();
+  $('#who-known').onclick = () => { state.asked = true; openLookup(); };
+  $('#lookup-back').onclick = () => (state.codeFor ? lookupStep(false) : show(0));
+  $('#lookup-again').onclick = () => { lookupStep(false); $('#lookup-msg').innerHTML = ''; };
   $('#p1-back').onclick = () => show(0);
   $('#lookup-form').addEventListener('submit', lookup);
+}
+
+function openLookup() {
+  $('#lookup-msg').innerHTML = '';
+  lookupStep(false);
+  show(8);
+  $('#lookup-form').email.focus();
+}
+/** Stap 1: e-mailadres, stap 2: code uit de mail */
+function lookupStep(code) {
+  state.codeFor = code ? $('#lookup-form').email.value.trim() : null;
+  $('#lookup-email-row').classList.toggle('hidden', code);
+  $('#lookup-code-row').classList.toggle('hidden', !code);
+  $('#lookup-code-help').classList.toggle('hidden', !code);
+  $('#lookup-lead').textContent = code
+    ? `Als ${state.codeFor} bij ons bekend is, krijg je binnen een minuut een mail met een code van 6 cijfers. Vul die hieronder in.`
+    : 'Vul het e-mailadres in waarmee je eerder een afspraak hebt gemaakt. We sturen je een code om in te loggen.';
+  $('#lookup-submit').textContent = code ? 'Inloggen' : 'Code sturen';
+  if (code) { $('#lookup-form').code.value = ''; $('#lookup-form').code.focus(); }
+}
+function asNewCustomer(email) {
+  const v = { email };
+  prefill($('#details'), v);
+  prefill($('#wl-form'), v);
+  goNew();
 }
 
 async function lookup(e) {
@@ -85,18 +106,25 @@ async function lookup(e) {
   $('#lookup-msg').innerHTML = '';
   btn.disabled = true;
   try {
-    const r = await api('/api/customers/lookup', { method: 'POST', body: { email: f.email.value.trim() } });
-    if (!r.found) {
-      $('#lookup-msg').innerHTML = `<div class="msg err">We kunnen geen klant vinden met dit e-mailadres. Controleer het nog even, of
-        <button type="button" class="linkish" id="lookup-new">ga verder als nieuwe klant</button>.</div>`;
-      $('#lookup-new').onclick = () => {
-        const v = { email: f.email.value.trim() };
-        prefill($('#details'), v);
-        prefill($('#wl-form'), v);
-        goNew();
-      };
+    if (!state.codeFor) {
+      const s = await api('/api/customers/lookup', { method: 'POST', body: { email: f.email.value.trim() } });
+      if (s.no_email) {
+        // Deze salon verstuurt geen mail: gegevens zelf invullen
+        $('#lookup-msg').innerHTML = `<div class="msg">Vul je gegevens even zelf in. <button type="button" class="linkish" id="lookup-new">Verder</button></div>`;
+        $('#lookup-new').onclick = () => asNewCustomer(f.email.value.trim());
+        return;
+      }
+      lookupStep(true);
+      if (s.demo_code) $('#lookup-msg').innerHTML = `<div class="msg">Demo: er gaat geen mail weg. Je code is <strong>${esc(s.demo_code)}</strong>.</div>`;
       return;
     }
+    let r;
+    try { r = await api('/api/customers/lookup/verify', { method: 'POST', body: { email: state.codeFor, code: f.code.value } }); } catch (err) {
+      $('#lookup-msg').innerHTML = `<div class="msg err">${esc(err.message)} <button type="button" class="linkish" id="lookup-new">Of ga verder als nieuwe klant</button>.</div>`;
+      $('#lookup-new').onclick = () => asNewCustomer(state.codeFor);
+      return;
+    }
+    state.codeFor = null;
     state.isNew = false;
     renderMe(r);
     renderServices();

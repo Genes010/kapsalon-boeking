@@ -1,15 +1,15 @@
-// Bekende klant zoekt zichzelf op bij online boeken (e-mail + telefoon)
+// Bekende klant logt in bij online boeken: e-mailadres, dan een code van 6 cijfers uit de mail
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb, setSettings } from '../src/db.js';
 import { createApp } from '../src/app.js';
 
 const NOW = { date: '2026-12-22', minutes: 14 * 60 };
-let server, base, cookie = '';
+let server, base, cookie = '', db;
 before(async () => {
-  const db = openDb(':memory:');
+  db = openDb(':memory:');
   setSettings(db, { slot_mode: 'uit' }); // oude tests: alle vrije tijden
-  const app = createApp(db, { password: 'geheim', secret: 's', now: () => NOW, stamp: () => '2026-12-22 14:00:00' });
+  const app = createApp(db, { password: 'geheim', secret: 's', channels: { email: true }, now: () => NOW, stamp: () => '2026-12-22 14:00:00' });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
   const res = await fetch(base + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'geheim' }) });
@@ -21,11 +21,19 @@ const post = async (path, body, admin) => {
   return { status: res.status, body: await res.json() };
 };
 
-test('klant vindt zichzelf met alleen het e-mailadres, met vorige behandelingen', async () => {
+const codeFor = (email) => db.prepare("SELECT subject FROM messages WHERE kind = 'login_code' AND to_addr = ? ORDER BY id DESC").get(email)?.subject.match(/(\d{6})$/)[1];
+
+test('klant logt in met e-mailadres en code uit de mail, en ziet dan vorige behandelingen', async () => {
   const cust = { first_name: 'Noor', last_name: 'Vos', email: 'noor@example.nl', phone: '06 1234 5678' };
   await post('admin/appointments', { staff_id: 1, service_id: 1, date: '2026-11-03', start: '10:00', customer: cust }, true);
   await post('admin/appointments', { staff_id: 2, service_id: 5, date: '2026-12-01', start: '11:00', customer: cust }, true);
-  const r = await post('customers/lookup', { email: 'NOOR@example.nl' });
+  const s = await post('customers/lookup', { email: 'NOOR@example.nl' });
+  assert.deepEqual(s.body, { sent: true }); // geen naam of gegevens zonder code
+  const code = codeFor('noor@example.nl');
+  assert.match(code, /^\d{6}$/);
+  const wrong = String((Number(code) + 1) % 1e6).padStart(6, '0');
+  assert.equal((await post('customers/lookup/verify', { email: 'noor@example.nl', code: wrong })).status, 400);
+  const r = await post('customers/lookup/verify', { email: 'noor@example.nl', code });
   assert.equal(r.status, 200);
   assert.equal(r.body.found, true);
   assert.equal(r.body.first_name, 'Noor');
@@ -33,9 +41,28 @@ test('klant vindt zichzelf met alleen het e-mailadres, met vorige behandelingen'
   assert.equal(r.body.recent.length, 2);
   assert.equal(r.body.recent[0].date, '2026-12-01'); // nieuwste eerst
   assert.equal(r.body.last.service_id, 5);
+  // Een code werkt één keer
+  assert.equal((await post('customers/lookup/verify', { email: 'noor@example.nl', code })).status, 400);
 });
 
-test('onbekend e-mailadres: niets gevonden', async () => {
-  assert.deepEqual((await post('customers/lookup', { email: 'niemand@example.nl' })).body, { found: false });
+test('onbekend adres: zelfde antwoord, geen mail, code werkt nooit', async () => {
+  assert.deepEqual((await post('customers/lookup', { email: 'niemand@example.nl' })).body, { sent: true });
+  assert.equal(codeFor('niemand@example.nl'), undefined);
+  assert.equal((await post('customers/lookup/verify', { email: 'niemand@example.nl', code: '123456' })).status, 400);
   assert.equal((await post('customers/lookup', { email: 'geen-mail' })).status, 400);
+});
+
+test('raden gaat niet: na 5 foute codes is de code ongeldig, hooguit 3 codes per uur', async () => {
+  const cust = { first_name: 'Sem', last_name: 'Raad', email: 'sem@example.nl', phone: '06 2222 3333' };
+  await post('admin/appointments', { staff_id: 1, service_id: 1, date: '2026-11-04', start: '10:00', customer: cust }, true);
+  await post('customers/lookup', { email: 'sem@example.nl' });
+  const code = codeFor('sem@example.nl');
+  const wrong = String((Number(code) + 1) % 1e6).padStart(6, '0');
+  for (let i = 0; i < 5; i++) await post('customers/lookup/verify', { email: 'sem@example.nl', code: wrong });
+  const r = await post('customers/lookup/verify', { email: 'sem@example.nl', code });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /verlopen|nieuwe code/);
+  await post('customers/lookup', { email: 'sem@example.nl' });
+  await post('customers/lookup', { email: 'sem@example.nl' });
+  assert.equal((await post('customers/lookup', { email: 'sem@example.nl' })).status, 429);
 });

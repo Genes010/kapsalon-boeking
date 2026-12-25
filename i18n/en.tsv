@@ -2262,3 +2262,17 @@ Je e-mailadres is bevestigd. Log in om verder te gaan.	Your email address is con
 Deze bevestigingslink is verlopen of ongeldig. Log in, dan kun je een nieuwe mail laten sturen.	This confirmation link has expired or is invalid. Log in to have a new email sent.
 Bevestig eerst je e-mailadres met de link in de mail die we je stuurden. Kijk ook bij ongewenste mail.	Please confirm your email address first using the link in the email we sent you. Check your spam folder too.
 Online boeken kan op dit moment niet. Neem contact op met de salon.	Online booking isn't available right now. Please contact the salon.
+Vul het e-mailadres in waarmee je eerder een afspraak hebt gemaakt. We sturen je een code om in te loggen.	Enter the email address you used for an earlier appointment. We'll send you a code to log in.
+Code uit de mail *	Code from the email *
+Geen mail? Kijk ook bij ongewenste mail, of	No email? Check your spam folder, or
+vraag een nieuwe code	request a new code
+Als {0} bij ons bekend is, krijg je binnen een minuut een mail met een code van 6 cijfers. Vul die hieronder in.	If {0} is known to us, you'll get an email with a 6-digit code within a minute. Enter it below.
+Code sturen	Send code
+Vul je gegevens even zelf in.	Please fill in your details yourself.
+Demo: er gaat geen mail weg. Je code is	Demo: no email is sent. Your code is
+Of ga verder als nieuwe klant	Or continue as a new client
+Je hebt al een paar codes gevraagd. Gebruik de laatste code uit je mail, of probeer het over een uur opnieuw.	You've already requested a few codes. Use the latest code from your email, or try again in an hour.
+Er worden nu te veel codes gevraagd. Probeer het later opnieuw.	Too many codes are being requested right now. Please try again later.
+Deze code is verlopen. Vraag een nieuwe code aan.	This code has expired. Please request a new one.
+Te vaak een verkeerde code. Vraag een nieuwe code aan.	Too many wrong codes. Please request a new one.
+Deze code klopt niet. Kijk nog even in je mail.	This code is incorrect. Please check your email again.

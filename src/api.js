@@ -38,6 +38,8 @@ const isCents = (n) => Number.isInteger(n) && Math.abs(n) <= 100_000_00;
  */
 // Wijzigingenteller per salon-database (blijft bij een nieuwe API voor dezelfde database), plus een id per serverstart
 const CHANGES = new WeakMap();
+// Inlogcodes voor bekende klanten op de boekingspagina (per salon, in het geheugen: ze gelden 15 minuten)
+const LOGIN_CODES = new WeakMap();
 const BOOT_ID = Date.now().toString(36);
 
 export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp(), channels = {}, demo = false, passwords = null } = {}) {
@@ -541,15 +543,49 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   });
 
   /**
-   * Bekende klant zoekt zichzelf op bij het boeken, met alleen het e-mailadres.
-   * Het telefoonnummer geven we niet terug: dat vult de klant zelf in.
+   * Bekende klant op de boekingspagina: eerst een code van 6 cijfers per mail, pas daarna tonen we naam en
+   * behandelingen. Het antwoord is hetzelfde of het adres bekend is of niet, zodat niemand kan uitproberen wie
+   * er klant is. Hooguit 3 codes per uur per adres en 30 per uur per salon; 5 pogingen per code; 15 minuten geldig.
    */
+  const codes = () => { let m = LOGIN_CODES.get(db); if (!m) LOGIN_CODES.set(db, (m = { by: new Map(), sends: [] })); return m; };
   on('POST', 'customers/lookup', ({ b }) => {
     const email = str(b.email, 160).toLowerCase();
     if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
-    const c = db.prepare('SELECT id FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
-    if (!c) return { found: false };
-    const { phone, ...h } = customerHistory(c.id);
+    if (!channels.email && !demo) return { no_email: true };
+    const c = db.prepare('SELECT id, first_name, email FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
+    const store = codes();
+    const t = Date.now();
+    store.sends = store.sends.filter((x) => x > t - 3600_000);
+    const prev = store.by.get(email);
+    const recent = (prev?.sent || []).filter((x) => x > t - 3600_000);
+    if (recent.length >= 3) throw new HttpError(429, 'Je hebt al een paar codes gevraagd. Gebruik de laatste code uit je mail, of probeer het over een uur opnieuw.');
+    if (store.sends.length >= 30) throw new HttpError(429, 'Er worden nu te veel codes gevraagd. Probeer het later opnieuw.');
+    const code = String(globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+    recent.push(t);
+    store.by.set(email, { code, customer_id: c?.id || null, expires: t + 15 * 60_000, tries: 0, sent: recent });
+    if (c) {
+      store.sends.push(t);
+      if (!demo) {
+        const salon = getSettings(db).salon_name;
+        queueMessage({ customer_id: c.id, kind: 'login_code', channel: 'email', to: c.email, subject: `Je code voor ${salon}: ${code}`,
+          body: `Hoi ${c.first_name},\n\nJe code om in te loggen bij ${salon} is:\n\n${code}\n\nDe code werkt 15 minuten. Heb je niet geprobeerd in te loggen? Dan kun je deze mail negeren.` });
+      }
+    }
+    // In de demo gaat er geen mail weg: de code staat dan in het antwoord (alleen voor een bekend adres)
+    return demo ? { sent: true, demo_code: c ? code : null } : { sent: true };
+  });
+  on('POST', 'customers/lookup/verify', ({ b }) => {
+    const email = str(b.email, 160).toLowerCase();
+    const code = String(b.code || '').replace(/\D/g, '');
+    const store = codes();
+    const e = store.by.get(email);
+    if (!e || e.expires < Date.now() || e.tries >= 5) throw bad('Deze code is verlopen. Vraag een nieuwe code aan.');
+    if (!e.customer_id || code !== e.code) {
+      e.tries++;
+      throw bad(e.tries >= 5 ? 'Te vaak een verkeerde code. Vraag een nieuwe code aan.' : 'Deze code klopt niet. Kijk nog even in je mail.');
+    }
+    store.by.delete(email);
+    const { phone, ...h } = customerHistory(e.customer_id);
     return { found: true, ...h };
   });
 
