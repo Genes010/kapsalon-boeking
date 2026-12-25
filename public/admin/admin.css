@@ -1188,3 +1188,9 @@ details.si-cols .map-grid { margin-top: .6rem; }
 .zs-input { display: block; width: 100%; margin: 0 0 .3rem; padding: .35rem .6rem; font-size: .9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card, #fff); }
 .zs-info { font-size: .78rem; color: var(--muted, #888); margin: -.15rem 0 .3rem; min-height: 0; }
 .zs-info:empty { display: none; }
+
+/* Kleur per categorie */
+.cat-edit { flex-wrap: wrap; }
+.cat-color { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); background: var(--card, #fff); cursor: pointer; font-size: .75rem; color: var(--muted, #888); padding: 0; flex: none; }
+.cat-color.mixed { background: conic-gradient(#e8a0bf 0 25%, #7fc8e8 0 50%, #f2c14e 0 75%, #4fb3a9 0); color: #fff; text-shadow: 0 0 2px #0008; }
+.cat-sw { flex-basis: 100%; margin: .3rem 0 .2rem 2.2rem; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }

@@ -909,14 +909,28 @@ function bindServiceDrag(t) {
 /** Categorieën toevoegen, hernoemen, verwijderen en de volgorde bepalen */
 function openCategories() {
   const top = S.boot.services.filter((x) => !x.parent_id);
-  let list = (S.boot.categories || []).map((name) => ({ name, from: name, n: top.filter((x) => x.category === name).length }));
+  const catColor = (name) => { const cs = [...new Set(top.filter((x) => x.category === name).map((x) => x.color || ''))]; return cs.length === 1 ? cs[0] : null; };
+  let list = (S.boot.categories || []).map((name) => ({ name, from: name, n: top.filter((x) => x.category === name).length, color: catColor(name), color0: catColor(name) }));
   const removed = [];
+  let openSw = -1;
   const draw = () => {
     $('#cat-list').innerHTML = list.map((c, i) => `<div class="cat-edit" data-i="${i}">
       <span class="cat-arrows"><button type="button" class="iconbtn" data-up="${i}" ${i ? '' : 'disabled'} title="Omhoog">▲</button><button type="button" class="iconbtn" data-down="${i}" ${i < list.length - 1 ? '' : 'disabled'} title="Omlaag">▼</button></span>
       <input data-name="${i}" value="${esc(c.name)}" placeholder="Naam van de categorie">
       <span class="meta-line">${c.n} behandeling${c.n === 1 ? '' : 'en'}</span>
-      <button type="button" class="iconbtn" data-del="${i}" title="Verwijderen">🗑</button></div>`).join('');
+      <button type="button" class="cat-color ${c.color === null ? 'mixed' : ''}" data-catcol="${i}" title="Eén kleur voor alle behandelingen in deze categorie" style="${c.color ? `background:${c.color}` : ''}">${c.color === null ? '?' : c.color ? '' : '∅'}</button>
+      <button type="button" class="iconbtn" data-del="${i}" title="Verwijderen">🗑</button>
+      ${openSw === i ? `<div class="cat-sw swatches">${SVC_COLORS.map((col) => `<button type="button" class="sw ${col === c.color ? 'on' : ''}" data-sw="${col}" style="background:${col}"></button>`).join('')}
+        <label class="sw-custom" title="Eigen kleur"><input type="color" value="${c.color || '#e8a0bf'}"></label>
+        <button type="button" class="sw none ${c.color === '' ? 'on' : ''}" data-sw="" title="Geen eigen kleur">∅</button>
+        <span class="meta-line">geldt voor alle ${c.n} behandeling${c.n === 1 ? '' : 'en'} (ook variaties) na Opslaan</span></div>` : ''}</div>`).join('');
+    $$('#cat-list [data-catcol]').forEach((x) => (x.onclick = () => { const i = Number(x.dataset.catcol); openSw = openSw === i ? -1 : i; draw(); }));
+    if (openSw >= 0) {
+      const row = $(`#cat-list [data-i="${openSw}"]`), c = list[openSw];
+      const set = (col) => { c.color = col; openSw = -1; draw(); };
+      $$('[data-sw]', row).forEach((b) => (b.onclick = () => set(b.dataset.sw)));
+      $('input[type=color]', row).onchange = (e) => set(e.target.value);
+    }
     $$('#cat-list [data-name]').forEach((inp) => (inp.oninput = () => { list[inp.dataset.name].name = inp.value; }));
     $$('#cat-list [data-up]').forEach((x) => (x.onclick = () => { const i = Number(x.dataset.up); [list[i - 1], list[i]] = [list[i], list[i - 1]]; draw(); }));
     $$('#cat-list [data-down]').forEach((x) => (x.onclick = () => { const i = Number(x.dataset.down); [list[i + 1], list[i]] = [list[i], list[i + 1]]; draw(); }));
@@ -939,7 +953,7 @@ function openCategories() {
     }));
   };
   openModal('Categorieën', `
-    <p class="meta-line" style="margin-top:0">In deze volgorde staan de categorieën op de boekingspagina en in de lijsten. Een nieuwe naam geldt meteen voor alle behandelingen in die categorie.</p>
+    <p class="meta-line" style="margin-top:0">In deze volgorde staan de categorieën op de boekingspagina en in de lijsten. Een nieuwe naam geldt meteen voor alle behandelingen in die categorie. Met het rondje geef je een hele categorie in één keer een kleur in de agenda.</p>
     <div id="cat-list"></div>
     <button type="button" class="linkish" id="cat-add">+ Categorie toevoegen</button>
     <div id="cat-msg"></div>
@@ -947,7 +961,7 @@ function openCategories() {
   $('#cat-add').onclick = () => { list.push({ name: '', from: '', n: 0 }); draw(); $$('#cat-list [data-name]').pop().focus(); };
   $('#cat-save').onclick = async () => {
     try {
-      await api('/api/admin/categories', { method: 'PUT', body: { list: list.map(({ name, from }) => ({ name: name.trim(), from })), remove: removed } });
+      await api('/api/admin/categories', { method: 'PUT', body: { list: list.map(({ name, from, color, color0 }) => ({ name: name.trim(), from, ...(color !== null && color !== color0 ? { color } : {}) })), remove: removed } });
       await loadBoot();
       closeModal();
       toast('Categorieën opgeslagen');

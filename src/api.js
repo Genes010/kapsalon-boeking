@@ -1915,7 +1915,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
    * b: { list: [{ name, from }], remove: [{ name, move_to }] }
    */
   admin('PUT', 'categories', ({ b, actor }) => {
-    const list = (Array.isArray(b.list) ? b.list : []).map((c) => ({ name: str(c.name, 60), from: str(c.from, 60) }));
+    const list = (Array.isArray(b.list) ? b.list : []).map((c) => ({ name: str(c.name, 60), from: str(c.from, 60), color: c.color === undefined ? undefined : readColor(c.color) }));
     if (!list.length) throw bad('Houd minstens één categorie over');
     if (list.some((c) => !c.name)) throw bad('Een categorie heeft een naam nodig');
     const names = list.map((c) => c.name.toLowerCase());
@@ -1933,6 +1933,11 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       for (const c of list) if (c.from) db.prepare('UPDATE services SET category = ? WHERE category = ? OR category = ?').run(`\u0001${c.name}`, c.from, `\u0000${c.from}`);
       for (const c of list) db.prepare('UPDATE services SET category = ? WHERE category = ? OR category = ?').run(c.name, `\u0001${c.name}`, `\u0000${c.name}`);
       setSettings(db, { service_categories: list.map((c) => c.name) });
+      // Eén kleur voor de hele categorie (variaties erven de kleur van hun behandeling)
+      for (const c of list) if (c.color !== undefined) {
+        db.prepare('UPDATE services SET color = ? WHERE category = ? AND parent_id IS NULL').run(c.color || '', c.name);
+        db.prepare("UPDATE services SET color = '' WHERE parent_id IN (SELECT id FROM services WHERE category = ?)").run(c.name);
+      }
     });
     return { categories: categoryList() };
   });
