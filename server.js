@@ -7,6 +7,8 @@ import { platformRoutes, salonRoutes } from './src/platform-routes.js';
 import { startBackups } from './src/backup.js';
 import { createHub } from './src/hub.js';
 import { makeSealer, ownMailRoutes } from './src/own-mail.js';
+import { createPlatformMailer } from './src/platform-mail.js';
+import { startTrialMails } from './src/trial.js';
 
 // .env inlezen als die er is (zonder extra pakket)
 if (fs.existsSync('.env')) {
@@ -51,7 +53,15 @@ if (isProd && !process.env.ADMIN_PASSWORD && !process.env.PLATFORM_PASSWORD && !
 }
 const backups = startBackups(platform, { env: process.env });
 
-const hub = createHub({ secret, platform, env: process.env });
+const platformMailer = createPlatformMailer({ env: process.env });
+const hub = createHub({ secret, platform, env: process.env, mailer: platformMailer });
+startTrialMails(platform, platformMailer, {
+  env: process.env,
+  salonUrl: (row) => {
+    const d = String(row.domains || '').split(/[\s,]+/).filter(Boolean)[0];
+    return d ? `https://${d}/` : platform.rootDomain ? `https://${row.slug}.${platform.rootDomain}/` : '';
+  },
+});
 const app = buildApp({
   resolve: (host) => platform.resolve(host),
   secret,

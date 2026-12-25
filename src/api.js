@@ -36,6 +36,10 @@ const isCents = (n) => Number.isInteger(n) && Math.abs(n) <= 100_000_00;
  * @param opts.now  () => {date, minutes}  (voor tests)
  * @param opts.stamp () => 'YYYY-MM-DD HH:MM:SS'
  */
+// Wijzigingenteller per salon-database (blijft bij een nieuwe API voor dezelfde database), plus een id per serverstart
+const CHANGES = new WeakMap();
+const BOOT_ID = Date.now().toString(36);
+
 export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp(), channels = {}, demo = false, passwords = null } = {}) {
   const routes = [];
   let reqBase = ''; // adres van de site (voor links in berichten), per verzoek gezet
@@ -819,6 +823,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     products: db.prepare('SELECT * FROM products ORDER BY sort, id').all(),
   }));
 
+  // Klein en snel: de agenda vraagt dit elke paar seconden en laadt alleen opnieuw als het getal veranderd is
+  admin('GET', 'changes', () => ({ v: `${BOOT_ID}.${CHANGES.get(db) || 0}` }));
+
   admin('GET', 'calendar', ({ q }) => {
     queueReminders();
     const from = q.get('from');
@@ -841,11 +848,12 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         };
       }
     }
+    const changes = `${BOOT_ID}.${CHANGES.get(db) || 0}`;
     const waitlist = {
       waiting: db.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE status = 'waiting' AND date_to >= ?").get(now().date).n,
       manual: db.prepare("SELECT COUNT(*) AS n FROM messages WHERE status IN ('manual', 'failed')").get().n,
     };
-    return { from, to, appointments: rows.map(presentAppt), roster, waitlist, breaks: breaksBetween(from, days) };
+    return { from, to, appointments: rows.map(presentAppt), roster, waitlist, breaks: breaksBetween(from, days), changes };
   });
 
   // ---------- Vrije tijden voor de salon (verplaatsen, eerstvolgende vrije tijd) ----------
@@ -4348,6 +4356,13 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
    * @returns {{status:number, body:any}}
    */
   function handle(method, path, q, body, ctx = {}) {
+    const res = handleRoute(method, path, q, body, ctx);
+    // Iets gewijzigd (ook door een klant via een link): open agenda's halen dat binnen een paar seconden op
+    if (method !== 'GET' && res.status < 400) CHANGES.set(db, (CHANGES.get(db) || 0) + 1);
+    return res;
+  }
+
+  function handleRoute(method, path, q, body, ctx) {
     let matchedPath = false;
     for (const r of routes) {
       const m = path.match(r.re);

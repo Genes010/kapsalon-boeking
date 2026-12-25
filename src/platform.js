@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS salons (
   slug        TEXT PRIMARY KEY,               -- korte naam, ook het subdomein: anouk.jouwplatform.nl
   name        TEXT NOT NULL,
   domains     TEXT NOT NULL DEFAULT '',       -- eigen adressen, gescheiden door komma's (afspraak.salonanouk.nl)
-  status      TEXT NOT NULL DEFAULT 'active', -- active | blocked
+  status      TEXT NOT NULL DEFAULT 'active', -- active | blocked | pending (zelf aangemeld, e-mail nog niet bevestigd)
   db_file     TEXT NOT NULL,
   mollie_key  TEXT NOT NULL DEFAULT '',
   notes       TEXT NOT NULL DEFAULT '',
@@ -20,6 +20,25 @@ CREATE TABLE IF NOT EXISTS salons (
 `;
 
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+// Abonnement per salon. free: geen einddatum (zelf aangemaakt in platformbeheer). trial: proefperiode tot trial_ends.
+// paid: betaald tot paid_until. Na de einddatum is de salon "verlopen": gegevens blijven, de agenda gaat op slot.
+const PLAN_COLUMNS = {
+  plan: "TEXT NOT NULL DEFAULT 'free'", trial_ends: "TEXT NOT NULL DEFAULT ''", paid_until: "TEXT NOT NULL DEFAULT ''",
+  owner_email: "TEXT NOT NULL DEFAULT ''", verified_at: "TEXT NOT NULL DEFAULT ''", reminded: "TEXT NOT NULL DEFAULT ''",
+};
+export const PLANS = ['free', 'trial', 'paid'];
+const isoDay = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+export const addDaysIso = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+/** Abonnement van een salon op een dag: { plan, ends, days_left, expired } */
+export function accessOf(row, today = isoDay()) {
+  const plan = PLANS.includes(row?.plan) ? row.plan : 'free';
+  const ends = plan === 'trial' ? row.trial_ends || '' : plan === 'paid' ? row.paid_until || '' : '';
+  if (!ends) return { plan, ends: '', days_left: null, expired: false };
+  const days = Math.round((Date.parse(`${ends}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000);
+  return { plan, ends, days_left: Math.max(days, 0), expired: days < 0 };
+}
+
 const RESERVED = new Set(['www', 'platform', 'admin', 'api', 'mail', 'beheer', 'app', 'static']);
 const cleanHost = (h) => String(h || '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
 const splitDomains = (s) => String(s || '').split(/[\s,]+/).map(cleanHost).filter(Boolean);
@@ -36,6 +55,8 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
   const pdb = new DatabaseSync(file || path.join(dir, 'platform.db'));
   if (!file || file !== ':memory:') pdb.exec('PRAGMA journal_mode = WAL;');
   pdb.exec(SCHEMA);
+  const have = new Set(pdb.prepare('PRAGMA table_info(salons)').all().map((c) => c.name));
+  for (const [col, def] of Object.entries(PLAN_COLUMNS)) if (!have.has(col)) pdb.exec(`ALTER TABLE salons ADD COLUMN ${col} ${def}`);
   const instances = new Map();
   const rootDomain = cleanHost(domain);
 
@@ -71,8 +92,9 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
     // Eén salon: elk adres hoort bij die salon (zoals vóór meerdere salons)
     if (!r && rows.length === 1) r = rows[0];
     if (!r) return null;
+    if (r.status === 'pending') return { blocked: true, pending: true, name: r.name };
     if (r.status !== 'active') return { blocked: true, name: r.name };
-    return { salon: get(r.slug) };
+    return { salon: get(r.slug), access: accessOf(r) };
   }
 
   function validate({ slug, name, domains }, existing = null) {
@@ -91,7 +113,7 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
     return ds.join(', ');
   }
 
-  function create({ slug, name, domains = '', owner_name = '' }) {
+  function create({ slug, name, domains = '', owner_name = '', status = 'active', plan = 'free', trial_ends = '', owner_email = '' }) {
     slug = String(slug || '').trim().toLowerCase();
     const ds = validate({ slug, name, domains });
     const fileName = path.join(dir, 'salons', `${slug}.db`);
@@ -103,21 +125,35 @@ export function openPlatform({ dir = './data', legacyDb = null, domain = '', mak
     const first = String(owner_name || '').trim().split(/\s+/)[0];
     if (first) db.prepare("INSERT INTO staff (name, color, work_days, sort) VALUES (?, '#c0846b', '2,3,4,5,6', 0)").run(first);
     setSettings(db, { salon_name: String(name).trim(), address: '', phone: '', kvk_number: '', vat_number: '', logo: '' });
-    pdb.prepare('INSERT INTO salons (slug, name, domains, db_file, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(slug, String(name).trim(), ds, fileName, stampNow());
+    pdb.prepare('INSERT INTO salons (slug, name, domains, db_file, created_at, status, plan, trial_ends, owner_email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(slug, String(name).trim(), ds, fileName, stampNow(), status, PLANS.includes(plan) ? plan : 'free', trial_ends, String(owner_email || '').toLowerCase());
     instances.set(slug, makeSalon({ row: row(slug), db }));
     return get(slug);
   }
 
-  function update(slug, { name, domains, status, notes }) {
+  function update(slug, { name, domains, status, notes, plan, trial_ends, paid_until, verified_at, reminded }) {
     const r = row(slug);
     if (!r) throw new Error('Salon niet gevonden');
     const next = { name: name ?? r.name, domains: domains ?? r.domains };
     const ds = validate({ ...next, slug }, r);
     const st = status ?? r.status;
-    if (!['active', 'blocked'].includes(st)) throw new Error('Ongeldige status');
-    pdb.prepare('UPDATE salons SET name = ?, domains = ?, status = ?, notes = ? WHERE slug = ?')
-      .run(String(next.name).trim(), ds, st, notes ?? r.notes, slug);
+    if (!['active', 'blocked', 'pending'].includes(st)) throw new Error('Ongeldige status');
+    const pl = plan ?? r.plan;
+    if (!PLANS.includes(pl)) throw new Error('Ongeldig abonnement');
+    const day = (v, old, label) => {
+      if (v === undefined || v === null) return old;
+      const t = String(v).trim();
+      if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new Error(`${label}: ongeldige datum`);
+      return t;
+    };
+    const te = day(trial_ends, r.trial_ends, 'Proefperiode tot');
+    const pu = day(paid_until, r.paid_until, 'Betaald tot');
+    if (pl === 'trial' && !te && st !== 'pending') throw new Error('Vul in tot wanneer de proefperiode loopt');
+    if (pl === 'paid' && !pu && st !== 'pending') throw new Error('Vul in tot wanneer er betaald is');
+    // Nieuwe einddatum: herinneringen opnieuw sturen
+    const rem = reminded ?? (te !== r.trial_ends || pu !== r.paid_until || pl !== r.plan ? '' : r.reminded);
+    pdb.prepare('UPDATE salons SET name = ?, domains = ?, status = ?, notes = ?, plan = ?, trial_ends = ?, paid_until = ?, verified_at = ?, reminded = ? WHERE slug = ?')
+      .run(String(next.name).trim(), ds, st, notes ?? r.notes, pl, te, pu, verified_at ?? r.verified_at, rem, slug);
     return row(slug);
   }
 

@@ -119,7 +119,7 @@ async function start() {
 
 async function load() {
   SALONS = await api('salons');
-  $('#list').innerHTML = `<table><thead><tr><th>Salon</th><th>Adres</th><th>Klanten</th><th>Komende afspraken</th><th>Accounts</th><th>Laatste back-up</th><th>Status</th><th></th></tr></thead><tbody>${SALONS.map((s) => {
+  $('#list').innerHTML = `<table><thead><tr><th>Salon</th><th>Adres</th><th>Klanten</th><th>Komende afspraken</th><th>Accounts</th><th>Laatste back-up</th><th>Abonnement</th><th>Status</th><th></th></tr></thead><tbody>${SALONS.map((s) => {
     const b = s.backup || {};
     const bk = b.last_ok ? `${dmy(b.last_ok)}${b.remote_ok === false ? ' <span class="pill err">extern mislukt</span>' : ''}` : '<span class="pill warn">nog geen</span>';
     return `<tr>
@@ -127,11 +127,23 @@ async function load() {
       <td>${s.url ? `<a href="${esc(s.url)}" target="_blank">${esc(s.url.replace(/^https?:\/\//, ''))}</a><div class="muted"><a href="${esc(s.url)}admin/" target="_blank">agenda</a></div>` : '<span class="pill warn">nog geen adres</span>'}</td>
       <td>${s.customers ?? '–'}</td><td>${s.upcoming ?? '–'}</td><td>${s.users ?? '–'}</td>
       <td>${bk}${b.last_error ? `<div class="muted" style="color:var(--err)">${esc(b.last_error)}</div>` : ''}</td>
-      <td>${s.status === 'active' ? '<span class="pill ok">actief</span>' : '<span class="pill err">geblokkeerd</span>'}</td>
+      <td>${planCell(s)}</td>
+      <td>${s.status === 'active' ? '<span class="pill ok">actief</span>' : s.status === 'pending' ? `<span class="pill warn">wacht op bevestiging</span><div class="muted">${esc(s.owner_email || '')}</div>` : '<span class="pill err">geblokkeerd</span>'}</td>
       <td><button class="btn small ghost" data-edit="${esc(s.slug)}">Beheren</button></td></tr>`;
   }).join('')}</tbody></table>`;
   document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => editSalon(SALONS.find((s) => s.slug === b.dataset.edit))));
 }
+
+const PLAN_LABEL = { free: 'Gratis / eigen afspraak', trial: 'Proefperiode', paid: 'Betaald' };
+function planCell(s) {
+  const a = s.access || {};
+  if (s.plan === 'free') return '<span class="muted">geen einddatum</span>';
+  if (s.status === 'pending') return `${PLAN_LABEL[s.plan]}<div class="muted">start na bevestiging</div>`;
+  const when = a.ends ? dmy(a.ends) : '';
+  const pill = a.expired ? '<span class="pill err">verlopen</span>' : a.days_left <= 7 ? `<span class="pill warn">nog ${a.days_left} d</span>` : `<span class="pill ok">nog ${a.days_left} d</span>`;
+  return `${PLAN_LABEL[s.plan]} ${pill}<div class="muted">t/m ${when}</div>`;
+}
+const isoPlus = (iso, n) => { const d = new Date(`${iso || new Date().toISOString().slice(0, 10)}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 function linkBox(r, intro) {
   open(`<h2>Uitnodiging</h2><div class="msg ${r.mailed ? 'ok' : ''}">${esc(intro)} ${r.mailed ? 'Er is een e-mail gestuurd met deze link.' : 'Stuur deze link zelf door; hij werkt 7 dagen.'}</div>
@@ -168,7 +180,12 @@ function editSalon(s) {
   open(`<h2>${esc(s.name)}</h2><form id="f">
     <label><span>Naam</span><input name="name" value="${esc(s.name)}" required></label>
     <label><span>Eigen adres(sen), gescheiden door komma's</span><input name="domains" value="${esc(s.domains)}" placeholder="afspraak.salonnaam.nl"></label>
-    <label><span>Status</span><select name="status"><option value="active" ${s.status === 'active' ? 'selected' : ''}>Actief</option><option value="blocked" ${s.status !== 'active' ? 'selected' : ''}>Geblokkeerd (site en agenda niet bereikbaar)</option></select></label>
+    <label><span>Status</span><select name="status"><option value="active" ${s.status === 'active' ? 'selected' : ''}>Actief</option>${s.status === 'pending' ? '<option value="pending" selected>Wacht op bevestiging van het e-mailadres</option>' : ''}<option value="blocked" ${s.status === 'blocked' ? 'selected' : ''}>Geblokkeerd (site en agenda niet bereikbaar)</option></select></label>
+    <div class="row"><label><span>Abonnement</span><select name="plan">${Object.entries(PLAN_LABEL).map(([k, v]) => `<option value="${k}" ${s.plan === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label id="pl-trial"><span>Proefperiode t/m</span><input type="date" name="trial_ends" value="${esc(s.trial_ends || '')}"></label>
+    <label id="pl-paid"><span>Betaald t/m</span><input type="date" name="paid_until" value="${esc(s.paid_until || '')}"></label></div>
+    <div class="actions" id="pl-plus" style="justify-content:flex-start;margin-top:-.4rem"><span class="muted">Verlengen:</span><button type="button" class="btn small ghost" data-plus="14">+14 dagen</button><button type="button" class="btn small ghost" data-plus="30">+1 maand</button><button type="button" class="btn small ghost" data-plus="365">+1 jaar</button></div>
+    <p class="muted" style="margin-top:0">Na de einddatum gaat de agenda van de salon op slot (gegevens downloaden kan nog) en kunnen klanten niet meer online boeken. De eigenaar krijgt 7 dagen en 1 dag van tevoren een mail.</p>
     <label><span>Notities (alleen voor jou)</span><input name="notes" value="${esc(s.notes)}"></label>
     <div id="m"></div>
     <div class="actions"><button class="btn">Opslaan</button><button type="button" class="btn ghost" id="x">Sluiten</button></div></form>
@@ -183,6 +200,22 @@ function editSalon(s) {
     <div class="actions"><button class="btn small ghost" id="bkn">Nu back-up maken</button><a class="btn small ghost" href="/api/platform/salons/${encodeURIComponent(s.slug)}/backups/download">Huidige gegevens downloaden</a></div>`);
   const f = $('#f');
   $('#x').onclick = close;
+  const syncPlan = () => {
+    $('#pl-trial').classList.toggle('hidden', f.plan.value !== 'trial');
+    $('#pl-paid').classList.toggle('hidden', f.plan.value !== 'paid');
+    $('#pl-plus').classList.toggle('hidden', f.plan.value === 'free');
+    // Handmatig activeren of naar proefperiode/betaald: alvast een einddatum voorstellen
+    if (f.plan.value === 'trial' && !f.trial_ends.value) f.trial_ends.value = isoPlus('', 30);
+    if (f.plan.value === 'paid' && !f.paid_until.value) f.paid_until.value = isoPlus('', 30);
+  };
+  f.plan.onchange = syncPlan;
+  f.status.onchange = syncPlan;
+  syncPlan();
+  document.querySelectorAll('[data-plus]').forEach((b) => (b.onclick = () => {
+    const el = f.plan.value === 'paid' ? f.paid_until : f.trial_ends;
+    const today = new Date().toISOString().slice(0, 10);
+    el.value = isoPlus(el.value && el.value > today ? el.value : today, Number(b.dataset.plus));
+  }));
   f.onsubmit = async (e) => {
     e.preventDefault();
     try { await api(`salons/${s.slug}`, { method: 'PUT', body: Object.fromEntries(new FormData(f)) }); close(); load(); }

@@ -233,6 +233,10 @@ Bij *Instellingen → Klantenstop* zet je met één vinkje een stop op nieuwe kl
 - **Alleen voor bepaalde behandelingen**: kies *Alleen de aangevinkte behandelingen*, bv. de grote kleurbehandelingen. Nieuwe klanten zien die dan als *nu niet voor nieuwe klanten*; knippen kunnen ze gewoon boeken.
 - **Uitzondering**: zelf kun je in de agenda altijd een nieuwe klant inboeken. Of maak bij *Persoonlijke link* een link die één keer werkt (standaard 14 dagen geldig) en stuur die via WhatsApp: wie hem opent, kan als nieuwe klant boeken. In de lijst zie je of en door wie hij gebruikt is, en je kunt hem intrekken.
 
+### Agenda ververst vanzelf
+
+Verzet of annuleert een klant een afspraak via de link in de mail, boekt iemand online, of past een collega iets aan op een ander apparaat, dan staat het binnen een paar seconden in de open agenda, zonder verversen. De agenda vraagt daarvoor elke 5 seconden aan de server of er iets veranderd is (een heel klein verzoek) en laadt alleen dan opnieuw. Dat gebeurt alleen als de agenda zichtbaar open staat: niet op een ander tabblad (kassa, klanten), niet als het venster op de achtergrond staat, en niet tijdens het slepen van een afspraak.
+
 ### Open bonnen op alle apparaten
 
 Een bon die nog niet is afgerekend wordt binnen een paar tellen op de server bewaard. Zo zie je hem op elk apparaat van de salon (laptop, telefoon, tablet), ook na verversen:
@@ -385,12 +389,21 @@ Met `PLATFORM_DOMAIN` (bv. `kapperagenda.nl`) is het hoofdadres zelf de **centra
 
 #### Salons melden zich zelf aan
 
-Zet `HUB_SIGNUP=aan`, dan staat op de centrale inlogsite de knop *Nieuw hier? Meld je salon aan* (of ga direct naar `/#aanmelden`). De salon vult in: naam van de salon, webadres (voorgesteld uit de naam, met direct ✓ *Beschikbaar* of de reden waarom niet), eigen naam, e-mailadres en wachtwoord, en vinkt de voorwaarden aan. Daarna is de salon meteen aangemaakt (met de standaardbehandelingen en de eigenaar als medewerker) en gaat de eigenaar ingelogd naar de eigen agenda.
+Zet `HUB_SIGNUP=aan`, dan staat op de centrale inlogsite de knop *Nieuw hier? Meld je salon aan* (of ga direct naar `/#aanmelden`). De salon vult in: naam van de salon, webadres (voorgesteld uit de naam, met direct ✓ *Beschikbaar* of de reden waarom niet), eigen naam, e-mailadres en wachtwoord, en vinkt de voorwaarden aan. De salon wordt aangemaakt (met de standaardbehandelingen en de eigenaar als medewerker), maar staat eerst op *wacht op bevestiging*: de eigenaar krijgt een mail in de HaarHub-huisstijl (met logo) met een knop *E-mailadres bevestigen*. Die link werkt 7 dagen; daarna is de salon actief, start de proefperiode en gaat de eigenaar ingelogd naar de eigen agenda. Wie inlogt zonder te bevestigen, ziet *Check je mail* met een knop om de mail opnieuw te sturen. Zonder mailserver (lokaal testen) wordt de bevestiging overgeslagen en start de proefperiode meteen.
 
 - In `/platform/` staat bij zo'n salon de notitie *Zelf aangemeld op … door …*; je kunt hem daar blokkeren.
 - Rem op misbruik: hoogstens 3 aanmeldingen per uur per internetadres, hoogstens `HUB_SIGNUP_MAX_PER_DAY` (standaard 20) per dag op het hele platform, en een verborgen veld dat alleen robots invullen.
 - `HUB_TERMS_URL` en `HUB_PRIVACY_URL`: links naar je algemene voorwaarden en verwerkersovereenkomst in het vinkje.
-- Het e-mailadres wordt (nog) niet eerst bevestigd met een mail, en er is nog geen proefperiode of abonnementsfacturatie: zie *Nog niet gebouwd*.
+- `HUB_TRIAL_DAYS`: lengte van de proefperiode (standaard 30 dagen). `HUB_CONTACT_EMAIL`: adres waar salons naar kunnen mailen om door te gaan (in de mails, de balk en het slot-scherm, en als antwoordadres).
+
+#### Proefperiode en abonnement
+
+Elke salon heeft in `/platform/` een abonnement: *Gratis / eigen afspraak* (geen einddatum; zo starten salons die je zelf aanmaakt), *Proefperiode* (t/m een datum) of *Betaald* (t/m een datum). Met de knoppen *+14 dagen*, *+1 maand* en *+1 jaar* verleng je; een salon die wacht op bevestiging zet je met status *Actief* zelf aan.
+
+- In de agenda staat tijdens de proefperiode een balk *Proefperiode: nog N dagen (t/m …)*; bij een betaald abonnement alleen de laatste 14 dagen.
+- De eigenaar krijgt 7 dagen en 1 dag voor het einde een mail, en één als het voorbij is (elk uur bekeken, elke mail één keer; verlengen zet ze opnieuw klaar).
+- Na de einddatum gaat de agenda op slot: de eigenaar ziet een scherm met contactgegevens en een knop om alle gegevens te downloaden. Klanten kunnen niet meer online boeken; bestaande afspraken verzetten of annuleren kan nog. Er gaat niets verloren: verlengen zet alles direct weer aan.
+- Automatisch betalen (bijvoorbeeld een Mollie-abonnement) zit er nog niet in: je zet de datum na betaling zelf vooruit.
 
 #### Domein en hosting
 
@@ -406,8 +419,7 @@ De server zelf moet Node.js draaien en blijvend opslag hebben voor de databases 
 ## Nog niet gebouwd
 
 - Sms (berichten gaan via e-mail of WhatsApp)
-- Abonnementen en facturatie aan salons (proefperiode, maandbedrag, automatisch blokkeren bij niet betalen)
-- E-mailadres bevestigen bij zelf aanmelden
+- Automatisch betalen van het abonnement door salons (bv. Mollie-abonnement); de proefperiode, einddatum en het slot zijn er wel
 - Pinautomaat koppelen (nu registreer je alleen dat er gepind is)
 - Rechtstreekse koppeling met een boekhoudpakket (nu via de Excel/CSV-export)
 - Andere betaaldiensten dan Mollie. Een rechtstreekse bankkoppeling (bv. de *Rabo Betaalverzoek API* of *Rabo Smart Pay API*) vraagt een aanmelding en contract bij de bank; tot die tijd gebruik je de *eigen betaallink* uit je bank-app

@@ -89,10 +89,29 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
   // Salon kiezen bij elk verzoek
   app.use((req, res, next) => {
     const r = resolve(req.get('host'));
-    if (r?.salon) { req.salon = r.salon; return next(); }
-    const msg = r?.blocked ? `${r.name} is op dit moment niet bereikbaar.` : 'Op dit adres staat (nog) geen salon.';
+    if (r?.salon) { req.salon = r.salon; req.access = r.access || null; return next(); }
+    const msg = r?.pending ? `${r.name} is nog niet geactiveerd: het e-mailadres van de eigenaar moet nog bevestigd worden.`
+      : r?.blocked ? `${r.name} is op dit moment niet bereikbaar.` : 'Op dit adres staat (nog) geen salon.';
     if (req.path.startsWith('/api/')) return res.status(404).json({ error: msg });
     res.status(404).type('html').send(`<!doctype html><meta charset="utf-8"><title>Niet gevonden</title><body style="font-family:system-ui;padding:3rem;color:#333"><h1>Niet gevonden</h1><p>${msg}</p>`);
+  });
+
+  // Abonnement: proefperiode of betaald tot een datum. Verlopen: agenda op slot (gegevens downloaden kan nog),
+  // geen nieuwe online boekingen; bestaande afspraken verzetten of annuleren kan wel.
+  app.get('/api/admin/access', (req, res) => res.json({
+    ...(req.access || { plan: 'free', ends: '', days_left: null, expired: false }),
+    hub: process.env.HUB_NAME || 'HaarHub', contact: process.env.HUB_CONTACT_EMAIL || '',
+  }));
+  app.use((req, res, next) => {
+    if (!req.access?.expired) return next();
+    const p = req.path;
+    if (p.startsWith('/api/admin/') && !/^\/api\/admin\/(login|logout|me|access|backups)(\/|$)/.test(p)) {
+      return res.status(402).json({ error: 'Je proefperiode of abonnement is afgelopen. Neem contact met ons op om verder te gaan.', code: 'expired' });
+    }
+    if (req.method === 'POST' && /^\/api\/(bookings|waitlist)\/?$/.test(p)) {
+      return res.status(403).json({ error: 'Online boeken kan op dit moment niet. Neem contact op met de salon.' });
+    }
+    next();
   });
 
   // Extra salonroutes (back-ups, Mollie-sleutel), vóór de algemene API

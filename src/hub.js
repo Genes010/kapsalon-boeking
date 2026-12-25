@@ -8,11 +8,11 @@ import express from 'express';
 import path from 'node:path';
 import { createLimiter } from './auth.js';
 import { getSettings } from './db.js';
-import { SLUG_RE } from './platform.js';
+import { SLUG_RE, addDaysIso } from './platform.js';
 
 const TTL_S = 120; // zo lang is een overstapbewijs geldig
 
-export function createHub({ secret, platform, env = {} }) {
+export function createHub({ secret, platform, env = {}, mailer = null }) {
   const key = `${secret}|hub`;
   const sign = (s) => crypto.createHmac('sha256', key).update(s).digest('base64url');
   const used = new Map(); // eenmalig: nonce → verloopt
@@ -21,6 +21,19 @@ export function createHub({ secret, platform, env = {} }) {
   const signupOn = /^(aan|on|1|true|ja)$/i.test(String(env.HUB_SIGNUP || ''));
   const maxPerDay = Number(env.HUB_SIGNUP_MAX_PER_DAY) || 20; // rem op het hele platform
   const root = platform.rootDomain;
+  const trialDays = Math.max(Number(env.HUB_TRIAL_DAYS) || 30, 1);
+  const hubName = env.HUB_NAME || 'HaarHub';
+  const today = () => new Date().toISOString().slice(0, 10);
+  const VERIFY_S = 7 * 86400; // bevestigingslink: 7 dagen geldig
+  const verifyToken = (slug, email) => { const p = `v.${slug}.${Buffer.from(email).toString('base64url')}.${Math.floor(Date.now() / 1000) + VERIFY_S}`; return `${p}.${sign(p)}`; };
+  function readVerify(t) {
+    const parts = String(t || '').split('.');
+    if (parts.length !== 5 || parts[0] !== 'v') return null;
+    const want = sign(parts.slice(0, 4).join('.'));
+    if (parts[4].length !== want.length || !crypto.timingSafeEqual(Buffer.from(parts[4]), Buffer.from(want))) return null;
+    if (Number(parts[3]) <= Date.now() / 1000) return null;
+    return { slug: parts[1], email: Buffer.from(parts[2], 'base64url').toString() };
+  }
 
   /** Hoort dit adres bij de centrale site? (het hoofdadres, www., of lokaal "localhost" bij meerdere salons) */
   function isHubHost(host) {
@@ -66,6 +79,17 @@ export function createHub({ secret, platform, env = {} }) {
       if (u) out.push({ row, salon: s });
     }
     return out;
+  }
+
+  /** Zelf aangemelde salons die nog wachten op bevestiging van dit e-mailadres */
+  const pendingFor = (email) => platform.list().filter((r) => r.status === 'pending' && r.owner_email === email);
+  function sendVerify(row, req) {
+    const link = `${req.protocol}://${req.get('host')}/api/hub/verify?t=${encodeURIComponent(verifyToken(row.slug, row.owner_email))}`;
+    return mailer.send({
+      to: row.owner_email, subject: `Bevestig je e-mailadres voor ${row.name}`,
+      body: `Welkom bij ${hubName}!\n\nJe hebt ${row.name} aangemeld. Bevestig je e-mailadres met de knop hieronder. Daarna start je proefperiode van ${trialDays} dagen en ga je meteen naar je agenda.\n\nDe link werkt 7 dagen. Heb je je niet aangemeld? Dan kun je deze mail negeren.`,
+      button: { label: 'E-mailadres bevestigen', url: link },
+    });
   }
 
   /** Korte naam (subdomein) voorstellen uit de salonnaam */
@@ -133,8 +157,13 @@ export function createHub({ secret, platform, env = {} }) {
       if (problem) return err(problem);
       if (signupsToday() >= maxPerDay) return res.status(429).json({ error: 'Er zijn vandaag al veel salons aangemeld. Probeer het morgen opnieuw of neem contact met ons op.' });
       signupLimiter.fail(k);
+      // Met mail: eerst het e-mailadres bevestigen. Zonder mailserver (lokaal) start de proefperiode meteen.
+      const confirm = !!mailer?.enabled;
       let s;
-      try { s = platform.create({ slug, name, owner_name: owner }); } catch (e) { return err(e.message); }
+      try {
+        s = platform.create({ slug, name, owner_name: owner, owner_email: email, plan: 'trial',
+          status: confirm ? 'pending' : 'active', trial_ends: confirm ? '' : addDaysIso(today(), trialDays) });
+      } catch (e) { return err(e.message); }
       const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
       platform.update(slug, { notes: `Zelf aangemeld op ${stamp} door ${owner} <${email}> (voorwaarden geaccepteerd)` });
       const base = salonBase(platform.row(slug), req);
@@ -144,8 +173,35 @@ export function createHub({ secret, platform, env = {} }) {
       const set = tok && s.api.handle('POST', `auth/invite/${tok}`, new URLSearchParams(), { password }, {});
       if (!set || set.status !== 200) return res.status(500).json({ error: 'De salon is aangemaakt, maar het account niet. Neem contact met ons op.' });
       s.api.audit({ actor: email.slice(0, 80), action: 'Salon aangemeld (centrale site)', detail: req.ip });
+      if (confirm) {
+        sendVerify(platform.row(slug), req);
+        return res.status(201).json({ slug, name, pending: true, email });
+      }
       const t = token(slug, set.body.user.id, set.body.pw_version);
-      res.status(201).json({ slug, name, user: owner, url: `${base}admin/sso?t=${encodeURIComponent(t)}`, admin_url: `${base}admin/`, site_url: base });
+      res.status(201).json({ slug, name, user: owner, url: `${base}admin/sso?t=${encodeURIComponent(t)}`, admin_url: `${base}admin/`, site_url: base, trial_days: trialDays });
+    });
+
+    // Link uit de bevestigingsmail: salon actief, proefperiode start, meteen ingelogd in de eigen agenda
+    app.get('/api/hub/verify', onHub, (req, res) => {
+      const v = readVerify(req.query.t);
+      const row = v && platform.row(v.slug);
+      if (!row || row.owner_email !== v.email) return res.redirect('/?bevestigen=verlopen');
+      if (row.status === 'pending') {
+        platform.update(row.slug, { status: 'active', plan: 'trial', trial_ends: addDaysIso(today(), trialDays), verified_at: new Date().toISOString().slice(0, 16).replace('T', ' ') });
+      } else if (row.status !== 'active') return res.redirect('/?bevestigen=verlopen');
+      const s = platform.get(row.slug);
+      const u = s.db.prepare('SELECT id, pw_version FROM users WHERE email = ? AND active = 1').get(v.email);
+      if (!u) return res.redirect('/?bevestigd=1');
+      s.api.audit({ actor: v.email.slice(0, 80), action: 'E-mailadres bevestigd (aanmelding)', detail: req.ip });
+      res.redirect(`${salonBase(platform.row(row.slug), req)}admin/sso?t=${encodeURIComponent(token(row.slug, u.id, u.pw_version))}`);
+    });
+    app.post('/api/hub/resend', onHub, (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const k = `${req.ip}|resend`;
+      if (limiter.blocked(k)) return res.status(429).json({ error: 'Te vaak geprobeerd. Wacht een kwartier.' });
+      limiter.fail(k);
+      if (mailer?.enabled) for (const row of pendingFor(email)) sendVerify(row, req);
+      res.json({ ok: true }); // nooit laten merken of een adres bekend is
     });
 
     app.post('/api/hub/login', onHub, (req, res) => {
@@ -164,6 +220,9 @@ export function createHub({ secret, platform, env = {} }) {
           url: `${base}admin/sso?t=${encodeURIComponent(t)}`, admin_url: `${base}admin/` });
       }
       if (!choices.length) {
+        // Juist wachtwoord, maar de aanmelding is nog niet bevestigd
+        const waiting = pendingFor(email).some((row) => platform.get(row.slug)?.api.handle('POST', 'auth/login', new URLSearchParams(), { email, password }, {}).status === 200);
+        if (waiting) return res.status(403).json({ error: 'Bevestig eerst je e-mailadres met de link in de mail die we je stuurden. Kijk ook bij ongewenste mail.', code: 'unverified' });
         limiter.fail(k);
         return res.status(401).json({ error: 'E-mailadres of wachtwoord klopt niet' });
       }

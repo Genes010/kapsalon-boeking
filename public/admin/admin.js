@@ -13,6 +13,9 @@ async function start() {
     return;
   }
   if (location.search.includes('sso=')) history.replaceState(null, '', location.pathname);
+  // Proefperiode of abonnement afgelopen: agenda op slot (de gegevens blijven)
+  S.access = await api('/api/admin/access').catch(() => null);
+  if (S.access?.expired) return showExpired(S.access, me.user);
   await loadBoot();
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
@@ -23,11 +26,29 @@ async function start() {
   bindApp();
   applyRole();
   showOwnMailWarning();
+  showTrialBar();
   renderStaffFilter();
   renderActor();
   syncToolbar();
   loadCalendar();
-  if (!start.timer) start.timer = setInterval(() => S.tab === 'agenda' && loadCalendar(true), 60_000); // nieuwe online boekingen ophalen
+  if (!start.timer) {
+    start.timer = setInterval(() => S.tab === 'agenda' && loadCalendar(true), 60_000); // vangnet
+    // Wijzigingen (online geboekt, door de klant verzet of geannuleerd, op een ander apparaat) binnen een paar seconden tonen
+    setInterval(checkChanges, 5000);
+    document.addEventListener('visibilitychange', checkChanges);
+    window.addEventListener('focus', checkChanges);
+  }
+}
+
+async function checkChanges() {
+  if (document.hidden || S.tab !== 'agenda' || S.dragActive || checkChanges.busy) return;
+  checkChanges.busy = true;
+  try {
+    const { v } = await api('/api/admin/changes');
+    if (S.changeV && v !== S.changeV) await loadCalendar(true);
+    S.changeV = v;
+  } catch { /* offline of uitgelogd: het vangnet en de volgende klik merken dat */ }
+  checkChanges.busy = false;
 }
 
 async function loadBoot() {
@@ -195,6 +216,7 @@ async function loadCalendar(quiet) {
   try {
     const r = await api(`/api/admin/calendar?from=${from}&days=${days}`);
     S.appts = r.appointments;
+    if (r.changes) S.changeV = r.changes; // stand van deze gegevens: alles daarna laat checkChanges opnieuw laden
     S.breaks = r.breaks || [];
     S.roster = r.roster || {};
     updateWlBadge(r.waitlist);
@@ -452,6 +474,7 @@ function startDrag(e, el, cols, lo, stepMin) {
   const colEls = $$('#calendar .cal-col');
   const origCol = el.parentElement;
   let dragging = false, targetCol = origCol, newStart = a.start_min;
+  S.dragActive = true;
   // Aanraakscherm: vegen is scrollen. Slepen kan pas na even vasthouden (dan "komt de afspraak los"),
   // en bij loslaten volgt nog een vraag. Met de muis sleep je direct, zoals altijd.
   const touch = e.pointerType !== 'mouse';
@@ -465,6 +488,7 @@ function startDrag(e, el, cols, lo, stepMin) {
     el.addEventListener('touchmove', blockScroll, { passive: false });
   }
   const cleanup = () => {
+    S.dragActive = false;
     clearTimeout(timer);
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);

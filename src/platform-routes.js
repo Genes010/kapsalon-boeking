@@ -5,6 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createAuth, createLimiter } from './auth.js';
 import { getSettings } from './db.js';
+import { accessOf } from './platform.js';
 
 const dl = (res, name, bytes) => {
   res.setHeader('Content-Type', 'application/vnd.sqlite3');
@@ -126,6 +127,8 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
       return {
         slug: row.slug, name: row.name, domains: row.domains, status: row.status, notes: row.notes, created_at: row.created_at,
         url: salonUrl(row, req), mollie: !!row.mollie_key,
+        plan: row.plan, trial_ends: row.trial_ends, paid_until: row.paid_until, owner_email: row.owner_email, verified_at: row.verified_at,
+        access: accessOf(row),
         customers: count('SELECT COUNT(*) AS n FROM customers'),
         upcoming: count(`SELECT COUNT(*) AS n FROM appointments WHERE status = 'booked' AND date >= date('now')`),
         users: count('SELECT COUNT(*) AS n FROM users WHERE active = 1'),
@@ -143,7 +146,8 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
   }));
   app.put('/api/platform/salons/:slug', need, wrap(async (req, res) => {
     const b = req.body || {};
-    res.json(platform.update(req.params.slug, { name: b.name, domains: b.domains, status: b.status, notes: b.notes }));
+    res.json(platform.update(req.params.slug, { name: b.name, domains: b.domains, status: b.status, notes: b.notes,
+      plan: b.plan, trial_ends: b.trial_ends, paid_until: b.paid_until }));
   }));
   // Nieuwe uitnodiging voor een (nieuwe of bestaande) eigenaar
   app.post('/api/platform/salons/:slug/owner', need, wrap(async (req, res) => {

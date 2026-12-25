@@ -1150,3 +1150,10 @@ label.radio.ms-opt input { flex: none; margin: .2rem 0 0; width: auto; }
   .av-late { order: 5; }
   .av-main > *, .av-side > * { width: 100%; box-sizing: border-box; }
 }
+
+/* Proefperiode */
+#trial-bar { background: #eef0fb; color: #33354d; border-color: #c9ccef; }
+#trial-bar.urgent { background: #fff4d6; color: #5c4300; border-color: #f0d68a; }
+[data-theme="dark"] #trial-bar { background: #262842; color: #dfe1fb; border-color: #44477a; }
+[data-theme="dark"] #trial-bar.urgent { background: #3a3014; color: #ffe7a3; border-color: #7a6428; }
+#trial-bar a { color: inherit; font-weight: 600; }

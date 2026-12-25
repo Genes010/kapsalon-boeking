@@ -80,7 +80,7 @@
 
       <section class="card hidden" id="signup-card">
         <h2>Salon aanmelden</h2>
-        <p class="lead">Begin direct met je eigen online agenda, kassa en klantenbestand. Je bent meteen ingelogd als eigenaar.</p>
+        <p class="lead" id="su-lead">Begin direct met je eigen online agenda, kassa en klantenbestand. Probeer het gratis, zonder betaalgegevens.</p>
         <form id="signup" novalidate autocomplete="on">
           <label><span>Naam van je salon</span><input name="name" maxlength="80" required placeholder="Kapsalon Zonneschijn"></label>
           <label><span>Webadres</span>
@@ -95,6 +95,14 @@
           <div id="smsg"></div>
           <div class="actions"><button type="button" class="btn ghost" id="signup-back">Terug</button><button class="btn" id="su-go">Salon aanmaken</button></div>
         </form>
+      </section>
+
+      <section class="card hidden" id="check-card">
+        <h2>Check je mail</h2>
+        <p class="lead">We hebben een mail gestuurd naar <b id="ck-email"></b>. Klik op de knop in die mail om je e-mailadres te bevestigen. Daarna start je proefperiode en ga je meteen naar je agenda.</p>
+        <p class="muted-txt">Geen mail gezien? Kijk ook bij ongewenste mail of reclame.</p>
+        <div id="ckmsg"></div>
+        <div class="actions" style="justify-content:space-between"><button type="button" class="linkish" id="ck-back">Naar inloggen</button><button type="button" class="btn ghost" id="ck-resend">Mail opnieuw sturen</button></div>
       </section>
 
       <div class="hub-cta hidden" id="cta"><button type="button" class="btn ghost" id="signup-btn">Nieuw hier? Meld je salon aan</button></div>
@@ -112,8 +120,8 @@
       try { localStorage.setItem(RECENT, JSON.stringify(list)); } catch { /* privé-modus */ }
     };
     const card = (id) => {
-      ['recent-card', 'login-card', 'pick-card', 'forgot-card', 'signup-card'].forEach((c) => $('#' + c).classList.toggle('hidden', c !== id));
-      $('#cta').classList.toggle('hidden', !INFO.signup || id === 'signup-card' || id === 'pick-card');
+      ['recent-card', 'login-card', 'pick-card', 'forgot-card', 'signup-card', 'check-card'].forEach((c) => $('#' + c).classList.toggle('hidden', c !== id));
+      $('#cta').classList.toggle('hidden', !INFO.signup || ['signup-card', 'pick-card', 'check-card'].includes(id));
     };
     let INFO = {};
     const go = (s) => { remember(s); location.href = s.url; };
@@ -132,7 +140,14 @@
         info.privacy && `<a href="${esc(info.privacy)}" target="_blank" rel="noopener">${esc(tr('de verwerkersovereenkomst'))}</a>`].filter(Boolean);
       if (links.length) $('#su-agree').innerHTML = `${esc(tr('Ik ga akkoord met'))} ${links.join(` ${esc(tr('en'))} `)}.`;
       const r = recent();
-      if (info.signup && /aanmelden|signup/.test(location.hash)) openSignup();
+      const qs = new URLSearchParams(location.search);
+      if (qs.has('bevestigen') || qs.has('bevestigd')) {
+        history.replaceState(null, '', location.pathname);
+        card('login-card');
+        $('#msg').innerHTML = qs.has('bevestigd')
+          ? `<div class="msg ok">${esc(tr('Je e-mailadres is bevestigd. Log in om verder te gaan.'))}</div>`
+          : `<div class="msg err">${esc(tr('Deze bevestigingslink is verlopen of ongeldig. Log in, dan kun je een nieuwe mail laten sturen.'))}</div>`;
+      } else if (info.signup && /aanmelden|signup/.test(location.hash)) openSignup();
       else if (r.length) {
         $('#recent').innerHTML = r.map((s, i) => salonBtn(s, i, 'data-r')).join('');
         card('recent-card');
@@ -175,12 +190,24 @@
         const body = { name: f.name.value, slug: f.slug.value, owner_name: f.owner_name.value, email: f.email.value,
           password: f.password.value, agree: f.agree.checked, website: f.website.value };
         const r = await api('/api/hub/signup', { method: 'POST', body });
+        if (r.pending) { showCheck(r.email); $('#su-go').disabled = false; return; }
         $('#smsg').innerHTML = `<div class="msg ok">${esc(tr('Je salon is aangemaakt. Je gaat nu naar je agenda…'))}</div>`;
         setTimeout(() => go(r), 600);
       } catch (err) {
         $('#smsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
         $('#su-go').disabled = false;
       }
+    };
+
+    // Wachten op bevestiging van het e-mailadres
+    let checkEmail = '';
+    function showCheck(email) { checkEmail = email; $('#ck-email').textContent = email; $('#ckmsg').innerHTML = ''; card('check-card'); }
+    $('#ck-back').onclick = () => { $('#login').email.value = checkEmail; card('login-card'); };
+    $('#ck-resend').onclick = async () => {
+      try {
+        await api('/api/hub/resend', { method: 'POST', body: { email: checkEmail } });
+        $('#ckmsg').innerHTML = `<div class="msg ok">${esc(tr('Verstuurd. Het kan een paar minuten duren.'))}</div>`;
+      } catch (err) { $('#ckmsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
     };
 
     $('#other').onclick = () => { card('login-card'); $('#login').email.focus(); };
@@ -196,6 +223,7 @@
         $$('[data-p]').forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); go(r.salons[Number(a.dataset.p)]); }));
         card('pick-card');
       } catch (err) {
+        if (err.code === 'unverified') return showCheck(f.email.value.trim().toLowerCase());
         $('#msg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
       } finally { $('#go').disabled = false; }
     };
