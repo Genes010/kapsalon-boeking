@@ -178,6 +178,14 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
       plan: b.plan, trial_ends: b.trial_ends, paid_until: b.paid_until });
     res.json({ ...r, warnings: await domainWarnings(platform.row(req.params.slug)) });
   }));
+  // Accounts van een salon (om te zien wie kan inloggen)
+  app.get('/api/platform/salons/:slug/users', need, wrap(async (req, res) => {
+    const s = platform.get(req.params.slug);
+    if (!s) throw new Error('Salon niet gevonden');
+    res.json(s.db.prepare(`SELECT id, name, email, role, active, password_hash <> '' AS has_password,
+      (invite_token IS NOT NULL AND invite_expires > datetime('now')) AS invite_open, last_login_at FROM users ORDER BY active DESC, role, name`).all()
+      .map((u) => ({ ...u, active: !!u.active, has_password: !!u.has_password, invite_open: !!u.invite_open })));
+  }));
   // Nieuwe uitnodiging voor een (nieuwe of bestaande) eigenaar
   app.post('/api/platform/salons/:slug/owner', need, wrap(async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();

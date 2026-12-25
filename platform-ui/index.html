@@ -45,6 +45,12 @@
   .actions { display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.8rem; }
   dialog { border:0; border-radius:12px; padding:1.3rem 1.5rem; width:min(560px, 94vw); box-shadow:0 10px 40px #0003; }
   dialog::backdrop { background:#0005; }
+  .dlg-x { position:sticky; top:0; float:right; margin:-.4rem -.6rem 0 .5rem; width:2.1rem; height:2.1rem; border-radius:50%; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:1.3rem; line-height:1; cursor:pointer; z-index:2; }
+  .dlg-x:hover { background:var(--bg); }
+  .acc { display:flex; gap:.6rem; align-items:center; justify-content:space-between; padding:.45rem 0; border-bottom:1px solid var(--line); }
+  .acc .who { min-width:0; } .acc .who b { display:block; } .acc .who span { color:var(--muted); font-size:.9rem; }
+  details.extra { margin:.2rem 0 .8rem; } details.extra summary { cursor:pointer; color:var(--accent); }
+  .addr { background:var(--bg); border-radius:8px; padding:.6rem .8rem; margin-bottom:.8rem; }
   .copy { display:flex; gap:.5rem; } .copy input { flex:1; }
   code { background:#e8e9f4; padding:.05rem .35rem; border-radius:4px; }
 </style>
@@ -77,7 +83,7 @@
   </main>
 </div>
 
-<dialog id="dlg"><div id="dlg-body"></div></dialog>
+<dialog id="dlg"><button type="button" class="dlg-x" id="dlg-x" aria-label="Sluiten" title="Sluiten">×</button><div id="dlg-body"></div></dialog>
 
 <script>
 const $ = (s, r = document) => r.querySelector(s);
@@ -93,6 +99,9 @@ let ME = {}, SALONS = [];
 const dlg = $('#dlg');
 const open = (html) => { $('#dlg-body').innerHTML = html; dlg.showModal(); };
 const close = () => dlg.close();
+$('#dlg-x').onclick = () => { close(); load(); };
+// Klik naast het venster sluit het ook
+dlg.addEventListener('click', (e) => { if (e.target === dlg) { const r = dlg.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close(); } });
 const slugify = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^(kapsalon|salon|kapper)\s+/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
 async function start() {
@@ -108,7 +117,8 @@ async function start() {
   }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#root-info').textContent = ME.root_domain ? `salons op <naam>.${ME.root_domain}` : 'geen PLATFORM_DOMAIN ingesteld';
-  $('#dns-help').innerHTML = `Elke salon is bereikbaar op ${ME.root_domain ? `<code>&lt;korte naam&gt;.${esc(ME.root_domain)}</code> (zet daarvoor bij je domein een wildcard-record <code>*.${esc(ME.root_domain)}</code> naar deze server)` : 'een eigen adres'}. Wil de salon een adres op het eigen domein, bijvoorbeeld <code>afspraak.salonnaam.nl</code>: laat de salon bij de eigen domeinprovider een <b>CNAME</b>-record maken van <code>afspraak</code> naar het adres van deze server, voeg het adres toe bij de salon hieronder én als custom domain bij je hosting (bij Railway: Settings → Networking → Custom Domain). Daarna staat de boekingspagina op dat adres en de agenda op <code>/admin</code>.`;
+  $('#dns-help').innerHTML = `Elke salon staat automatisch op ${ME.root_domain ? `<code>&lt;korte naam&gt;.${esc(ME.root_domain)}</code>` : 'het adres van deze server'}, met de agenda op <code>/admin</code>. Daar hoef je niets voor te doen.<br><br>
+    Een <b>eigen adres</b> is alleen nodig als een salon de boekingspagina op het domein van de eigen website wil, bijvoorbeeld <code>afspraak.salonnaam.nl</code>. Daarvoor: (1) de salon maakt bij de eigen domeinprovider een <b>CNAME</b>-record van <code>afspraak</code> naar <code>${esc(ME.root_domain || 'deze server')}</code>; (2) jij voegt het adres toe als <i>custom domain</i> bij de hosting (Render → Settings → Custom Domains); (3) jij vult het in bij de salon onder <b>Beheren → Eigen adres</b>. Daarna werken beide adressen.`;
   $('#logout').onclick = async () => { await api('logout', { method: 'POST' }); location.reload(); };
   $('#backup-all').onclick = async (e) => {
     e.target.disabled = true;
@@ -159,8 +169,10 @@ function newSalon() {
   open(`<h2>Nieuwe salon</h2><form id="f">
     <div class="row"><label><span>Naam van de salon</span><input name="name" required></label>
     <label><span>Korte naam (subdomein)</span><input name="slug" required pattern="[a-z0-9-]{2,40}"></label></div>
-    <label><span>Eigen domein van de salon (meestal leeg laten)</span><input name="domains" placeholder="leeg = op <korte naam>.${esc(ME.root_domain || 'jouwdomein.nl')}"></label>
-    <p class="muted" style="margin-top:-.4rem">Alleen invullen als de salon een eigen domein heeft dat al naar HaarHub wijst. Uitnodigingslinks gaan naar dit adres.</p>
+    <p class="muted" style="margin-top:-.4rem">De salon komt te staan op <b>&lt;korte naam&gt;.${esc(ME.root_domain || 'jouwdomein.nl')}</b>, de agenda op <b>/admin</b>.</p>
+    <details class="extra"><summary>De salon heeft een eigen website en wil de boekingspagina op een eigen adres (optioneel)</summary>
+      <p class="muted">Bijvoorbeeld <code>afspraak.salonnaam.nl</code>. Dat adres moet de salon eerst bij de eigen domeinprovider naar ${esc(ME.root_domain || 'deze server')} laten wijzen. Weet je het niet zeker: leeg laten, dat kan later altijd nog.</p>
+      <label><span>Eigen adres</span><input name="domains" placeholder="afspraak.salonnaam.nl"></label></details>
     <div class="row"><label><span>Naam eigenaar</span><input name="owner_name" required></label>
     <label><span>E-mailadres eigenaar</span><input name="owner_email" type="email" required></label></div>
     <p class="muted">De salon krijgt een lege database met de standaardbehandelingen (aan te passen) en de eigenaar als eerste medewerker. De eigenaar krijgt een link om een wachtwoord te kiezen.</p>
@@ -182,7 +194,10 @@ function newSalon() {
 function editSalon(s) {
   open(`<h2>${esc(s.name)}</h2><form id="f">
     <label><span>Naam</span><input name="name" value="${esc(s.name)}" required></label>
-    <label><span>Eigen domein(en) van de salon, gescheiden door komma's (meestal leeg laten)</span><input name="domains" value="${esc(s.domains)}" placeholder="leeg = ${esc(s.slug)}.${esc(ME.root_domain || 'jouwdomein.nl')}"></label>
+    <div class="addr">${ME.root_domain ? `Boekingspagina: <a href="https://${esc(s.slug)}.${esc(ME.root_domain)}/" target="_blank">${esc(s.slug)}.${esc(ME.root_domain)}</a> · agenda: <a href="https://${esc(s.slug)}.${esc(ME.root_domain)}/admin/" target="_blank">/admin</a>` : `Adres: ${s.url ? `<a href="${esc(s.url)}" target="_blank">${esc(s.url)}</a>` : 'nog geen'}`}</div>
+    <details class="extra" ${s.domains ? 'open' : ''}><summary>Eigen adres van de salon (optioneel)</summary>
+      <p class="muted">Alleen als de salon de boekingspagina op een adres van de eigen website wil, bijvoorbeeld <code>afspraak.salonnaam.nl</code>, en dat adres al naar ${esc(ME.root_domain || 'deze server')} wijst. Staat hier iets, dan gaan links in mails (uitnodigingen, bevestigingen) naar dit adres. Leeg = alles via ${esc(s.slug)}.${esc(ME.root_domain || '…')}.</p>
+      <label><span>Eigen adres(sen), gescheiden door komma's</span><input name="domains" value="${esc(s.domains)}" placeholder="leeg laten als de salon geen eigen domein heeft"></label></details>
     <label><span>Status</span><select name="status"><option value="active" ${s.status === 'active' ? 'selected' : ''}>Actief</option>${s.status === 'pending' ? '<option value="pending" selected>Wacht op bevestiging van het e-mailadres</option>' : ''}<option value="blocked" ${s.status === 'blocked' ? 'selected' : ''}>Geblokkeerd (site en agenda niet bereikbaar)</option></select></label>
     <div class="row"><label><span>Abonnement</span><select name="plan">${Object.entries(PLAN_LABEL).map(([k, v]) => `<option value="${k}" ${s.plan === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label id="pl-trial"><span>Proefperiode t/m</span><input type="date" name="trial_ends" value="${esc(s.trial_ends || '')}"></label>
@@ -192,12 +207,16 @@ function editSalon(s) {
     <label><span>Notities (alleen voor jou)</span><input name="notes" value="${esc(s.notes)}"></label>
     <div id="m"></div>
     <div class="actions"><button class="btn">Opslaan</button><button type="button" class="btn ghost" id="x">Sluiten</button></div></form>
-    <h3>Eigenaar uitnodigen of nieuw wachtwoord</h3>
-    <div class="row"><input id="own-name" placeholder="Naam (voor een nieuw account)"><input id="own-email" type="email" placeholder="E-mailadres"></div>
-    <div class="actions"><button class="btn small ghost" id="own">Link maken</button></div>
+    <h3>Accounts (wie kan inloggen)</h3>
+    <p class="muted" style="margin-top:0">Kan iemand niet inloggen of is het wachtwoord kwijt? Klik op <b>Wachtwoordlink</b>. Je krijgt een link (die ook naar diegene wordt gemaild) waarmee een nieuw wachtwoord gekozen wordt. Medewerkers beheert de eigenaar zelf in de agenda bij Instellingen → Accounts.</p>
+    <div id="accs" class="muted">Laden…</div>
+    <details class="extra" style="margin-top:.8rem"><summary>Eigenaar toevoegen</summary>
+      <p class="muted">Maakt een nieuw account met de rol eigenaar en geeft een link om een wachtwoord te kiezen.</p>
+      <div class="row"><input id="own-name" placeholder="Naam"><input id="own-email" type="email" placeholder="E-mailadres"></div>
+      <div class="actions"><button class="btn small ghost" id="own">Toevoegen en link maken</button></div></details>
     <h3>Mollie</h3>
     <p class="muted">${s.mollie ? 'Gekoppeld met een eigen sleutel.' : 'Niet gekoppeld (de eigenaar kan dit ook zelf bij Instellingen → Online betalen).'}</p>
-    <div class="copy"><input id="mk" type="password" placeholder="test_… of live_… (leeg = loskoppelen)"><button class="btn small ghost" id="mks">Opslaan</button></div>
+    <div class="copy"><input id="mk" type="password" autocomplete="new-password" name="mollie-key" placeholder="test_… of live_… (leeg = loskoppelen)"><button class="btn small ghost" id="mks">Opslaan</button></div>
     <h3>Back-ups</h3>
     <div id="bk" class="muted">Laden…</div>
     <div class="actions"><button class="btn small ghost" id="bkn">Nu back-up maken</button><a class="btn small ghost" href="/api/platform/salons/${encodeURIComponent(s.slug)}/backups/download">Huidige gegevens downloaden</a></div>
@@ -232,9 +251,25 @@ function editSalon(s) {
     catch (err) { $('#m').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
   };
   $('#own').onclick = async () => {
-    try { linkBox(await api(`salons/${s.slug}/owner`, { method: 'POST', body: { name: $('#own-name').value, email: $('#own-email').value } }), 'Link voor de eigenaar.'); }
-    catch (err) { $('#m').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+    try { linkBox(await api(`salons/${s.slug}/owner`, { method: 'POST', body: { name: $('#own-name').value, email: $('#own-email').value } }), `Nieuw eigenaarsaccount voor ${$('#own-email').value}.`); }
+    catch (err) { alert(err.message); }
   };
+  const fmtLogin = (t) => (t ? `laatst ingelogd ${dmy(t)}` : 'nog nooit ingelogd');
+  const loadAccs = async () => {
+    try {
+      const us = await api(`salons/${s.slug}/users`);
+      $('#accs').innerHTML = us.length ? us.map((u) => `<div class="acc"><div class="who"><b>${esc(u.name)} · ${u.role === 'eigenaar' ? 'eigenaar' : 'medewerker'}${u.active ? '' : ' · <span style="color:var(--err)">uitgeschakeld</span>'}</b>
+        <span>${esc(u.email)} · ${u.has_password ? fmtLogin(u.last_login_at) : 'heeft nog geen wachtwoord gekozen'}${u.invite_open ? ' · link verstuurd' : ''}</span></div>
+        ${u.active ? `<button type="button" class="btn small ghost" data-pw="${esc(u.email)}">Wachtwoordlink</button>` : ''}</div>`).join('')
+        : '<div class="msg err">Deze salon heeft nog geen accounts: niemand kan inloggen. Voeg hieronder een eigenaar toe.</div>';
+      if (!us.length) document.querySelector('#accs + details').open = true;
+      document.querySelectorAll('[data-pw]').forEach((b) => (b.onclick = async () => {
+        try { linkBox(await api(`salons/${s.slug}/owner`, { method: 'POST', body: { email: b.dataset.pw } }), `Link om een nieuw wachtwoord te kiezen voor ${b.dataset.pw}.`); }
+        catch (err) { alert(err.message); }
+      }));
+    } catch (err) { $('#accs').textContent = err.message; }
+  };
+  loadAccs();
   $('#mks').onclick = async () => {
     try { await api(`salons/${s.slug}/mollie`, { method: 'PUT', body: { key: $('#mk').value } }); close(); load(); }
     catch (err) { $('#m').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
