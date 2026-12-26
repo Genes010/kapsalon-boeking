@@ -17,6 +17,7 @@ export function createHub({ secret, platform, env = {}, mailer = null }) {
   const sign = (s) => crypto.createHmac('sha256', key).update(s).digest('base64url');
   const used = new Map(); // eenmalig: nonce → verloopt
   const limiter = createLimiter({ max: 10 });
+  const ipLimiter = createLimiter({ max: 40 }); // foute pogingen per adres, over alle e-mailadressen heen
   const signupLimiter = createLimiter({ max: 3, windowMs: 60 * 60_000 }); // per IP: 3 aanmeldingen per uur
   const signupOn = /^(aan|on|1|true|ja)$/i.test(String(env.HUB_SIGNUP || ''));
   const maxPerDay = Number(env.HUB_SIGNUP_MAX_PER_DAY) || 20; // rem op het hele platform
@@ -208,7 +209,7 @@ export function createHub({ secret, platform, env = {}, mailer = null }) {
       const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
       const password = String(req.body?.password || '');
       const k = `${req.ip}|${email}`;
-      if (limiter.blocked(k)) return res.status(429).json({ error: 'Te vaak geprobeerd. Wacht een kwartier en probeer het opnieuw.' });
+      if (limiter.blocked(k) || ipLimiter.blocked(req.ip)) return res.status(429).json({ error: 'Te vaak geprobeerd. Wacht een kwartier en probeer het opnieuw.' });
       if (!email || !password) return res.status(400).json({ error: 'Vul je e-mailadres en wachtwoord in' });
       const choices = [];
       for (const { row, salon } of salonsFor(email)) {
@@ -224,6 +225,7 @@ export function createHub({ secret, platform, env = {}, mailer = null }) {
         const waiting = pendingFor(email).some((row) => platform.get(row.slug)?.api.handle('POST', 'auth/login', new URLSearchParams(), { email, password }, {}).status === 200);
         if (waiting) return res.status(403).json({ error: 'Bevestig eerst je e-mailadres met de link in de mail die we je stuurden. Kijk ook bij ongewenste mail.', code: 'unverified' });
         limiter.fail(k);
+        ipLimiter.fail(req.ip);
         return res.status(401).json({ error: 'E-mailadres of wachtwoord klopt niet' });
       }
       limiter.reset(k);

@@ -4,7 +4,7 @@ import express from 'express';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import dns from 'node:dns/promises';
-import { createAuth, createLimiter } from './auth.js';
+import { createAuth, createLimiter, sessions } from './auth.js';
 import { getSettings } from './db.js';
 import { accessOf } from './platform.js';
 
@@ -82,7 +82,8 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
   if (!password) return;
   const auth = createAuth({ secret: `${secret}|platform`, cookie: 'platform_admin' });
   const limiter = createLimiter({ max: 8 });
-  const isIn = (req) => { const c = auth.read(req); return !!c && c.slug === 'platform'; };
+  sessions.prepare(platform.db);
+  const isIn = (req) => { const c = auth.read(req); return !!c && c.slug === 'platform' && !sessions.isRevoked(platform.db, c); };
   const need = (req, res, next) => (isIn(req) ? next() : res.status(401).json({ error: 'Niet ingelogd' }));
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
@@ -133,7 +134,12 @@ export function platformRoutes(app, { secret, ROOT, platform, backups, env }) {
     auth.issue(res, { slug: 'platform', uid: 1, ver: 1 }, req.secure);
     res.json({ ok: true });
   });
-  app.post('/api/platform/logout', (_req, res) => { auth.clear(res); res.json({ ok: true }); });
+  app.post('/api/platform/logout', (req, res) => {
+    const c = auth.read(req);
+    if (c && c.slug === 'platform') sessions.revoke(platform.db, c);
+    auth.clear(res);
+    res.json({ ok: true });
+  });
   app.get('/api/platform/me', (req, res) => res.json({ logged_in: isIn(req), root_domain: platform.rootDomain, backups: backups.status('') }));
 
   app.get('/api/platform/salons', need, (req, res) => {

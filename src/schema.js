@@ -439,6 +439,12 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE INDEX IF NOT EXISTS users_invite ON users(invite_token);
 
+-- Uitgelogde sessies: hun cookie werkt niet meer, ook niet als iemand hem heeft gekopieerd
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+  sig  TEXT PRIMARY KEY,
+  exp  INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   at        TEXT NOT NULL,
@@ -468,6 +474,9 @@ export function migrate(db) {
   addColumn(db, 'appointments', 'deposit_status', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'appointments', 'deposit_cents', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'appointments', 'deposit_due', 'TEXT');
+  // Naam zoals ingevuld bij online boeken: die ziet de boeker terug, nooit de naam van de klantkaart
+  addColumn(db, 'appointments', 'online_name', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'waitlist', 'online_contact', "TEXT NOT NULL DEFAULT ''"); // JSON: zelf ingevulde gegevens
   addColumn(db, 'online_payments', 'invoice_id', 'INTEGER REFERENCES invoices(id)');
   addColumn(db, 'online_payments', 'refunded_cents', 'INTEGER NOT NULL DEFAULT 0'); // via Mollie teruggestort
   addColumn(db, 'online_payments', 'refunded_at', 'TEXT');

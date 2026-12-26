@@ -26,15 +26,17 @@ export function createAuth({ secret, cookie = COOKIE }) {
       const c = readCookie(req);
       if (!c) return null;
       const parts = c.split('.');
-      if (parts.length !== 5) return null;
-      const [slug, uid, ver, exp, sig] = parts;
-      if (!safeEqual(sig, sign(`${slug}.${uid}.${ver}.${exp}`))) return null;
+      if (parts.length !== 6 && parts.length !== 5) return null; // 5: cookies van vóór december 2026
+      const sig = parts.pop();
+      const [slug, uid, ver, exp] = parts;
+      if (!safeEqual(sig, sign(parts.join('.')))) return null;
       if (Number(exp) <= Date.now() / 1000) return null;
-      return { slug, uid: Number(uid), ver: Number(ver) };
+      return { slug, uid: Number(uid), ver: Number(ver), exp: Number(exp), sig };
     },
     issue(res, { slug, uid, ver }, secure) {
       const exp = String(Math.floor(Date.now() / 1000) + MAX_AGE_S);
-      const payload = `${slug}.${uid}.${ver}.${exp}`;
+      // Met een willekeurig stukje: elke inlog is een eigen sessie, los uit te loggen
+      const payload = `${slug}.${uid}.${ver}.${exp}.${crypto.randomBytes(9).toString('base64url')}`;
       res.setHeader('Set-Cookie',
         `${cookie}=${encodeURIComponent(`${payload}.${sign(payload)}`)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_S}${secure ? '; Secure' : ''}`);
     },
@@ -64,3 +66,13 @@ export function createLimiter({ max = 10, windowMs = 15 * 60_000 } = {}) {
     reset(key) { hits.delete(key); },
   };
 }
+
+/** Uitgelogde sessies per database: een gekopieerde cookie werkt na uitloggen niet meer */
+export const sessions = {
+  prepare: (db) => db.exec('CREATE TABLE IF NOT EXISTS revoked_sessions (sig TEXT PRIMARY KEY, exp INTEGER NOT NULL)'),
+  isRevoked: (db, c) => !!db.prepare('SELECT 1 FROM revoked_sessions WHERE sig = ?').get(c.sig),
+  revoke(db, c) {
+    db.prepare('DELETE FROM revoked_sessions WHERE exp <= ?').run(Math.floor(Date.now() / 1000));
+    db.prepare('INSERT OR IGNORE INTO revoked_sessions (sig, exp) VALUES (?, ?)').run(c.sig, c.exp);
+  },
+};

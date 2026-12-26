@@ -3,7 +3,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAuth, createLimiter } from './auth.js';
+import { createAuth, createLimiter, sessions } from './auth.js';
 import { createApi } from './api.js';
 import { getSettings } from './schema.js';
 import { nowLocal } from './availability.js';
@@ -51,9 +51,29 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
   const app = express();
   const auth = createAuth({ secret });
   const limiter = createLimiter();
+  const ipLimiter = createLimiter({ max: 40 }); // foute inlogpogingen per adres, over alle e-mailadressen heen
+  // Rem op misbruik van het online boeken, per bezoeker en per salon
+  const hour = 60 * 60_000;
+  const bookLimiter = createLimiter({ max: 12, windowMs: hour });
+  const formLimiter = createLimiter({ max: 40, windowMs: hour });
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  // Op Render staat Cloudflare voor de server en geeft die het echte adres van de bezoeker door;
+  // zonder dit zouden alle bezoekers achter hetzelfde adres kunnen vallen en elkaar blokkeren.
+  if (process.env.RENDER) {
+    app.use((req, _res, next) => {
+      const ip = req.get('cf-connecting-ip');
+      if (ip && /^[0-9a-f.:]{3,45}$/i.test(ip)) Object.defineProperty(req, 'ip', { value: ip, configurable: true });
+      next();
+    });
+  }
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
   app.use(express.json({ limit: '5mb' })); // ruim voor een productimport
   // De pagina's voor klanten mogen in de website van de salon (embed.js); beheer en platform niet (clickjacking)
   app.use((req, res, next) => {
@@ -75,7 +95,7 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
   function sessionUser(req) {
     const c = auth.read(req);
     const salon = req.salon;
-    if (!c || !salon || c.slug !== salon.slug) return null;
+    if (!c || !salon || c.slug !== salon.slug || sessions.isRevoked(salon.db, c)) return null;
     if (c.uid === 0) {
       return salon.password && salon.api.accounts.count() === 0 ? { id: 0, name: '', role: 'eigenaar', staff_id: null } : null;
     }
@@ -123,7 +143,8 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
     const salon = req.salon;
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const key = ipKey(req, email);
-    if (limiter.blocked(key)) return res.status(429).json({ error: 'Te vaak geprobeerd. Wacht een kwartier en probeer het opnieuw.' });
+    const all = ipKey(req, '*');
+    if (limiter.blocked(key) || ipLimiter.blocked(all)) return res.status(429).json({ error: 'Te vaak geprobeerd. Wacht een kwartier en probeer het opnieuw.' });
     const hasAccounts = salon.api.accounts.count() > 0;
     if (!email) {
       // Oud gedeeld wachtwoord, alleen zolang er nog geen accounts zijn
@@ -135,11 +156,13 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
         return res.json({ ok: true });
       }
       limiter.fail(key);
+      ipLimiter.fail(all);
       return res.status(401).json({ error: hasAccounts ? 'Vul je e-mailadres en wachtwoord in' : 'Onjuist wachtwoord' });
     }
     const r = salon.api.handle('POST', 'auth/login', new URLSearchParams(), req.body, { base: baseOf(req) });
     if (r.status !== 200) {
       limiter.fail(key);
+      ipLimiter.fail(all);
       salon.api.audit({ actor: email.slice(0, 80), action: 'Mislukte inlogpoging', detail: req.ip });
       return res.status(r.status).json(r.body);
     }
@@ -148,7 +171,12 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
     salon.api.audit({ user: r.body.user, action: 'Ingelogd', detail: req.ip });
     res.json({ ok: true, user: r.body.user });
   });
-  app.post('/api/admin/logout', (_req, res) => { auth.clear(res); res.json({ ok: true }); });
+  app.post('/api/admin/logout', (req, res) => {
+    const c = auth.read(req);
+    if (c && c.slug === req.salon.slug) sessions.revoke(req.salon.db, c);
+    auth.clear(res);
+    res.json({ ok: true });
+  });
   app.get('/api/admin/me', (req, res) => {
     const user = sessionUser(req);
     res.json({ logged_in: !!user, user, mode: req.salon.api.accounts.count() > 0 || !req.salon.password ? 'accounts' : 'password' });
@@ -231,9 +259,21 @@ export function buildApp({ resolve, secret, extra = null, salonExtra = null }) {
     const url = new URL(req.originalUrl, 'http://x');
     const p = url.pathname.replace(/^\/api\//, '');
     const user = p.startsWith('admin/') ? sessionUser(req) : null;
+    // Openbare formulieren: boekingen en aanmeldingen die lukken tellen mee, en alle pogingen samen ook
+    const isForm = req.method === 'POST' && /^(bookings|waitlist|portal\/login|customers\/lookup(\/verify)?|bookings\/[^/]+\/reschedule)$/.test(p);
+    const isBook = isForm && /^(bookings|waitlist)$/.test(p);
+    if (isForm) {
+      const k = ipKey(req, 'form');
+      if (formLimiter.blocked(k) || (isBook && bookLimiter.blocked(k))) {
+        const tel = getSettings(req.salon.db).phone;
+        return res.status(429).json({ error: `Er zijn vanaf dit internetadres te veel aanvragen gedaan. Probeer het over een uur opnieuw of neem contact op met de salon${tel ? ` (${tel})` : ''}.` });
+      }
+      formLimiter.fail(k);
+    }
     const r = req.salon.api.handle(req.method, p, url.searchParams, req.body, {
       admin: !!user, user, actor: safeDecode(req.get('x-actor')), base: baseOf(req),
     });
+    if (isBook && r.status === 201) bookLimiter.fail(ipKey(req, 'form'));
     // Eigen wachtwoord gewijzigd: nieuwe cookie, de andere sessies vervallen
     if (p === 'admin/account/password' && r.status === 200 && user?.id) {
       auth.issue(res, { slug: req.salon.slug, uid: user.id, ver: r.body.pw_version }, req.secure);

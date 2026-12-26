@@ -2,6 +2,7 @@
 const state = { info: null, step: 1, service: null, staffId: null, month: null, available: new Set(), date: null, time: null, wlToken: null, me: null };
 // Op dit apparaat onthouden: de link van de laatste afspraak (alleen in deze browser)
 const ME_KEY = 'kapsalon-mijn-afspraak';
+const ME_DATA = 'kapsalon-mijn-gegevens';
 const PARTS = [['morning', 'Ochtend', 'tot 12:00'], ['afternoon', 'Middag', '12:00–17:00'], ['evening', 'Avond', 'vanaf 17:00']];
 
 async function init() {
@@ -64,6 +65,7 @@ function showStop(message) {
 
 /** Stap 0: al klant of nieuw */
 function bindWho() {
+  if (!state.info?.lookup_code) $('[data-panel="0"] .lead').textContent = 'Zo weten we of we je al kennen.';
   $('#who-new').onclick = () => { state.asked = true; goNew(); };
   $('#stop-back').onclick = () => show(state.stopFrom ?? 0);
   $('#stop-known').onclick = () => openLookup();
@@ -75,6 +77,8 @@ function bindWho() {
 }
 
 function openLookup() {
+  // Zonder code vult de klant zelf alles in: meteen door naar de behandelingen
+  if (!state.info.lookup_code) return knownNoCode();
   $('#lookup-msg').innerHTML = '';
   lookupStep(false);
   show(8);
@@ -92,6 +96,12 @@ function lookupStep(code) {
   $('#lookup-submit').textContent = code ? 'Inloggen' : 'Code sturen';
   if (code) { $('#lookup-form').code.value = ''; $('#lookup-form').code.focus(); }
 }
+function knownNoCode(email) {
+  state.isNew = false;
+  if (email) { prefill($('#details'), { email }); prefill($('#wl-form'), { email }); }
+  renderServices();
+  show(1);
+}
 function asNewCustomer(email) {
   const v = { email };
   prefill($('#details'), v);
@@ -108,12 +118,7 @@ async function lookup(e) {
   try {
     if (!state.codeFor) {
       const s = await api('/api/customers/lookup', { method: 'POST', body: { email: f.email.value.trim() } });
-      if (s.found === false) {
-        $('#lookup-msg').innerHTML = `<div class="msg">We kennen dit e-mailadres nog niet. <button type="button" class="linkish" id="lookup-new">Ga verder als nieuwe klant</button></div>`;
-        $('#lookup-new').onclick = () => asNewCustomer(f.email.value.trim());
-        return;
-      }
-      if (s.found) { state.isNew = false; renderMe(s); renderServices(); show(1); return; }
+      if (s.no_code) return knownNoCode(f.email.value.trim());
       if (s.no_email) {
         // Deze salon verstuurt geen mail: gegevens zelf invullen
         $('#lookup-msg').innerHTML = `<div class="msg">Vul je gegevens even zelf in. <button type="button" class="linkish" id="lookup-new">Verder</button></div>`;
@@ -149,12 +154,18 @@ async function loadMe() {
   if (!token) return false;
   let me;
   try { me = await api(`/api/bookings/${encodeURIComponent(token)}/last`); } catch (e) {
-    if (e.status === 404) localStorage.removeItem(ME_KEY);
+    if (e.status === 404) forgetMe();
     return false;
   }
+  // Naam en contactgegevens staan alleen op dit apparaat, zoals de klant ze zelf invulde
+  try { me = { ...me, ...JSON.parse(localStorage.getItem(ME_DATA) || '{}') }; } catch { /* beschadigd of privé-modus */ }
   renderMe(me);
   show(1);
   return true;
+}
+
+function forgetMe() {
+  try { localStorage.removeItem(ME_KEY); localStorage.removeItem(ME_DATA); } catch { /* privé-modus */ }
 }
 
 /** Bekende klant: welkom, gegevens invullen en vorige behandelingen om opnieuw te kiezen */
@@ -169,14 +180,14 @@ function renderMe(me) {
   const label = (r) => (r.date <= today ? 'vorige keer' : 'laatst geboekt');
   const last = recent[0];
   $('#welcome').innerHTML = `<div class="card welcome">
-    <div class="grow"><h2 style="margin:0 0 .3rem">Welkom terug, ${esc(me.first_name)}!</h2>
-      ${last ? `<div>${last.date <= today ? 'Vorige keer' : 'Laatst geboekt'}: <strong>${esc(last.svc.name)}</strong>${last.staff_name ? ` bij ${esc(last.staff_name)}` : ''} <span class="muted">(${longDate(last.date)})</span></div>` : '<div class="muted">Kies hieronder een behandeling. Je gegevens zijn al ingevuld.</div>'}
+    <div class="grow"><h2 style="margin:0 0 .3rem">${me.first_name ? `Welkom terug, ${esc(me.first_name)}!` : 'Welkom terug'}</h2>
+      ${last ? `<div>${last.date <= today ? 'Vorige keer' : 'Laatst geboekt'}: <strong>${esc(last.svc.name)}</strong>${last.staff_name ? ` bij ${esc(last.staff_name)}` : ''} <span class="muted">(${longDate(last.date)})</span></div>` : '<div class="muted">Kies hieronder een behandeling.</div>'}
       ${me.upcoming ? `<div class="muted">Je volgende afspraak: ${longDate(me.upcoming.date)} om ${me.upcoming.start}${me.upcoming.service_name ? ` (${esc(me.upcoming.service_name)})` : ''}</div>` : ''}
       ${recent.length > 1 ? `<div class="recent-row"><span class="muted">Eerder:</span> ${recent.slice(1).map((r, i) => `<button class="chip-btn" data-again="${i + 1}">${esc(r.svc.name)}</button>`).join(' ')}</div>` : ''}
     </div>
     <div class="welcome-acts">
       ${last ? '<button class="btn" id="again" data-again="0">Dezelfde behandeling boeken</button>' : ''}
-      <button class="linkish" id="forget">Niet ${esc(me.first_name)}? Vergeet mij</button>
+      <button class="linkish" id="forget">${me.first_name ? `Niet ${esc(me.first_name)}? Vergeet mij` : 'Vergeet mij'}</button>
     </div></div>`;
   $$('.tag-last').forEach((t) => t.remove());
   for (const r of recent) {
@@ -185,7 +196,7 @@ function renderMe(me) {
   }
   $$('[data-again]').forEach((b) => (b.onclick = () => bookAgain(recent[Number(b.dataset.again)])));
   $('#forget').onclick = () => {
-    try { localStorage.removeItem(ME_KEY); } catch { /* privé-modus */ }
+    forgetMe();
     state.me = null;
     $('#welcome').innerHTML = '';
     $$('.tag-last').forEach((t) => t.remove());
@@ -234,7 +245,7 @@ async function openFromWaitlist(token, date) {
   renderStaff();
   if (w.status === 'waiting') state.wlToken = token;
   $('#welcome').innerHTML = w.status === 'waiting'
-    ? `<div class="msg ok">Hoi ${esc(r.first_name)}, er is een plek vrijgekomen voor <strong>${esc(svc.name)}</strong>. Kies hieronder een tijd. Is hij al weg? Dan blijf je gewoon op de wachtlijst.</div>`
+    ? `<div class="msg ok">Hoi${r.first_name ? ` ${esc(r.first_name)}` : ''}, er is een plek vrijgekomen voor <strong>${esc(svc.name)}</strong>. Kies hieronder een tijd. Is hij al weg? Dan blijf je gewoon op de wachtlijst.</div>`
     : `<div class="msg info">${w.status === 'booked' ? 'Je hebt al een afspraak gemaakt via de wachtlijst.' : 'Je staat niet meer op de wachtlijst.'} Je kunt hieronder wel een andere tijd kiezen.</div>`;
   if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) state.month = date.slice(0, 7);
   show(3);
@@ -593,7 +604,11 @@ async function submit(e) {
         ...Object.fromEntries(f),
       },
     });
-    try { localStorage.setItem(ME_KEY, r.token); } catch { /* privé-modus */ }
+    try {
+      localStorage.setItem(ME_KEY, r.token);
+      const { first_name, last_name, email, phone } = Object.fromEntries(f);
+      localStorage.setItem(ME_DATA, JSON.stringify({ first_name, last_name, email, phone }));
+    } catch { /* privé-modus */ }
     if (r.payment_url) {
       // Aanbetaling nodig: door naar de betaalpagina
       $('#form-msg').innerHTML = '<div class="msg ok">Je afspraak is vastgelegd. Je gaat nu naar de betaalpagina voor de aanbetaling…</div>';

@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "express": "^4.21.2",
-    "nodemailer": "^6.10.1"
+    "nodemailer": "^11.4.0"
   },
   "devDependencies": {
     "sql.js": "^1.17.0"

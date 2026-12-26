@@ -7,7 +7,7 @@ import nodemailer from 'nodemailer';
 import { getSettings } from './db.js';
 import { localStamp } from './checkout.js';
 
-const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+const isEmail = (s) => /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/.test(s);
 
 /** Versleutelen met een sleutel afgeleid van het servergeheim */
 export function makeSealer(secret) {

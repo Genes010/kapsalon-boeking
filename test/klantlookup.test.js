@@ -67,17 +67,14 @@ test('raden gaat niet: na 5 foute codes is de code ongeldig, hooguit 3 codes per
   assert.equal((await post('customers/lookup', { email: 'sem@example.nl' })).status, 429);
 });
 
-test('zonder code (standaard): bekende klant ziet meteen de gegevens', async () => {
-  const { openDb } = await import('../src/db.js');
-  const { createApp } = await import('../src/app.js');
+test('zonder code (standaard): we laten niets zien, ook niet of het adres bekend is', async () => {
   const db = openDb(':memory:');
   db.prepare("INSERT INTO customers (first_name, last_name, email, phone) VALUES ('Eva', 'V', 'eva@x.nl', '0612345678')").run();
   const app = createApp(db, { password: 'p', secret: 's' });
   const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
-  const post = (email) => fetch(`http://127.0.0.1:${srv.address().port}/api/customers/lookup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).then((r) => r.json());
-  const r = await post('eva@x.nl');
-  assert.equal(r.found, true);
-  assert.equal(r.phone, undefined);
-  assert.equal((await post('onbekend@x.nl')).found, false);
-  srv.close();
+  try {
+    const post = (email) => fetch(`http://127.0.0.1:${srv.address().port}/api/customers/lookup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).then((r) => r.json());
+    assert.deepEqual(await post('eva@x.nl'), { no_code: true });
+    assert.deepEqual(await post('onbekend@x.nl'), { no_code: true });
+  } finally { srv.close(); }
 });

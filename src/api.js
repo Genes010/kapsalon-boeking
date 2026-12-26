@@ -26,7 +26,8 @@ class Created { constructor(body) { this.body = body; } }
 const created = (body) => new Created(body);
 
 const str = (v, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+const isEmail = (s) => /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/.test(s);
+const MAX_ONLINE_PER_DAY = 8; // online afspraken per klant per 24 uur (rem op misbruik)
 const isTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const int = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 const isCents = (n) => Number.isInteger(n) && Math.abs(n) <= 100_000_00;
@@ -139,7 +140,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
       service_id: a.service_id, service_name: a.service_name, price_cents: a.price_cents,
       customer_id: a.customer_id, customer_name: [a.first_name, a.last_name].filter(Boolean).join(' '),
       email: a.email, phone: a.phone, notes: a.notes, source: a.source, status: a.status,
-      gap_start: a.gap_min ? a.gap_start : null, gap_min: a.gap_min || 0,
+      gap_start: a.gap_min ? a.gap_start : null, gap_min: a.gap_min || 0, online_name: a.online_name || '',
       customer_blocked: !!a.customer_blocked, customer_blocked_reason: a.customer_blocked_reason || '',
       created_at: a.created_at, created_by: a.created_by ?? '', series_id: a.series_id ?? null, rebook_weeks: a.rebook_weeks ?? null, sale_id: a.sale_id ?? null, sale_number: a.sale_number ?? null,
       deposit_status: a.deposit_status || '', deposit_cents: a.deposit_cents || 0, deposit_due: a.deposit_due || null,
@@ -186,6 +187,32 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     );
     findOrCreateCustomer.last = { id, created: true, changed: false };
     return id;
+  }
+
+  /**
+   * Klant bij een online boeking of wachtlijst. Iedereen kan elk e-mailadres of telefoonnummer invullen, dus:
+   * - alleen hetzelfde e-mailadres hoort bij een bestaande klant (daar gaat ook de bevestiging heen);
+   * - de gegevens van een bestaande klant veranderen nooit;
+   * - alleen hetzelfde telefoonnummer: een nieuwe klantkaart, met een opmerking voor de salon.
+   * Geeft { id, created, warn }; warn is de opmerking voor de salon ('' als alles klopt).
+   */
+  function onlineCustomer({ first_name, last_name, email, phone }) {
+    const digits = (p) => String(p || '').replace(/\D/g, '').slice(-9);
+    const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const c = db.prepare('SELECT * FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
+    if (c) {
+      const diff = [];
+      if (norm(`${first_name} ${last_name}`) !== norm(`${c.first_name} ${c.last_name}`)) diff.push(`naam ${`${first_name} ${last_name}`.trim()}`);
+      if (digits(phone) !== digits(c.phone)) diff.push(`telefoon ${phone}`);
+      return { id: c.id, created: false, warn: diff.length ? `Let op, online ingevuld en anders dan op de klantkaart: ${diff.join(', ')}. De klantkaart is niet aangepast.` : '' };
+    }
+    const d = digits(phone);
+    const same = d.length >= 9 && db.prepare("SELECT phone FROM customers WHERE phone <> ''").all().some((x) => digits(x.phone) === d);
+    const id = Number(
+      db.prepare('INSERT INTO customers (first_name, last_name, email, phone, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(first_name, last_name, email, phone, stamp()).lastInsertRowid
+    );
+    return { id, created: true, warn: same ? `Let op: telefoonnummer ${phone} staat ook bij een andere klant, met een ander of geen e-mailadres. Is het dezelfde persoon? Controleer de klantkaart.` : '' };
   }
 
   /** Staat deze klant (zelfde e-mailadres of telefoonnummer) op de zwarte lijst? Dan niet online. */
@@ -235,7 +262,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   on('GET', 'info', () => {
     const s = getSettings(db);
     return {
-      salon_name: s.salon_name, address: s.address, phone: s.phone, logo: s.logo || '', privacy_url: s.privacy_url || '',
+      salon_name: s.salon_name, address: s.address, phone: s.phone, logo: s.logo || '', privacy_url: s.privacy_url || '', lookup_code: !!s.lookup_code,
       opening_hours: s.opening_hours, max_days_ahead: s.max_days_ahead, today: now().date, waitlist_enabled: !!s.waitlist_enabled,
       intake_stop: intakeStop(s),
       deposit: s.deposit_enabled && canPayOnline() ? { who: s.deposit_who, type: s.deposit_type, amount_cents: s.deposit_amount_cents, percent: s.deposit_percent, minutes: s.deposit_minutes, text: s.deposit_text } : null,
@@ -292,7 +319,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   const publicAppt = (a) => ({
     date: a.date, start: a.start, end: a.end, service_name: a.service_name, price_cents: a.price_cents,
-    staff_name: a.staff_name, customer_name: a.customer_name, status: a.status,
+    staff_name: a.staff_name, customer_name: a.online_name || a.customer_name, status: a.status,
     deposit_status: a.deposit_status || '', deposit_cents: a.deposit_cents || 0, deposit_due: a.deposit_due || null,
     pay_token: a.deposit_status === 'open' ? (db.prepare("SELECT token FROM online_payments WHERE appointment_id = ? AND kind = 'deposit' AND status IN ('open', 'failed', 'canceled') ORDER BY id DESC").get(a.id)?.token || null) : null,
   });
@@ -325,15 +352,17 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
           .map((id) => ({ id, n: count.get(id, b.date).n }))
           .sort((x, y) => x.n - y.n || x.id - y.id)[0].id;
       }
-      const customerId = findOrCreateCustomer({ first_name, last_name, email, phone });
+      const fc = onlineCustomer({ first_name, last_name, email, phone });
+      const customerId = fc.id;
+      const today = db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE customer_id = ? AND source = 'online' AND created_at >= ?").get(customerId, stampPlus(-1440)).n;
+      if (today >= MAX_ONLINE_PER_DAY) throw new HttpError(429, 'Er zijn met dit e-mailadres vandaag al veel afspraken gemaakt. Neem contact op met de salon.');
       const token = randomToken();
       const id = db.prepare(
-        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, gap_start, gap_min)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?, ?, ?, ?)`
-      ).run(customerId, staffId, svc.id, b.date, slot.minutes, slot.minutes + svc.duration_min, notes, token, stamp(), serviceGap(svc)?.start ?? null, serviceGap(svc)?.min ?? 0).lastInsertRowid;
-      const fc = findOrCreateCustomer.last;
+        `INSERT INTO appointments (customer_id, staff_id, service_id, date, start_min, end_min, notes, source, token, created_at, gap_start, gap_min, online_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?, ?, ?, ?, ?)`
+      ).run(customerId, staffId, svc.id, b.date, slot.minutes, slot.minutes + svc.duration_min, [notes, fc.warn].filter(Boolean).join('\n'), token, stamp(), serviceGap(svc)?.start ?? null, serviceGap(svc)?.min ?? 0, `${first_name} ${last_name}`.trim()).lastInsertRowid;
       if (fc.created) logEvent({ customer_id: customerId, kind: 'customer_created', text: 'Klant aangemaakt bij het maken van een online afspraak', actor: 'klant', source: 'online' });
-      else if (fc.changed) logEvent({ customer_id: customerId, kind: 'customer_updated', text: 'Klantgegevens gewijzigd bij het maken van een online afspraak', actor: 'klant', source: 'online' });
+      if (fc.warn) logEvent({ customer_id: customerId, appointment_id: Number(id), kind: 'appt_online', text: fc.warn, actor: 'systeem', source: 'online' });
       const st = db.prepare('SELECT name FROM staff WHERE id = ?').get(staffId);
       if (vip) {
         if (!db.prepare('UPDATE vip_links SET used_at = ?, appointment_id = ? WHERE id = ? AND used_at IS NULL').run(stamp(), Number(id), vip.id).changes) throw new HttpError(403, 'Deze link is al gebruikt', 'intake_stop');
@@ -535,11 +564,17 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     };
   }
 
-  /** Terugkerende klant (link op dit apparaat bewaard) */
+  /**
+   * Terugkerende klant (link op dit apparaat bewaard). Een afspraaklink bewijst niet wie je bent: hij geeft
+   * alleen de behandeling van die ene afspraak, nooit gegevens of andere afspraken van de klant.
+   */
   on('GET', 'bookings/([^/]+)/last', ({ m }) => {
     const a = byToken(decodeURIComponent(m[1]));
-    if (!a.customer_id) throw notFound('Klant');
-    return customerHistory(a.customer_id);
+    const svc = service(a.service_id);
+    if (!a.customer_id || a.status === 'cancelled' || !bookable(svc)) return { last: null, recent: [] };
+    const st = staffMember(a.staff_id);
+    const last = { service_id: svc.id, service_name: svc.name, staff_id: st?.active ? st.id : null, staff_name: st?.name || '', date: a.date };
+    return { last, recent: [last] };
   });
 
   /**
@@ -551,13 +586,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   on('POST', 'customers/lookup', ({ b }) => {
     const email = str(b.email, 160).toLowerCase();
     if (!isEmail(email)) throw bad('Vul een geldig e-mailadres in');
-    // Zonder code (instelling): meteen de gegevens van een bekende klant tonen
-    if (!getSettings(db).lookup_code) {
-      const k = db.prepare('SELECT id FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
-      if (!k) return { found: false };
-      const { phone, ...h } = customerHistory(k.id);
-      return { found: true, ...h };
-    }
+    // Zonder code (instelling): de klant vult zelf alles in. We laten niet merken of het adres bekend is.
+    if (!getSettings(db).lookup_code) return { no_code: true };
     if (!channels.email && !demo) return { no_email: true };
     const c = db.prepare('SELECT id, first_name, email FROM customers WHERE lower(email) = ? ORDER BY id DESC').get(email);
     const store = codes();
@@ -3032,6 +3062,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   }
 
   // ---------- Publiek ----------
+  const publicWl = (w) => ({ ...presentWl(w), customer_id: undefined, email: undefined, phone: undefined, customer_name: undefined });
   on('POST', 'waitlist', ({ b }) => {
     if (!getSettings(db).waitlist_enabled) throw bad('De wachtlijst staat uit');
     const first_name = str(b.first_name, 80);
@@ -3046,14 +3077,17 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     refuseBlocked(email, phone);
     { const ws = service(v.service_id); if (ws) checkIntakeStop(ws, email, phone, b.vip); }
     const w = tx(db, () => {
-      const customerId = findOrCreateCustomer({ first_name, last_name, email, phone });
-      const fc = findOrCreateCustomer.last;
+      const fc = onlineCustomer({ first_name, last_name, email, phone });
+      const customerId = fc.id;
+      v.notes = [v.notes, fc.warn].filter(Boolean).join('\n');
       if (fc.created) logEvent({ customer_id: customerId, kind: 'customer_created', text: 'Klant aangemaakt bij aanmelden voor de wachtlijst', actor: 'klant', source: 'online' });
       const dup = db.prepare("SELECT id FROM waitlist WHERE customer_id = ? AND service_id = ? AND status = 'waiting' AND date_to >= ?").get(customerId, v.service_id, now().date);
       if (dup) db.prepare("UPDATE waitlist SET status = 'removed' WHERE id = ?").run(dup.id); // nieuwe voorkeuren vervangen de oude
-      return insertWaitlist(customerId, v, 'online', '');
+      const row = insertWaitlist(customerId, v, 'online', '');
+      db.prepare('UPDATE waitlist SET online_contact = ? WHERE id = ?').run(JSON.stringify({ first_name, last_name, email, phone }), row.id);
+      return row;
     });
-    return created({ token: w.token, waitlist: presentWl(w), matches: wlMatches(w, { limitDays: 3 }) });
+    return created({ token: w.token, waitlist: publicWl(w), matches: wlMatches(w, { limitDays: 3 }) });
   });
 
   const wlByToken = (token) => {
@@ -3063,8 +3097,10 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   };
   on('GET', 'waitlist/([^/]+)', ({ m }) => {
     const w = wlByToken(decodeURIComponent(m[1]));
-    const p = presentWl(w);
-    return { waitlist: { ...p, email: undefined, phone: undefined, customer_name: undefined }, first_name: w.first_name, last_name: w.last_name, email: w.email, phone: w.phone, phone_salon: getSettings(db).phone };
+    // Zelf aangemeld: alleen teruggeven wat er toen is ingevuld. Door de salon aangemeld: de link is alleen naar de klant gemaild.
+    let me = { first_name: w.first_name, last_name: w.last_name, email: w.email, phone: w.phone };
+    if (w.source === 'online') { try { me = JSON.parse(w.online_contact); } catch { me = {}; } }
+    return { waitlist: publicWl(w), first_name: me.first_name || '', last_name: me.last_name || '', email: me.email || '', phone: me.phone || '', phone_salon: getSettings(db).phone };
   });
   on('POST', 'waitlist/([^/]+)/cancel', ({ m }) => {
     const w = wlByToken(decodeURIComponent(m[1]));
