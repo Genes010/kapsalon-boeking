@@ -1207,3 +1207,108 @@ details.si-cols .map-grid { margin-top: .6rem; }
 .inv-drop-h { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #888); padding: .45rem .8rem .2rem; }
 .inv-drop-i { padding: .45rem .8rem; cursor: pointer; }
 .inv-drop-i:hover, .inv-drop-i.on { background: color-mix(in srgb, var(--accent, #5D60A8) 12%, transparent); }
+
+
+/* ================= Zakelijke vormgeving (december 2026) =================
+   Rustige grijstinten met één blauw accent, afspraken als volle kleurvlakken, en op een breed scherm
+   het menu als donkere zijbalk met het logo van de salon. Onder 1000 px blijft de balk bovenaan staan. */
+:root:has(body.admin) {
+  --bg: #f1f3f6; --bg2: #f1f3f6; --card: #ffffff; --ink: #111827; --muted: #6b7280; --line: #e3e6eb;
+  --accent: #2563eb; --accent-soft: #e6eefc; --hover: #f3f6fb; --radius: 8px;
+  --side: #141a24; --side-line: #232b38;
+}
+:root[data-theme="dark"]:has(body.admin) {
+  --bg: #1b2230; --bg2: #1b2230; --card: #232c3d; --ink: #e8ecf3; --muted: #98a3b5; --line: #344054;
+  --accent: #4f8cff; --accent-soft: #223457; --field: #1d2534; --hover: #2b3547; --grid1: #344054; --grid2: #2b3547;
+  --side: #10151d; --side-line: #1f2733;
+}
+/* Eigen donkere balkkleur van de salon (Instellingen, Uiterlijk) geldt ook voor de zijbalk */
+:root.ubar.ubar-dark:has(body.admin) { --side: var(--ubar); --side-line: color-mix(in srgb, var(--ubar) 80%, #fff); }
+
+body.admin .btn { border-radius: 6px; box-shadow: none !important; }
+body.admin .btn.ghost { background: var(--card); color: var(--ink); border: 1px solid color-mix(in srgb, var(--line) 80%, var(--muted)); font-weight: 500; }
+body.admin .btn.ghost:hover { background: var(--hover); }
+body.admin .btn.ghost.danger-ghost, body.admin .btn.ghost[style*="--err"] { color: var(--err); }
+body.admin .iconbtn, body.admin .small-select, body.admin .datepick { border-radius: 6px; }
+body.admin .seg { border: 0; background: color-mix(in srgb, var(--line) 75%, var(--bg)); padding: 3px; gap: 2px; border-radius: 8px; overflow: visible; }
+body.admin .seg button { border-radius: 5px; color: var(--muted); }
+body.admin .seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .14); }
+:root[data-theme="dark"] body.admin .seg { background: var(--bg); }
+:root[data-theme="dark"] body.admin .seg button.on { background: #3a465c; color: #fff; box-shadow: none; }
+:root[data-theme="dark"] body.admin .cal-col .closed { background: #1d2534; }
+body.admin .cal-col .closed { background: #f6f7f9; }
+body.admin .calendar { box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+body.admin .cal-colhead.today { color: var(--accent); }
+
+/* Afspraken: vol kleurvlak in de kleur van de behandeling of medewerker, tekst licht of donker naar de kleur */
+body.admin .appt:not(.block):not(.has-gap) { background: var(--c, #64748b) !important; color: var(--ct, #fff); border-left: 0; border-radius: 5px; padding: .25rem .55rem; box-shadow: 0 1px 2px rgba(16, 24, 40, .18); }
+body.admin .appt.has-gap .part { background: var(--c, #64748b) !important; color: var(--ct, #fff); border-left: 0; border-radius: 5px; padding: .25rem .55rem; }
+body.admin .appt.has-gap .part.p1 { border-bottom-left-radius: 5px; border-bottom-right-radius: 5px; }
+body.admin .appt.has-gap .part.p2 { border-top-left-radius: 5px; border-top-right-radius: 5px; }
+body.admin .appt .t, body.admin .appt .t2 { font-weight: 500; opacity: .88; font-variant-numeric: tabular-nums; }
+body.admin .appt .badge, body.admin .appt .part-no { background: color-mix(in srgb, currentColor 22%, transparent) !important; color: inherit; }
+body.admin .appt .badge.paid { background: #d7ecd9 !important; color: #2d6a3a; }
+body.admin .appt .badge.ns { background: #fff !important; color: var(--err); }
+body.admin .appt.in-gap:not(.block) { box-shadow: 0 0 0 2px var(--card), 0 1px 5px rgba(0, 0, 0, .25); }
+body.admin .appt.no-show { opacity: .55; }
+body.admin .appt.has-gap .gap-link { border-left-color: var(--c, currentColor) !important; }
+body.admin .appt.has-gap .gap-link span { color: color-mix(in srgb, var(--c, #64748b) 70%, var(--ink)) !important; opacity: 1; }
+:root[data-theme="dark"] body.admin .appt:not(.block):not(.has-gap), :root[data-theme="dark"] body.admin .appt.has-gap .part { background: color-mix(in srgb, var(--c, #64748b) 84%, #232c3d) !important; box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+:root[data-theme="dark"] body.admin .appt.has-gap .gap-link span { color: color-mix(in srgb, var(--c, #64748b) 45%, #fff) !important; }
+
+/* Logo in de balk: alleen in de zijbalk zichtbaar */
+.topbar #brand .brand-logo { display: none; }
+
+@media screen and (min-width: 1000px) {
+  body.admin:has(#app:not(.hidden)) { padding-left: 216px; }
+  body.admin .topbar { position: fixed; left: 0; top: 0; bottom: 0; width: 216px; height: auto; flex-direction: column; align-items: stretch; gap: 0; padding: 0;
+    background: var(--side); border: 0; border-right: 1px solid var(--side-line); color: #e5e9f0; overflow-y: auto; scrollbar-width: none;
+    --bar-ink: #ffffff; --bar-muted: #a3adbd; }
+
+  /* Logo en naam van de salon */
+  body.admin .topbar #brand { display: block; flex: none; max-width: none; min-width: 0; white-space: normal; overflow: visible; text-align: center;
+    padding: 1.3rem 1rem 1.1rem; border-bottom: 1px solid var(--side-line); margin-bottom: .9rem; color: #fff; font-size: 1rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+  body.admin .topbar #brand .brand-logo { display: block; margin: 0 auto .7rem; max-width: 150px; max-height: 84px; object-fit: contain; background: #fff; border-radius: 12px; padding: 8px; }
+  body.admin .topbar #brand .brand-name { display: block; }
+
+  /* Menu: per onderdeel een rond balkje in zijn eigen kleur */
+  body.admin .topbar [data-tab="agenda"] { --t: #8f7ff0; } body.admin .topbar [data-tab="kassa"] { --t: #f0668c; }
+  body.admin .topbar [data-tab="klanten"] { --t: #f29a4e; } body.admin .topbar [data-tab="behandelingen"] { --t: #e0b02a; }
+  body.admin .topbar [data-tab="producten"] { --t: #3fbf88; } body.admin .topbar [data-tab="rooster"] { --t: #32b6d0; }
+  body.admin .topbar [data-tab="medewerkers"] { --t: #5a97ee; } body.admin .topbar [data-tab="rapportage"] { --t: #b47ae6; }
+  body.admin .topbar [data-tab="instellingen"] { --t: #9aa5b1; }
+  body.admin .topbar .tabs { flex: none; flex-direction: column; align-items: stretch; gap: 6px; padding: 0 .7rem; overflow: visible; position: static; }
+  body.admin .topbar .tabs-more { display: contents !important; }
+  body.admin .topbar .tabs .more-btn, body.admin .topbar .tabs .more-only { display: none !important; }
+  body.admin .topbar .tabs > .no-mob { display: block; }
+  body.admin .topbar .tabs button[data-tab] { display: block; width: 100%; text-align: left; font-size: .92rem; font-weight: 500; padding: .6rem .8rem .6rem .85rem; margin: 0;
+    border: 0; border-left: 5px solid var(--t); border-radius: 12px; box-shadow: none; color: #dde3ec !important;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--t) 36%, transparent) 0%, color-mix(in srgb, var(--t) 14%, transparent) 60%, color-mix(in srgb, var(--t) 6%, transparent) 100%) !important; }
+  body.admin .topbar .tabs button[data-tab]:hover { color: #fff !important; background: linear-gradient(90deg, color-mix(in srgb, var(--t) 50%, transparent) 0%, color-mix(in srgb, var(--t) 22%, transparent) 100%) !important; }
+  body.admin .topbar .tabs button[data-tab].on { color: #fff !important; font-weight: 600;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--t) 88%, var(--side)) 0%, color-mix(in srgb, var(--t) 50%, var(--side)) 100%) !important; }
+
+  /* Onderaan: boekingspagina, wie werkt er, uitloggen, taal en thema */
+  body.admin .topbar .right { margin: auto 0 0; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .9rem .7rem 1rem; border-top: 1px solid var(--side-line); white-space: normal; }
+  body.admin .topbar .right > * { order: 5; }
+  body.admin .topbar .right > a { order: 1; flex: 0 0 100%; width: auto; height: auto; display: block; border: 0; border-radius: 6px; padding: .35rem .5rem; font-size: .86rem; color: #a3adbd; text-decoration: none; text-align: left; }
+  body.admin .topbar .right > a::before { content: none; }
+  body.admin .topbar .right > a:hover { color: #fff; background: rgba(255, 255, 255, .06); }
+  body.admin .topbar .right .actor-select { order: 2; flex: 0 0 100%; max-width: none; width: 100%; border-radius: 10px; padding: .45rem .6rem; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .14); color: #e5e9f0; font-size: .86rem; }
+  body.admin .topbar .right #me-btn { order: 3; flex: 1 1 auto; min-width: 0; text-align: left; padding: .35rem .5rem; font-size: .86rem; color: #a3adbd; overflow: hidden; text-overflow: ellipsis; }
+  body.admin .topbar .right #me-btn:hover { color: #fff; }
+  body.admin .topbar .right .lang-toggle, body.admin .topbar .right .theme-toggle { order: 4; color: #c9d1dd; border-color: rgba(255, 255, 255, .18); }
+
+  /* De agenda vult het scherm; alleen de agenda zelf schuift */
+  body.admin:has(#app:not(.hidden) > [data-view="agenda"]:not(.hidden)) { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  body.admin:has(#app:not(.hidden) > [data-view="agenda"]:not(.hidden)) #app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.admin:has(#app:not(.hidden) > [data-view="agenda"]:not(.hidden)) [data-view="agenda"] { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.admin:has(#app:not(.hidden) > [data-view="agenda"]:not(.hidden)) [data-view="agenda"] .calendar { flex: 1; min-height: 0; height: auto; margin: 1rem 1.25rem 1.25rem; }
+  body.admin [data-view="agenda"] > .toolbar { background: var(--card); border-bottom: 1px solid var(--line); padding: .8rem 1.25rem; gap: .45rem; flex-wrap: wrap; }
+  body.admin [data-view="agenda"] > .toolbar .btn.small, body.admin [data-view="agenda"] > .toolbar .small-select, body.admin [data-view="agenda"] > .toolbar .datepick, body.admin [data-view="agenda"] > .toolbar .iconbtn { height: 36px; }
+  body.admin [data-view="agenda"] > .toolbar .seg button { height: 30px; padding: 0 .8rem; }
+  body.admin #range-label { font-size: 1.1rem; font-weight: 700; margin-left: .3rem; }
+  body.admin .pos { height: calc(100vh - 64px); }
+}
+@media screen and (min-width: 1000px) and (max-width: 1559px) { body.admin [data-view="agenda"] > .toolbar { flex-wrap: wrap; } body.admin #range-label { font-size: 1rem; } }
+@media screen and (min-width: 1560px) { body.admin [data-view="agenda"] > .toolbar { flex-wrap: nowrap; } }

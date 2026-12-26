@@ -53,7 +53,7 @@ async function checkChanges() {
 
 async function loadBoot() {
   S.boot = await api('/api/admin/bootstrap');
-  $('#brand').textContent = S.boot.settings.salon_name;
+  renderBrand();
   applyBarColor(S.boot.settings.bar_color);
   document.title = `Agenda – ${S.boot.settings.salon_name}`;
 }
@@ -110,6 +110,31 @@ function bindApp() {
 }
 
 /** Eigen kleur van de menubalk (Instellingen, Uiterlijk); leeg = de standaardkleur. Bij een donkere kleur wordt de tekst wit. */
+/** Naam van de salon in de balk; in de zijbalk (breed scherm) staat het logo erboven. */
+function renderBrand() {
+  const el = $('#brand'), s = S.boot.settings;
+  el.replaceChildren();
+  if (/^data:image\//.test(s.logo || '')) {
+    const img = document.createElement('img');
+    img.className = 'brand-logo';
+    img.alt = '';
+    img.src = s.logo;
+    el.append(img);
+  }
+  const name = document.createElement('span');
+  name.className = 'brand-name';
+  name.textContent = s.salon_name;
+  el.append(name);
+}
+
+/** Tekstkleur die leesbaar is op een gekleurd vlak */
+function inkOn(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '#fff';
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.42 ? '#1a2230' : '#fff';
+}
+
 function applyBarColor(hex) {
   const root = document.documentElement;
   const ok = /^#[0-9a-f]{6}$/i.test(hex || '');
@@ -378,12 +403,12 @@ function renderCalendar(from, days) {
         // voor een nieuwe afspraak). Een stippellijn in dezelfde kleur verbindt de twee delen.
         const g1 = a.start_min + a.gap_start, g2 = g1 + a.gap_min;
         const h1 = Math.max(a.gap_start * PX_PER_MIN - 2, 14), h2 = Math.max((a.end_min - g2) * PX_PER_MIN - 2, 14);
-        const part = (cls, from, to, h, extra) => `<div class="part ${cls}" style="height:${h}px;${cls === 'p2' ? `top:${(g2 - a.start_min) * PX_PER_MIN}px;` : ''}background:${color}33;border-left-color:${color}">
+        const part = (cls, from, to, h, extra) => `<div class="part ${cls}" style="height:${h}px;${cls === 'p2' ? `top:${(g2 - a.start_min) * PX_PER_MIN}px;` : ''}background:${color}33;border-left-color:${color};--c:${color};--ct:${inkOn(color)}">
             ${h < 34
               ? `<div class="n"><span class="t${cls === 'p2' ? '2' : ''}">${toHHMM(from)}</span> ${who} <span class="part-no" style="background:${color}">${cls === 'p1' ? '1' : '2'}/2</span></div>`
               : `<div class="t${cls === 'p2' ? '2' : ''}">${toHHMM(from)}–${toHHMM(to)}<span class="part-no" style="background:${color}">${cls === 'p1' ? '1' : '2'}/2</span>${cls === 'p1' ? badges : ''}</div>
                  <div class="n">${who}</div><div class="s">${extra}</div>`}</div>`;
-        html += `<div class="appt has-gap ${ns ? 'no-show' : ''} ${inner ? 'in-gap' : ''}" data-id="${a.id}" style="${pos}border-left-color:${color}">
+        html += `<div class="appt has-gap ${ns ? 'no-show' : ''} ${inner ? 'in-gap' : ''}" data-id="${a.id}" style="${pos}border-left-color:${color};--c:${color}">
           ${part('p1', a.start_min, g1, h1, what)}
           <div class="gap-link" style="top:${a.gap_start * PX_PER_MIN}px;height:${a.gap_min * PX_PER_MIN}px;border-color:${color}"><span style="color:${color}">⏳ inwerktijd ${a.gap_min} min</span></div>
           ${part('p2', g2, a.end_min, h2, `vervolg ${esc(a.service_name || '')}`)}
@@ -391,7 +416,7 @@ function renderCalendar(from, days) {
         continue;
       }
       html += `<div class="appt ${block ? 'block' : ''} ${ns ? 'no-show' : ''} ${inner ? 'in-gap' : ''}" data-id="${a.id}"
-        style="${pos}${inner ? `margin-left:6px;background:linear-gradient(${color}2a,${color}2a),var(--card);` : `background:${color}22;`}border-left-color:${color}">
+        style="${pos}${inner ? `margin-left:6px;background:linear-gradient(${color}2a,${color}2a),var(--card);` : `background:${color}22;`}border-left-color:${color};--c:${color};--ct:${inkOn(color)}">
         ${short
           ? `<div class="n"><span class="t">${a.start}</span> ${ns ? '<span class="badge ns">no-show</span> ' : ''}${esc(a.customer_name || a.notes || 'Geblokkeerd')}</div>`
           : `<div class="t">${a.start}–${a.end}${badges}</div>
