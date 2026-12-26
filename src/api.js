@@ -27,6 +27,7 @@ const created = (body) => new Created(body);
 
 const str = (v, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isEmail = (s) => /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/.test(s);
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 const MAX_ONLINE_PER_DAY = 8; // online afspraken per klant per 24 uur (rem op misbruik)
 const isTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const int = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -1609,7 +1610,9 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   function eraseCustomer(c) {
     tx(db, () => {
       for (const t of ['events', 'customer_notes', 'color_recipes']) db.prepare(`DELETE FROM ${t} WHERE customer_id = ?`).run(c.id);
-      db.prepare('UPDATE appointments SET notes = \'\' WHERE customer_id = ?').run(c.id);
+      db.prepare("UPDATE appointments SET notes = '', online_name = '' WHERE customer_id = ?").run(c.id);
+      // Facturen moeten bewaard blijven (met de naam erop, bewaarplicht), maar los van de klantkaart
+      db.prepare('UPDATE invoices SET customer_id = NULL WHERE customer_id = ?').run(c.id);
       db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
     });
   }
@@ -1766,7 +1769,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
   // ---------- Klanten importeren ----------
   const digits = (p) => String(p || '').replace(/\D/g, '').replace(/^(00)?31/, '0');
   admin('POST', 'customers/import', ({ b, actor }) => {
-    const rows = Array.isArray(b.rows) ? b.rows : [];
+    const rows = Array.isArray(b.rows) ? b.rows.filter(isObj) : [];
     if (!rows.length) throw bad('Geen klanten om te importeren');
     if (rows.length > 20000) throw bad('Maximaal 20.000 klanten per keer');
     const all = db.prepare('SELECT * FROM customers').all();
@@ -1945,7 +1948,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
    * b: { list: [{ name, from }], remove: [{ name, move_to }] }
    */
   admin('PUT', 'categories', ({ b, actor }) => {
-    const list = (Array.isArray(b.list) ? b.list : []).map((c) => ({ name: str(c.name, 60), from: str(c.from, 60), color: c.color === undefined ? undefined : readColor(c.color) }));
+    const list = (Array.isArray(b.list) ? b.list : []).filter(isObj).map((c) => ({ name: str(c.name, 60), from: str(c.from, 60), color: c.color === undefined ? undefined : readColor(c.color) }));
     if (!list.length) throw bad('Houd minstens één categorie over');
     if (list.some((c) => !c.name)) throw bad('Een categorie heeft een naam nodig');
     const names = list.map((c) => c.name.toLowerCase());
@@ -2201,6 +2204,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     const s = shiftById(m[1]);
     if (!s) throw notFound('Roosterregel');
     const date = q.get('date') || s.start_date;
+    if (!isValidDate(date)) throw bad('Ongeldige datum');
     const scope = q.get('scope') === 'one' && s.repeat !== 'none' ? 'one' : 'future';
     if (scope === 'one') skipDate(s, date);
     else if (date <= s.start_date) db.prepare('DELETE FROM shifts WHERE id = ?').run(s.id);
@@ -2536,7 +2540,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   // Import uit Excel: producten toevoegen of bijwerken. Met dry_run alleen een voorbeeld.
   admin('POST', 'products/import', ({ b }) => {
-    const rows = Array.isArray(b.rows) ? b.rows : [];
+    const rows = Array.isArray(b.rows) ? b.rows.filter(isObj) : [];
     if (!rows.length) throw bad('Geen producten om te importeren');
     if (rows.length > 5000) throw bad('Maximaal 5000 producten per keer');
     const mode = b.stock_mode === 'add' ? 'add' : 'set';
@@ -2636,7 +2640,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
    * Bestaande behandelingen worden herkend aan de naam (en variatie); lege velden laten bestaande waarden staan.
    */
   admin('POST', 'services/import', ({ b }) => {
-    const rows = Array.isArray(b.rows) ? b.rows : [];
+    const rows = Array.isArray(b.rows) ? b.rows.filter(isObj) : [];
     if (!rows.length) throw bad('Geen behandelingen om te importeren');
     if (rows.length > 2000) throw bad('Maximaal 2000 behandelingen per keer');
     const lc = (x) => String(x || '').trim().toLowerCase();
@@ -2801,7 +2805,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
         if (before._note) db.prepare('DELETE FROM customer_notes WHERE id = ?').run(before._note);
         if (it.action === 'new') {
           const used = db.prepare('SELECT COUNT(*) AS n FROM appointments WHERE customer_id = ?').get(c.id).n
-            + db.prepare('SELECT COUNT(*) AS n FROM sales WHERE customer_id = ?').get(c.id).n;
+            + db.prepare('SELECT COUNT(*) AS n FROM sales WHERE customer_id = ?').get(c.id).n
+            + db.prepare('SELECT COUNT(*) AS n FROM invoices WHERE customer_id = ?').get(c.id).n;
           if (used) { kept.push(`${c.first_name} ${c.last_name}`.trim()); continue; }
           for (const t of ['events', 'customer_notes', 'color_recipes']) db.prepare(`DELETE FROM ${t} WHERE customer_id = ?`).run(c.id);
           db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
@@ -3734,6 +3739,7 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!Array.isArray(input) || !input.length) throw bad('De bon is leeg');
     if (input.length > 100) throw bad('Te veel regels');
     return input.map((l) => {
+      if (!isObj(l)) throw bad('Ongeldige regel');
       const qty = Number(l.qty ?? 1);
       if (!Number.isInteger(qty) || qty < 1 || qty > 999) throw bad('Ongeldig aantal');
       const discount_cents = Number(l.discount_cents || 0);
@@ -4597,11 +4603,15 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
     if (!force && s.housekeeping_date === today) return null;
     setSettings(db, { housekeeping_date: today });
     const list = retentionCandidates(Number(s.retention_months) || 0);
-    for (const c of list) eraseCustomer(c);
-    if (list.length) audit({ actor: 'automatisch', action: 'Klanten geanonimiseerd (bewaartermijn)', detail: `${list.length} klant${list.length === 1 ? '' : 'en'}, langer dan ${s.retention_months} maanden niet geweest` });
+    let done = 0;
+    for (const c of list) {
+      // Eén klant die niet lukt mag de rest (en de herinneringen) niet tegenhouden
+      try { eraseCustomer(c); done++; } catch (e) { console.error(`Klant ${c.id} anonimiseren lukt niet: ${e.message}`); }
+    }
+    if (done) audit({ actor: 'automatisch', action: 'Klanten geanonimiseerd (bewaartermijn)', detail: `${done} klant${done === 1 ? '' : 'en'}, langer dan ${s.retention_months} maanden niet geweest` });
     db.prepare('DELETE FROM audit_log WHERE at < ?').run(`${addMonthsIso(today, -24)} 00:00:00`);
     db.prepare("DELETE FROM messages WHERE kind = 'account' AND created_at < ?").run(`${addMonthsIso(today, -1)} 00:00:00`);
-    return { anonymized: list.length };
+    return { anonymized: done };
   }
 
   // Wat alleen de eigenaar mag (medewerkers zien agenda, kassa, klanten, producten en rooster)
@@ -4634,6 +4644,8 @@ export function createApi(db, { now = () => nowLocal(), stamp = () => localStamp
 
   function handleRoute(method, path, q, body, ctx) {
     let matchedPath = false;
+    // Kapot geknipte link (bv. een half %-teken): gewoon "niet gevonden", geen serverfout
+    try { decodeURIComponent(path); } catch { return { status: 404, body: { error: 'Deze link klopt niet. Kopieer hem opnieuw uit de mail.' } }; }
     for (const r of routes) {
       const m = path.match(r.re);
       if (!m) continue;
