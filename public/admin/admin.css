@@ -1230,7 +1230,7 @@ body.admin .btn.ghost { background: var(--card); color: var(--ink); border: 1px 
 body.admin .btn.ghost:hover { background: var(--hover); }
 body.admin .btn.ghost.danger-ghost, body.admin .btn.ghost[style*="--err"] { color: var(--err); }
 body.admin .iconbtn, body.admin .small-select, body.admin .datepick { border-radius: 6px; }
-body.admin .seg { border: 0; background: color-mix(in srgb, var(--line) 75%, var(--bg)); padding: 3px; gap: 2px; border-radius: 8px; overflow: visible; }
+body.admin .seg { border: 0; background: color-mix(in srgb, var(--line) 75%, var(--bg)); padding: 3px; gap: 2px; border-radius: 8px; }
 body.admin .seg button { border-radius: 5px; color: var(--muted); }
 body.admin .seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .14); }
 :root[data-theme="dark"] body.admin .seg { background: var(--bg); }
@@ -1312,3 +1312,5 @@ body.admin .appt.has-gap .gap-link span { color: color-mix(in srgb, var(--c, #64
 }
 @media screen and (min-width: 1000px) and (max-width: 1559px) { body.admin [data-view="agenda"] > .toolbar { flex-wrap: wrap; } body.admin #range-label { font-size: 1rem; } }
 @media screen and (min-width: 1560px) { body.admin [data-view="agenda"] > .toolbar { flex-wrap: nowrap; } }
+/* Telefoon: niets mag de pagina breder maken dan het scherm, anders rekt de onderbalk mee */
+@media (max-width: 700px) { .r-weeknav { flex-wrap: wrap; max-width: 100%; } }
